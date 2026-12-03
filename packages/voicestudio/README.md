@@ -174,6 +174,7 @@ no profile is ever vendored.
 [inputs]
 name = "mi-voz"
 ref-audio = "samples/mi-voice.wav"   # relative to this piece file
+ref-text = "The exact words spoken in the recording."  # optional: transcribed when empty
 instruct = "male, low pitch"       # optional: the backend's design vocabulary
 language = "es"
 ```
@@ -194,20 +195,27 @@ sample peak capped at −1 dBFS.
 
 `ref-audio` is a `path` input resolved relative to the piece file. The runner
 validates the take, then POSTs it once as the backend's `ref_audio` multipart
-field with `kind=clone`, `name`, `language` and `instruct` (leaving `ref_text`
-empty so the backend transcribes the reference at save time). An empty name
-is refused before any POST, and a backend 4xx/5xx fails the run.
+field with `kind=clone`, `name`, `language`, `instruct` and `ref_text`: the
+`ref-text` input trimmed, or, when it is empty, the reference transcribed by
+the runner with the package's faster-whisper model in the profile's language.
+A reference whose transcript is empty after trimming fails the run before any
+POST (`no recognisable speech`). A `voicestudio.clone` piece whose profile row
+carries an empty `ref_text` is refused before synthesis: recreate that profile
+with `voicestudio.profile`. An empty name is refused before any POST, and a
+backend 4xx/5xx fails the run.
 
 The backend persists the audio under its own app-data `VOICES_DIR`; the run
 writes only `<name>.profile.json` beside the piece, a receipt with the
-returned profile `id`, `name` and `language`. Nothing else is written, and no
-sample or profile enters the registry. `facet run` verifies by default: the
-receipt passes while its id is still in the backend's `GET /profiles`
-listing. `voicestudio.profile` is the one capability that declares
-`verify_uses_server = true`, so `facet check <name>.profile.json` starts the
-managed backend to re-read that listing; the other capabilities verify
-without it. `facet preview` writes `<name>.profile.json.preview.json` for the
-`generic` viewer (the receipt's id, name and language).
+returned profile `id`, `name` and `language` plus the posted `ref_text` and
+whether it was `given` or `transcribed` (printed as `REF_TEXT <name>`).
+Nothing else is written, and no sample or profile enters the registry.
+`facet run` verifies by default: the receipt passes while its id is still in
+the backend's `GET /profiles` listing. `voicestudio.profile` is the one
+capability that declares `verify_uses_server = true`, so `facet check
+<name>.profile.json` starts the managed backend to re-read that listing; the
+other capabilities verify without it. `facet preview` writes
+`<name>.profile.json.preview.json` for the `generic` viewer (the receipt's id,
+name and language).
 
 ## Ready versus health
 

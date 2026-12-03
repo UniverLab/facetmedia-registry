@@ -61,7 +61,7 @@ GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 def test_the_engine_is_python_311_with_a_managed_server() -> None:
     assert MANIFEST["name"] == "voicestudio"
     assert MANIFEST["facet"] == "voice"
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.2.1"
     assert MANIFEST["engine"]["type"] == "python-env"
     assert MANIFEST["engine"]["python"] == "3.11"
     assert MANIFEST["engine"]["server"] == {
@@ -405,6 +405,14 @@ def test_the_skill_asks_permission_first() -> None:
     assert "projects/prueba-voz/" not in section
 
 
+def test_the_skill_documents_the_reference_transcript() -> None:
+    """Cloning docs name ref-text, the automatic transcription and the refusal."""
+    section = SKILL[SKILL.index("## Cloning a voice") : SKILL.index("## Judging the result")]
+    assert "ref-text" in section
+    assert "transcribes" in section
+    assert "voicestudio.profile" in section
+
+
 def test_the_skill_cites_no_lab_paths() -> None:
     """Approved pieces are described by shape; no lab path remains."""
     assert "/home/jheisonmblivecom" not in SKILL
@@ -544,9 +552,25 @@ def test_the_readme_documents_the_clone_verdict_and_the_two_voice_rule() -> None
     assert "never uploads" in READ
 
 
-def test_registering_a_voice_declares_it_uses_no_gated_model() -> None:
-    """voicestudio.profile only posts a reference: no engine licence to accept."""
-    assert MANIFEST["capabilities"]["profile"]["models"] == []
+def test_registering_a_voice_declares_the_transcriber_it_embeds() -> None:
+    """voicestudio.profile transcribes an empty ref-text with faster-whisper."""
+    models = MANIFEST["capabilities"]["profile"]["models"]
+    assert models == ["faster-whisper-small-verify"]
+    entry = next(item for item in MANIFEST["models"] if item["id"] == WHISPER_MODEL)
+    assert entry["requires_acceptance"] is False
+
+
+def test_registering_a_voice_takes_the_reference_transcript() -> None:
+    """ref-text is an optional string, empty by default, transcribed when empty."""
+    profile = MANIFEST["capabilities"]["profile"]
+    ref_text = profile["inputs"]["ref-text"]
+    assert ref_text["type"] == "string"
+    assert ref_text["default"] == ""
+    assert "required" not in ref_text
+    assert "exact words" in ref_text["description"]
+    assert "transcribes" in ref_text["description"]
+    assert "ref-text" in READ
+    assert "no recognisable speech" in READ
 
 
 def test_only_profile_verify_uses_the_server() -> None:

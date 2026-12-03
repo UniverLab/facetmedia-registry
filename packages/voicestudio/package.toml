@@ -1,5 +1,5 @@
 name = "voicestudio"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "debpalash (VoiceStudio)"
@@ -209,9 +209,7 @@ viewer = "audio"
 [capabilities.profile]
 summary = "A local clone profile created from the person's own reference samples; the receipt carries its id"
 kind = "text"
-# Registering a voice only posts the reference, which VoiceStudio transcribes
-# server-side: no synthesis engine, so no engine licence to accept.
-models = []
+models = ["faster-whisper-small-verify"]
 verify_uses_server = true
 
 [capabilities.profile.i18n.es]
@@ -237,6 +235,11 @@ type = "enum"
 values = ["es"]
 default = "es"
 description = "Profile language."
+
+[capabilities.profile.inputs.ref-text]
+type = "string"
+default = ""
+description = "The exact words spoken in the reference recording, trimmed and posted as ref_text; facet transcribes it when empty."
 
 [capabilities.profile.preview]
 viewer = "generic"

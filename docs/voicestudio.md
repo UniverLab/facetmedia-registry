@@ -1,6 +1,6 @@
 # voicestudio
 
-User-facing notes for the `voicestudio` package: `voicestudio.speak` (narrator engines) and `voicestudio.clone` (a person's local clone).
+User-facing notes for the `voicestudio` package: `voicestudio.speak` (narrator engines), `voicestudio.clone` (a person's local clone) and `voicestudio.profile` (the local profile a clone speaks with).
 
 ## Inputs
 
@@ -20,6 +20,8 @@ When a piece does not set `num-step` or `guidance-scale` they are omitted from t
 
 The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`).
 
+`voicestudio.clone` picks a profile installed in the backend and refuses, before synthesis and before any engine work, a `voice` whose row in `GET /profiles` carries the key `ref_text` present and empty: the profile was saved without its transcript, so recreate it with `voicestudio.profile`. A row without a `ref_text` key is accepted, since not every backend version reports it.
+
 Example piece fragment:
 
 ```toml
@@ -35,6 +37,22 @@ name = "intro"
 text = "In this laboratory we test an English voice."
 seed = 7
 ```
+
+## Making a profile (`voicestudio.profile`)
+
+`voicestudio.profile` turns a 7–30 s reference recording into a local clone profile the backend keeps on this machine; `voicestudio.clone` then speaks with that profile's id. It takes:
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | string | yes | The profile name; the run writes `<name>.profile.json` beside the piece |
+| `ref-audio` | path | yes | The reference recording, resolved relative to the piece; 7–30 s of neutral speech |
+| `ref-text` | string | no | The exact words spoken in the reference, empty by default |
+| `instruct` | string | no | The backend's closed design vocabulary (gender, age range, pitch, whisper) |
+| `language` | enum | no | Profile language; `es` |
+
+`ref-text` is trimmed and posted as the backend's `ref_text`. When it is empty, the runner transcribes the reference itself with the package's faster-whisper model, in the profile's `language`, and posts that transcript. A reference whose transcript is empty after trimming fails the run before any POST (`no recognisable speech`).
+
+The receipt carries the posted `ref_text` and whether it was `given` or `transcribed`, and the run prints it as `REF_TEXT <name>: <source> <text>`.
 
 ## Length gate
 

@@ -998,6 +998,53 @@ def test_a_clone_profile_not_installed_is_refused_naming_the_spec(tmp_path: Path
     assert _read_lines(tmp_path / "stub-logs" / "bodies.jsonl") == []
 
 
+def test_a_clone_piece_refuses_a_profile_saved_without_its_transcript(
+    tmp_path: Path,
+) -> None:
+    """`run` refuses an empty ref_text before any engine work or synthesis POST."""
+    rows = [{"id": CLONE_ID, "name": "jheison", "kind": "clone", "ref_text": ""}]
+    done = _run_piece(
+        tmp_path,
+        ["ready"],
+        [TEXT],
+        piece=_Piece(
+            model="cosyvoice", capability="voicestudio.clone", voice=CLONE_ID, profiles=rows
+        ),
+    )
+    output = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert CLONE_ID in output
+    assert "no reference transcript" in output
+    assert "voicestudio.profile" in output
+    gets = [entry["path"] for entry in _read_lines(tmp_path / "stub-logs" / "gets.jsonl")]
+    assert "/engines/sidecar/cosyvoice/install/status" not in gets
+    assert _read_lines(tmp_path / "stub-logs" / "bodies.jsonl") == []
+
+
+def test_a_clone_profile_saved_without_its_transcript_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row with an empty ref_text names the voice and the profile recipe."""
+    module = _import_runner(monkeypatch, tmp_path)
+    rows = [{"id": CLONE_ID, "name": "jheison", "kind": "clone", "ref_text": ""}]
+    monkeypatch.setattr(module, "_profile_rows", lambda _url: rows)
+    with pytest.raises(ValueError, match=CLONE_ID) as caught:
+        module._check_clone_voice("http://127.0.0.1:3900", CLONE_ID)
+    assert "voicestudio.profile" in str(caught.value)
+
+
+def test_a_clone_profile_with_its_transcript_is_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row with a non-empty ref_text passes; a row without the key passes too."""
+    module = _import_runner(monkeypatch, tmp_path)
+    heard = [{"id": CLONE_ID, "name": "jheison", "kind": "clone", "ref_text": "hola"}]
+    monkeypatch.setattr(module, "_profile_rows", lambda _url: heard)
+    module._check_clone_voice("http://127.0.0.1:3900", CLONE_ID)
+    monkeypatch.setattr(module, "_profile_rows", lambda _url: CLONE_PROFILES)
+    module._check_clone_voice("http://127.0.0.1:3900", CLONE_ID)
+
+
 def test_a_broken_profile_listing_is_not_reported_as_a_missing_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

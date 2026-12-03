@@ -40,6 +40,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import tomllib
 import urllib.error
 import urllib.request
@@ -372,6 +373,20 @@ def _engines() -> Any:
     return importlib.import_module("engines")
 
 
+def _profile_ref_text(req: Request, path: Path, audio: bytes, language: str) -> tuple[str, str]:
+    """The reference transcript: the given ref-text, or the reference transcribed."""
+    given = str(req.inputs.get("ref-text", "") or "").strip()
+    if given:
+        return given, "given"
+    with tempfile.TemporaryDirectory() as folder:
+        wav = Path(folder) / "reference.wav"
+        wav.write_bytes(audio)
+        heard = _transcribe(_whisper(req), wav, language).strip()
+    if not heard:
+        raise RuntimeError(f"{path.name}: the reference has no recognisable speech")
+    return heard, "transcribed"
+
+
 def _run_profile(req: Request) -> dict[str, Any]:
     """Validate the reference, POST one clone profile, write its receipt."""
     params = dict(req.inputs)
@@ -391,10 +406,13 @@ def _run_profile(req: Request) -> dict[str, Any]:
     for repair in repairs:
         print(f"REPAIRED {path.name}: {repair}", flush=True)
     language = str(params.get("language", "es"))
+    ref_text, ref_text_source = _profile_ref_text(req, path, audio, language)
+    print(f"REF_TEXT {name}: {ref_text_source} {ref_text!r}", flush=True)
     record = library.post_profile(
         _base_url(),
         name,
         audio,
+        ref_text=ref_text,
         instruct=str(params.get("instruct", "")),
         language=language,
     )
@@ -405,6 +423,8 @@ def _run_profile(req: Request) -> dict[str, Any]:
         "id": profile_id,
         "name": str(record.get("name") or name),
         "language": str(record.get("language") or language),
+        "ref_text": ref_text,
+        "ref_text_source": ref_text_source,
     }
     file_name = f"{name}{PROFILE_SUFFIX}"
     (req.out_dir / file_name).write_text(
@@ -424,6 +444,8 @@ def _run_profile(req: Request) -> dict[str, Any]:
                     "language": receipt["language"],
                     "target_lufs": library.TARGET_LUFS,
                     "repairs": repairs,
+                    "ref_text": ref_text,
+                    "ref_text_source": ref_text_source,
                 },
                 "params": {"name": name, "ref-audio": ref, "language": language},
                 "seed": 0,
@@ -852,6 +874,12 @@ def _check_clone_voice(base_url: str, voice: str) -> None:
     if voice not in ids:
         raise ValueError(
             f"clone voice {voice} is not installed in this backend; {CLONE_PROFILE_SPEC}"
+        )
+    row = next(entry for entry in profiles if str(entry.get("id", "")) == voice)
+    if "ref_text" in row and not str(row["ref_text"] or "").strip():
+        raise ValueError(
+            f"clone voice {voice} has no reference transcript: recreate it with "
+            "voicestudio.profile (give ref-text, or let facet transcribe it)"
         )
 
 

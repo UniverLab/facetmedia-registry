@@ -106,6 +106,11 @@ their consent.
   stretch at the end, around 10 s: clean seconds beat long noisy ones, and
   the recording paired with its exact transcript clones with the best
   fidelity.
+- Give the transcript as `ref-text` (the exact words spoken in the
+  reference). When it is empty, `facet` transcribes the reference with the
+  package's faster-whisper model; a reference with no recognisable speech
+  fails before any POST. A clone piece whose profile row carries an empty
+  `ref_text` is refused: recreate that profile with `voicestudio.profile`.
 - There is no per-clip style field. Style lives in the profile's
   closed-vocabulary `instruct` — gender, age range, pitch, a whisper
   delivery — fixed when the profile is created, and the clone keeps
