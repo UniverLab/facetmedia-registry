@@ -1,5 +1,5 @@
 name = "whisper"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "SYSTRAN (faster-whisper) · OpenAI (Whisper model)"
@@ -83,7 +83,7 @@ description = "Spoken language; auto detects it, es and en name it."
 type = "string"
 required = true
 pattern = "^[a-z0-9][a-z0-9-]*$"
-description = "Asset base name: writes <name>.txt, <name>.srt and <name>.json."
+description = "Asset base name of lowercase letters, digits and hyphens, starting with a letter or a digit (s02-audio-final, not S02-audio-final); writes <name>.txt, <name>.srt and <name>.json."
 
 [capabilities.transcribe.inputs.expect-text]
 type = "string"

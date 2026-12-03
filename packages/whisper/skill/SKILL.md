@@ -55,8 +55,10 @@ glossary = "UniverLab, facetMedia, Canopy, ComfyUI, GitHub Actions."
 ```
 
 Run a piece with `facet run whisper.transcribe <piece.toml> --out build/`;
-without `--out` the three assets land in the piece's directory. The field is
-spelled `expect-text` because the core's field names never carry an
+without `--out` the three assets land in the piece's directory. `name` is the
+base name of those assets: uppercase letters, spaces and underscores are
+refused, so `s02-audio-final` is accepted where `S02-audio-final` is not. The
+field is spelled `expect-text` because the core's field names never carry an
 underscore.
 
 ## The glossary
