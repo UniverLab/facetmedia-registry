@@ -20,6 +20,43 @@ tl.seek(0);
   every frame, so callbacks do not fire.
 - `window.__timelines` is keyed by the composition's `data-composition-id`.
 
+## Motion recipes
+
+Both recipes register `window.__timelines['main']` last, then `tl.seek(0)`,
+like the shared base shape above.
+
+### Word-by-word reveal
+
+The text is split into one `<span class="word">` per word (10 words for a
+6 s scene), and a staggered tween brings each word in across the whole scene:
+
+```js
+const DURATION = 6, N = 10, each = (DURATION - 0.4 - 0.4) / (N - 1);
+tl.fromTo('#words .word', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.4, stagger: each }, 0.4);
+window.__timelines['main'] = tl;
+tl.seek(0);
+```
+
+Timing for a 6 s scene: each word lasts 0.4 s, the stagger `each` is
+0.578 s, and the last word lands at 0.4 + 9 × 0.578 + 0.4 = 6.0 s, so motion
+runs to the end of `data-duration`.
+
+### Slow push
+
+A `scale` and a small `x`/`y` drift run for the whole scene duration over a
+still image or a recording:
+
+```js
+const DURATION = 6;
+tl.fromTo('#plate', { scale: 1, x: 0, y: 0 }, { scale: 1.12, x: -30, y: 18, duration: DURATION, ease: 'none' }, 0);
+window.__timelines['main'] = tl;
+tl.seek(0);
+```
+
+Timing for a 6 s scene at 24 fps: one 6 s tween from position 0, so every one
+of the 144 frames moves; scale rises 0.12 over 144 frames, about 0.00083 per
+frame.
+
 ## hyperframes.render
 
 The composition carries its own paused timeline. Nothing is injected from the

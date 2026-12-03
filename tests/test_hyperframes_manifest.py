@@ -50,6 +50,9 @@ CAPABILITIES = (
 REFERENCES = PACKAGE / "skill" / "references"
 EXAMPLES = PACKAGE / "examples"
 EXAMPLE_PIECES = ("render", "loop", "diagram", "turntable", "character", "narrated")
+#: Motion-recipe samples: render pieces whose inputs must stay inside render's.
+RECIPE_PIECES = ("motion-words", "motion-push")
+ALL_EXAMPLE_PIECES = (*EXAMPLE_PIECES, *RECIPE_PIECES)
 COMPOSITION_FILES = ("hyperframes.json", "index.tmpl", "build.mjs", "assets", "index.html")
 RENDER_SUFFIXES = frozenset({".mp4", ".gif", ".mov", ".webm", ".mkv"})
 #: A reference the skill cites, as ``references/<name>.md``.
@@ -119,10 +122,15 @@ def _example_inputs(name: str) -> dict[str, object]:
     return data["inputs"]
 
 
+def _example_capability(name: str) -> str:
+    """The manifest capability a sample validates against: render for recipes."""
+    return "render" if name in RECIPE_PIECES else name
+
+
 def _example_paths(name: str, inputs: dict[str, object]) -> list[Path]:
     """Every path input and array clip a sample declares, resolved beside it."""
     found: list[Path] = []
-    for key, field in MANIFEST["capabilities"][name]["inputs"].items():
+    for key, field in MANIFEST["capabilities"][_example_capability(name)]["inputs"].items():
         value = inputs.get(key)
         if value is None:
             continue
@@ -156,7 +164,7 @@ def _expected_tarball(name: str, version: str) -> str:
 
 def test_the_header_names_the_video_facet_and_the_pinned_contract() -> None:
     assert MANIFEST["name"] == "hyperframes"
-    assert MANIFEST["version"] == "0.1.6"
+    assert MANIFEST["version"] == "0.1.7"
     assert MANIFEST["requires_facet"] == ">=0.1.0b1,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["provider"] == "HeyGen (hyperframes)"
@@ -307,7 +315,7 @@ def test_the_skill_stub_validates_in_the_core_format() -> None:
     assert positions == sorted(positions)
     for capability in CAPABILITIES:
         assert capability in body, capability
-    for name in EXAMPLE_PIECES:
+    for name in ALL_EXAMPLE_PIECES:
         assert (EXAMPLES / f"{name}.toml").is_file(), name
 
 
@@ -388,27 +396,103 @@ def test_each_reference_covers_every_capability() -> None:
             assert f"## {capability}" in text, (name, capability)
 
 
-def test_the_six_example_pieces_parse_and_stay_inside_their_manifest_inputs() -> None:
+def test_the_eight_example_pieces_parse_and_stay_inside_their_manifest_inputs() -> None:
     """A sample input is a key facet resolves for that capability, never a typo."""
-    for name in EXAMPLE_PIECES:
+    for name in ALL_EXAMPLE_PIECES:
         inputs = _example_inputs(name)
-        declared = set(MANIFEST["capabilities"][name]["inputs"])
+        declared = set(MANIFEST["capabilities"][_example_capability(name)]["inputs"])
         assert set(inputs) <= declared, name
 
 
 def test_every_example_input_path_resolves() -> None:
     """The samples ship beside their piece file; a dead path sends nobody anywhere."""
-    for name in EXAMPLE_PIECES:
+    for name in ALL_EXAMPLE_PIECES:
         for path in _example_paths(name, _example_inputs(name)):
             assert path.exists(), (name, path)
 
 
 def test_every_example_ships_a_complete_composition() -> None:
     """Each sample is a composition, not a bare piece file."""
-    for name in EXAMPLE_PIECES:
+    for name in ALL_EXAMPLE_PIECES:
         comp = _composition_dir(name)
         for entry in COMPOSITION_FILES:
             assert (comp / entry).exists(), (name, entry)
+
+
+def test_the_recipe_pieces_stay_inside_render_inputs() -> None:
+    """The motion recipes are render pieces: no input render would reject."""
+    render_inputs = set(MANIFEST["capabilities"]["render"]["inputs"])
+    for name in RECIPE_PIECES:
+        assert set(_example_inputs(name)) <= render_inputs, name
+
+
+def test_the_recipe_compositions_hold_still_for_no_frame() -> None:
+    """Each recipe's index.html is its template, a paused seekable timeline."""
+    for name in RECIPE_PIECES:
+        comp = _composition_dir(name)
+        template = (comp / "index.tmpl").read_text(encoding="utf-8")
+        assert (comp / "index.html").read_text(encoding="utf-8") == template, name
+        assert "gsap.timeline({ paused: true })" in template, name
+        assert "window.__timelines['main']" in template, name
+        assert 'data-duration="6"' in template, name
+        assert "const DURATION = 6;" in template, name
+
+
+#: Words in the motion-words reveal: one span each, staggered across 6 s.
+WORD_COUNT = 10
+
+
+def test_the_word_recipe_reveals_ten_words_across_the_scene() -> None:
+    """Ten literal word spans enter on one stagger that lands at 6 s."""
+    template = (_composition_dir("motion-words") / "index.tmpl").read_text(encoding="utf-8")
+    assert template.count('<span class="word">') == WORD_COUNT
+    assert "const N = 10, each = (DURATION - 0.4 - 0.4) / (N - 1);" in template
+    assert "'#words .word'" in template
+    assert "{ opacity: 0, y: 18 }" in template
+    assert "{ opacity: 1, y: 0, duration: 0.4, stagger: each }" in template
+
+
+def test_the_push_recipe_drifts_one_plate_for_the_whole_scene() -> None:
+    """One scale/x/y tween over DURATION carries the still plate to the end."""
+    comp = _composition_dir("motion-push")
+    template = (comp / "index.tmpl").read_text(encoding="utf-8")
+    assert "'#plate'" in template
+    assert "{ scale: 1, x: 0, y: 0 }" in template
+    assert "{ scale: 1.12, x: -30, y: 18, duration: DURATION, ease: 'none' }" in template
+    assert (comp / "assets" / "plate.png").is_file()
+    assert "./assets/plate.png" in template
+
+
+def test_the_authoring_rule_forbids_a_still_scene() -> None:
+    """The no-still-scene rule sits in `## Authoring`, with the copy pointer."""
+    authoring = _section(_skill_body(), "## Authoring")
+    assert "three seconds" in authoring
+    assert "never by eye" in authoring
+    assert "examples/motion-words" in authoring
+    assert "examples/motion-push" in authoring
+
+
+def test_timeline_reference_carries_both_recipe_tweens() -> None:
+    """Both recipes are written against the package's paused, seeked timeline."""
+    text = (REFERENCES / "timeline.md").read_text(encoding="utf-8")
+    assert "## Motion recipes" in text
+    recipes = _section(text, "## Motion recipes")
+    words = "const DURATION = 6, N = 10, each = (DURATION - 0.4 - 0.4) / (N - 1);"
+    stagger = "{ opacity: 1, y: 0, duration: 0.4, stagger: each }"
+    push = "{ scale: 1.12, x: -30, y: 18, duration: DURATION, ease: 'none' }"
+    for token in (words, stagger, push):
+        assert token in recipes, token
+    assert recipes.count("window.__timelines['main'] = tl;") == len(RECIPE_PIECES)
+    assert recipes.count("tl.seek(0);") == len(RECIPE_PIECES)
+
+
+def test_the_readme_lists_every_bundled_example_piece() -> None:
+    """Bundled examples: each bullet names pieces that exist, beside the others."""
+    section = READ[READ.index("## Bundled examples") :]
+    listed = set(re.findall(r"examples/([a-z0-9-]+)\.toml", section))
+    assert set(ALL_EXAMPLE_PIECES) <= listed, listed
+    for name in ALL_EXAMPLE_PIECES:
+        assert (EXAMPLES / f"{name}.toml").is_file(), name
 
 
 def test_examples_carry_no_binary_renders() -> None:

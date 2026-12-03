@@ -398,7 +398,9 @@ every file it names, into a fresh folder and runs it there:
 - `hyperframes.diagram` — `examples/diagram.toml`: `facet example hyperframes.diagram --run`
 - `hyperframes.loop` — `examples/loop.toml`: `facet example hyperframes.loop --run`
 - `hyperframes.narrated` — `examples/narrated.toml`: `facet example hyperframes.narrated --run`
-- `hyperframes.render` — `examples/render.toml`: `facet example hyperframes.render --run`
+- `hyperframes.render` — `examples/render.toml`: `facet example hyperframes.render --name render --run`
+- `hyperframes.render` motion words — `examples/motion-words.toml`: `facet example hyperframes.render --name motion-words --run`
+- `hyperframes.render` motion push — `examples/motion-push.toml`: `facet example hyperframes.render --name motion-push --run`
 - `hyperframes.turntable` — `examples/turntable.toml`: `facet example hyperframes.turntable --run`
 
 The composition folders travel with the pieces; the first run pulls the pinned CLI.

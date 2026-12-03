@@ -56,15 +56,17 @@ composition layout and the offline/runner split are in
 `references/composition.md`.
 
 Every capability ships a runnable sample under `examples/`: `render.toml` and
-`loop.toml` share `basic/composition`, and the other four use
-`<capability>/composition` with their inputs beside the piece file.
+`loop.toml` share `basic/composition`, the motion recipes are the extra render
+pieces `motion-words/composition` and `motion-push/composition`, and the other
+four use `<capability>/composition` with their inputs beside the piece file.
 
 ## Timeline rules
 
 Animation lives in one paused `gsap.timeline()` registered in
 `window.__timelines`, keyed by the composition's `data-composition-id`. The
 render seeks each frame by time, so counters tween `textContent` with `snap`,
-never `onUpdate`. See `references/timeline.md` for the snippets.
+never `onUpdate`. See `references/timeline.md` for the snippets, including
+`## Motion recipes`.
 
 ### hyperframes.render
 
@@ -300,6 +302,14 @@ the composition-side half of the check, never a replacement for it.
 - Pace to the length of the idea: a three-second idea gets short beats, not the
   rhythm of a twelve-second one.
 
+### Keep the scene moving
+
+No scene stands still for more than three seconds: at least one element keeps
+moving through the whole scene, from its first frame to its last. Check this
+on the scene's timeline — the last tween's end against `data-duration` —
+never by eye. Copy `examples/motion-words` for the word-by-word reveal,
+`examples/motion-push` for the slow push.
+
 ### Cause every transition
 
 A transition is caused by something already on screen — a button that zooms
@@ -360,6 +370,8 @@ timelines before the render. A person then watches the clip.
 The approved examples ship in `examples/`:
 
 - `render` and `loop`: `basic/composition` (`render.toml`, `loop.toml`).
+- `render` motion recipes: `motion-words/composition` (`motion-words.toml`),
+  `motion-push/composition` (`motion-push.toml`).
 - `diagram`: `diagram/` (`diagram.toml`).
 - `turntable`: `turntable/` (`turntable.toml`).
 - `character`: `character/` (`character.toml`).
