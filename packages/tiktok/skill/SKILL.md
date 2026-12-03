@@ -26,8 +26,18 @@ run, the receipt's preview and these instructions.
   domain over https with no redirect) — exactly one of the two, never
   both, never neither.
 - When another network or another TikTok action is asked for, leave this
-  package alone: it only sends inbox drafts. It never posts to public
-  (which needs an audit the lab does not have), never schedules, never
+  package alone: it only sends inbox drafts. It sends videos and photo
+  sets to the account's inbox as drafts, never posts directly and never
+  publishes in public; the person finishes and publishes the draft
+  inside TikTok. TikTok's Content Sharing Guidelines
+  (https://developers.tiktok.com/doc/content-sharing-guidelines, last
+  updated November 30, 2026) state that content posted by an unaudited
+  client — one that has not passed the Direct Post audit — is restricted
+  to private viewing, `SELF_ONLY`; that an unaudited client can allow up
+  to 5 users to post in a 24 hour window; and that every account using
+  the client must be private at the time of posting. To make a post
+  public, the account owner first switches the account to public and
+  then sets the post to "Everyone" in TikTok. It never schedules, never
   touches comments or analytics.
 
 Craft the draft for TikTok itself: lead with a concrete hook in the

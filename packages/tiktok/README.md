@@ -4,10 +4,19 @@ Sends one video or a photo set to the lab's TikTok account inbox as a
 draft through the Content Posting API, then reads its publish status
 back. Videos upload from a local file in chunks; photos are only taken
 from URLs on a domain the TikTok app has verified. Drafts wait in the
-app's inbox for the user to finish them with one tap — the package never
-posts to public, which would need an audit the lab does not have. The
-whole package is stdlib — a thin vendored client, no SDK — so it runs
-anywhere the facet lock runs.
+app's inbox for the user to finish them with one tap — the package sends
+videos and photo sets to the account's inbox as drafts, never posts
+directly and never publishes in public; the person finishes and
+publishes the draft inside TikTok. TikTok's Content Sharing Guidelines
+(https://developers.tiktok.com/doc/content-sharing-guidelines, last
+updated November 30, 2026) state that content posted by an unaudited
+client — one that has not passed the Direct Post audit — is restricted
+to private viewing, `SELF_ONLY`; that an unaudited client can allow up
+to 5 users to post in a 24 hour window; and that every account using the
+client must be private at the time of posting. To make a post public,
+the account owner first switches the account to public and then sets the
+post to "Everyone" in TikTok. The whole package is stdlib — a thin
+vendored client, no SDK — so it runs anywhere the facet lock runs.
 
 ## Capability and pieces
 
