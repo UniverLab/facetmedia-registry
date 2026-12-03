@@ -164,6 +164,7 @@ piece; it never generates one itself.
 
 ## Pitfalls
 
+- Break `MTEXT` lines with `\P`, never `\n` — see references/drawing.md.
 - Place holes and features in **absolute coordinates** (a
   `cq.Solid.makeCylinder` at a known point, then `cut`): a hole positioned
   relative to a face that shifts does not change the volume, so nothing

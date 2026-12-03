@@ -25,6 +25,15 @@ polyline strokes on a marking layer, not as a `TEXT` entity. Keep DXF
 the insertion point: a missing alignment point is invisible in ezdxf tests
 and shows up only when another program lays the text out differently.
 
+A line break inside an `MTEXT` entity is the two characters `\P` — `\n`
+is not a break there and renders literally:
+
+```python
+label = msp.add_mtext("BATH\\PWC", dxfattribs={"layer": "labels"})
+label.dxf.char_height = 0.15
+label.set_location((1.0, 2.0))
+```
+
 ## Profiles stay closed, entities stay unique
 
 A cutting profile must be a closed loop — an open contour has no inside,
