@@ -45,7 +45,7 @@ seed = 7
 | Input | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `name` | string | yes | The profile name; the run writes `<name>.profile.json` beside the piece |
-| `ref-audio` | path | yes | The reference recording, resolved relative to the piece; 7–30 s of neutral speech |
+| `ref-audio` | path | yes | The reference recording, resolved relative to the piece; 7–30 s of neutral speech (a `voicecorpus.extract` clip works; see `voicecorpus.md`) |
 | `ref-text` | string | no | The exact words spoken in the reference, empty by default |
 | `instruct` | string | no | For a clone, changes cloned timbre and should stay empty; applies only to designed voices. Backend closed vocabulary (gender, age range, pitch, whisper). |
 | `language` | enum | no | Profile language; `es` |
