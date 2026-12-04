@@ -1,0 +1,19 @@
+{
+  "language": "en",
+  "language_probability": 0.97,
+  "duration_s": 10.558,
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 1.5,
+      "text": " In this laboratory",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": [
+        {"start_s": 0.06, "end_s": 0.4, "word": "In", "probability": 0.99},
+        {"start_s": 0.55, "end_s": 1.05, "word": "this", "probability": 0.98},
+        {"start_s": 1.1, "end_s": 1.5, "word": "laboratory", "probability": 0.96}
+      ]
+    }
+  ]
+}

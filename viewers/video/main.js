@@ -235,7 +235,19 @@ function metricRows(record, preview) {
     rows.push(["audio streams", String(metrics.audio_streams)]);
   }
   rows.push(...loudnessRows(metrics));
+  if (preview.cut) rows.push(["cut", cutText(preview.cut)]);
   return rows;
+}
+
+/** The trim as `requested → applied`, when the preview records one. */
+function cutText(cut) {
+  const at = (value) => (value === null || value === undefined ? "—" : `${value} s`);
+  const requested = cut.requested ?? {};
+  const applied = cut.applied ?? {};
+  const asked = `${at(requested.start_s)}–${at(requested.end_s)}`;
+  const wrote = `${at(applied.start_s)}–${at(applied.end_s)}`;
+  if (asked === wrote) return asked;
+  return `${asked} → ${wrote}`;
 }
 
 function fillStats(record, preview) {

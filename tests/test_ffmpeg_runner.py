@@ -242,16 +242,17 @@ def _noise(seconds: float = 2.0, amplitude: float = 0.5) -> bytes:
 
 
 def _stub_dir(tmp_path: Path) -> Path:
-    """The PYTHONPATH stub: the SDK plus ``facet_lib`` with the real audio module."""
+    """The PYTHONPATH stub: the SDK plus ``facet_lib`` with the real modules."""
     folder = tmp_path / "stub"
     folder.mkdir()
     (folder / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
     facet_lib = folder / "facet_lib"
     facet_lib.mkdir()
     (facet_lib / "__init__.py").write_text("", encoding="utf-8")
-    (facet_lib / "audiopreview.py").write_text(
-        (ROOT / "lib" / "audiopreview.py").read_text(encoding="utf-8"), encoding="utf-8"
-    )
+    for name in ("audiopreview", "snapwords"):
+        (facet_lib / f"{name}.py").write_text(
+            (ROOT / "lib" / f"{name}.py").read_text(encoding="utf-8"), encoding="utf-8"
+        )
     return folder
 
 
@@ -466,3 +467,115 @@ def test_clean_defaults_to_centered_mono(tmp_path: Path) -> None:
     verify = {**request, "verb": "verify", "assets": [str(out / "voice-mono.wav")]}
     verdicts = _invoke(tmp_path, stub, verify, "clean-mono-verify")["assets"]
     assert verdicts[0]["passed"] is True
+
+
+SNAP_FIXTURES = ROOT / "tests" / "fixtures" / "snap"
+#: start-s 0.62 sits inside "central" (0.55–1.05); end-s 0.90 in "metros" (1.10–1.50).
+SNAP_START = 0.62
+SNAP_END = 0.90
+APPLIED_START = 0.47
+APPLIED_END = 1.13
+SNAP_DURATION_TOL = 0.02
+
+
+def _convert_request(
+    out: Path, audio: Path, name: str, fields: dict[str, object]
+) -> dict[str, object]:
+    inputs: dict[str, object] = {"audio": str(audio), "name": name, "format": "wav"}
+    inputs.update(fields)
+    return _base_request(out, "ffmpeg.convert", inputs)
+
+
+def _snap_fields(sidecar: Path) -> dict[str, object]:
+    return {"start-s": SNAP_START, "end-s": SNAP_END, "snap-words": str(sidecar)}
+
+
+def _invoke_expecting_failure(
+    tmp_path: Path, stub: Path, request: dict[str, object], tag: str
+) -> str:
+    """Run the runner and return its stderr; the runner must have refused."""
+    request_path = tmp_path / f"{tag}-request.json"
+    result_path = tmp_path / f"{tag}-result.json"
+    request_path.write_text(json.dumps(request), encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(stub)}
+    done = subprocess.run(
+        [
+            str(PYTHON),
+            str(RUNNER),
+            str(request["verb"]),
+            "--input",
+            str(request_path),
+            "--result",
+            str(result_path),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert done.returncode != 0, "the runner accepted a sidecar it should refuse"
+    return done.stderr
+
+
+def test_convert_snaps_the_cut_to_words(tmp_path: Path) -> None:
+    """start-s 0.62 and end-s 0.90 land inside words; the record keeps both cuts."""
+    assert REAL_VOICE.exists(), f"missing committed fixture {REAL_VOICE}"
+    out = tmp_path / "out"
+    out.mkdir()
+    stub = _stub_dir(tmp_path)
+    request = _convert_request(
+        out, REAL_VOICE, "cierre-words", _snap_fields(SNAP_FIXTURES / "words.json")
+    )
+    asset = _invoke(tmp_path, stub, request, "convert-snap")["assets"][0]
+    params = asset["params"]
+    assert params["start-s"] == SNAP_START
+    assert params["end-s"] == SNAP_END
+    assert params["applied-start-s"] == APPLIED_START
+    assert params["applied-end-s"] == APPLIED_END
+    assert params["snap-margin-s"] == pytest.approx(0.08)
+    properties = asset["properties"]
+    assert abs(float(properties["duration_s"]) - (APPLIED_END - APPLIED_START)) <= SNAP_DURATION_TOL
+
+    preview = {
+        "verb": "preview",
+        "capability": "ffmpeg.convert",
+        "inputs": params,
+        "out_dir": str(out),
+        "piece_dir": str(out),
+        "assets": [str(out / "cierre-words.wav")],
+    }
+    _invoke(tmp_path, stub, preview, "convert-snap-preview")
+    data = json.loads((out / "cierre-words.wav.preview.json").read_text(encoding="utf-8"))
+    assert data["cut"] == {
+        "requested": {"start_s": SNAP_START, "end_s": SNAP_END},
+        "applied": {"start_s": APPLIED_START, "end_s": APPLIED_END},
+    }
+
+
+def test_convert_snap_verify_passes_on_the_applied_span(tmp_path: Path) -> None:
+    """verify measures end_s - start_s of the applied cut, not the requested one."""
+    assert REAL_VOICE.exists(), f"missing committed fixture {REAL_VOICE}"
+    out = tmp_path / "out"
+    out.mkdir()
+    stub = _stub_dir(tmp_path)
+    request = _convert_request(
+        out, REAL_VOICE, "cierre-words", _snap_fields(SNAP_FIXTURES / "words.json")
+    )
+    _invoke(tmp_path, stub, request, "convert-snap-run")
+    verify = {**request, "verb": "verify", "assets": [str(out / "cierre-words.wav")]}
+    verdicts = _invoke(tmp_path, stub, verify, "convert-snap-verify")["assets"]
+    assert verdicts[0]["passed"] is True, verdicts
+
+
+def test_convert_refuses_a_file_that_is_not_a_sidecar(tmp_path: Path) -> None:
+    source = tmp_path / "voice.wav"
+    _write_wav(source, _sine(seconds=2.0))
+    out = tmp_path / "out"
+    out.mkdir()
+    stub = _stub_dir(tmp_path)
+    fields = {"start-s": SNAP_START, "snap-words": str(SNAP_FIXTURES / "not-a-sidecar.json")}
+    stderr = _invoke_expecting_failure(
+        tmp_path, stub, _convert_request(out, source, "bad-snap", fields), "convert-bad-snap"
+    )
+    assert "not a whisper sidecar" in stderr

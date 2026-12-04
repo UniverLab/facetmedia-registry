@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "language_probability": 0.98,
+  "duration_s": 3.6,
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 1.5,
+      "text": " the central metros",
+      "avg_logprob": -0.21,
+      "no_speech_prob": 0.01,
+      "words": [
+        {"start_s": 0.06, "end_s": 0.4, "word": "the", "probability": 0.99},
+        {"start_s": 0.55, "end_s": 1.05, "word": "central", "probability": 0.97},
+        {"start_s": 1.1, "end_s": 1.5, "word": "metros", "probability": 0.96}
+      ]
+    },
+    {
+      "start_s": 2.6,
+      "end_s": 3.6,
+      "text": " again",
+      "avg_logprob": -0.24,
+      "no_speech_prob": 0.02,
+      "words": [
+        {"start_s": 3.0, "end_s": 3.4, "word": "again", "probability": 0.95}
+      ]
+    }
+  ]
+}

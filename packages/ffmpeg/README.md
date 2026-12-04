@@ -66,6 +66,8 @@ bed ducked under the voice:
 | `sample-rate-hz` | integer | no | — | 8000 to 96000; the source's when omitted |
 | `channels` | enum | no | — | `"1"` or `"2"`; the source's when omitted |
 | `start-s` / `end-s` | number | no | — | cut: keep from / up to this second |
+| `snap-words` | path | no | — | a `whisper.transcribe` sidecar; the cut times move to word boundaries |
+| `snap-margin-s` | number | no | 0.08 | 0 to 0.5; the margin kept around each snapped word |
 | `bitrate-kbps` | integer | no | 128 | 32 to 320, lossy formats only |
 
 ## How it runs
@@ -96,7 +98,13 @@ cleanly and leaves mono at unity gain), then a `highpass` and
 two loudnorm passes as `normalize` write `<name>.wav` with `-ac` at
 `channels`. `convert` cuts
 with `-ss`/`-to` and encodes with the format's own encoder
-(`pcm_s16le`, `flac`, `libmp3lame`, `libopus`).
+(`pcm_s16le`, `flac`, `libmp3lame`, `libopus`). With `snap-words` naming a
+`whisper.transcribe` sidecar, each cut time first moves to the nearest word
+boundary plus `snap-margin-s` (0.08 s by default): a start inside a word goes
+back to `word.start - margin`, an end inside a word goes forward to
+`word.end + margin`, and a time in a silence longer than the margin keeps its
+value. The record keeps the requested `start-s`/`end-s` beside the
+`applied-start-s`/`applied-end-s` the run wrote, and the preview shows both.
 
 ## Verification and doctor
 
@@ -209,6 +217,7 @@ first pull included, and `facet doctor ffmpeg --json` reports
 every file it names, into a fresh folder and runs it there:
 
 - `ffmpeg.clean` — `examples/clean.toml`: `facet example ffmpeg.clean --run`
-- `ffmpeg.convert` — `examples/convert.toml`: `facet example ffmpeg.convert --run`
+- `ffmpeg.convert` — `examples/convert.toml`: `facet example ffmpeg.convert --name convert --run`
+- `ffmpeg.convert` snapped to words — `examples/convert-snap.toml`: `facet example ffmpeg.convert --name convert-snap --run`
 - `ffmpeg.mix` — `examples/mix.toml`: `facet example ffmpeg.mix --run`
 - `ffmpeg.normalize` — `examples/normalize.toml`: `facet example ffmpeg.normalize --run`

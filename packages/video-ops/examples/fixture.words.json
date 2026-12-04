@@ -1,0 +1,18 @@
+{
+  "language": "en",
+  "language_probability": 0.95,
+  "duration_s": 1.0,
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 0.85,
+      "text": " the central",
+      "avg_logprob": -0.22,
+      "no_speech_prob": 0.01,
+      "words": [
+        {"start_s": 0.1, "end_s": 0.3, "word": "the", "probability": 0.99},
+        {"start_s": 0.6, "end_s": 0.85, "word": "central", "probability": 0.96}
+      ]
+    }
+  ]
+}

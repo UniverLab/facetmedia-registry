@@ -73,6 +73,9 @@ a short `text` asset.
 - `silences[].start_s`: silence start in seconds, >= 0.
 - `silences[].end_s`: silence end in seconds, >= 0.
 - `clipped_samples`: samples at or above -0.1 dBFS, integer >= 0.
+- `cut`: cut times, optional, for a capability that trims (convert).
+- `cut.requested`: the cut the piece wrote, `{start_s, end_s}` (either null).
+- `cut.applied`: the cut the run wrote, after snapping to words when a transcript was given.
 - `speech`: narration speech data, optional, for narration assets.
 - `speech.text`: reference narration text.
 - `speech.transcript`: recognised transcript of the narration.
@@ -124,6 +127,9 @@ a short `text` asset.
 - `height`: clip height in pixels, integer >= 1.
 - `length`: frame count at the clip's frame rate, integer >= 1.
 - `fps`: frame rate in frames per second, integer >= 1.
+- `cut`: trim times, optional, for a capability that trims (transcode).
+- `cut.requested`: the trim the piece wrote, `{start_s, end_s}` (either null).
+- `cut.applied`: the trim the run wrote, after snapping to words when a transcript was given.
 
 ## Post fields
 

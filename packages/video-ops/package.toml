@@ -1,11 +1,12 @@
 name = "video-ops"
-version = "0.4.0"
+version = "0.5.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "FFmpeg project · imageio (imageio-ffmpeg)"
 tool_name = "FFmpeg Video Ops"
 description = "Deterministic CPU video editing with bundled FFmpeg: H.264/AAC transcode, audio muxing, frame extraction, xfade/acrossfade concat transitions, libass subtitle burning, eq/fade color grading, alpha/PiP overlays, timelapse/slow-motion speed changes, vertical/square reframing, silence jumpcut removal, and stylized visual FX"
 facet = "video"
+uses = ["snapwords"]
 
 [engine]
 type = "python-env"
@@ -80,6 +81,17 @@ description = "Trim: keep from this timestamp in seconds onward."
 type = "number"
 min = 0
 description = "Trim: keep up to this timestamp in seconds."
+
+[capabilities.transcode.inputs.snap-words]
+type = "path"
+description = "A whisper.transcribe sidecar (<name>.json) with the recording's timed words; with a transcript the cut times move to word boundaries plus this margin."
+
+[capabilities.transcode.inputs.snap-margin-s]
+type = "number"
+default = 0.08
+min = 0
+max = 0.5
+description = "With a transcript the cut times move to word boundaries plus this margin."
 
 [capabilities.transcode.inputs.audio-bitrate-kbps]
 type = "integer"

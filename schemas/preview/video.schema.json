@@ -65,6 +65,46 @@
       "type": "integer",
       "minimum": 1,
       "description": "Frame rate in frames per second."
+    },
+    "cut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "applied"],
+      "description": "Trim times, for a capability that trims: what the piece asked and what the run applied.",
+      "properties": {
+        "requested": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start_s", "end_s"],
+          "description": "The trim times the piece wrote.",
+          "properties": {
+            "start_s": {
+              "type": ["number", "null"],
+              "description": "Requested start in seconds, null when the piece trims one side only."
+            },
+            "end_s": {
+              "type": ["number", "null"],
+              "description": "Requested end in seconds, null when the piece trims one side only."
+            }
+          }
+        },
+        "applied": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start_s", "end_s"],
+          "description": "The trim times the run wrote, after snapping to words when a transcript was given.",
+          "properties": {
+            "start_s": {
+              "type": ["number", "null"],
+              "description": "Applied start in seconds, null when the piece trims one side only."
+            },
+            "end_s": {
+              "type": ["number", "null"],
+              "description": "Applied end in seconds, null when the piece trims one side only."
+            }
+          }
+        }
+      }
     }
   }
 }

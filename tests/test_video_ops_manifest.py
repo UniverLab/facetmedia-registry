@@ -57,6 +57,8 @@ MIN_SILENCE_S = 0.15
 MAX_SILENCE_S = 5.0
 DEFAULT_MARGIN_S = 0.12
 MAX_MARGIN_S = 0.5
+DEFAULT_SNAP_MARGIN_S = 0.08
+MAX_SNAP_MARGIN_S = 0.5
 MAX_CHROMA_PX = 24
 DEFAULT_FX_SEED = 42
 MAX_FX_SEED = 999999
@@ -64,7 +66,7 @@ MAX_FX_SEED = 999999
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "video-ops"
-    assert MANIFEST["version"] == "0.4.0"
+    assert MANIFEST["version"] == "0.5.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "video"
@@ -96,7 +98,7 @@ def test_licenses_and_pyproject_dependencies() -> None:
         "pillow": "MIT-CMU",
     }
     pyproject = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["version"] == "0.4.0"
+    assert pyproject["project"]["version"] == "0.5.0"
     assert pyproject["project"]["dependencies"] == [
         "imageio-ffmpeg==0.6.0",
         "pillow==13.0.0",
@@ -160,6 +162,13 @@ def test_transcode_inputs_schema() -> None:
     assert (inputs["fps"]["min"], inputs["fps"]["max"]) == (MIN_FPS, MAX_FPS)
     assert inputs["start-s"]["min"] == 0
     assert inputs["end-s"]["min"] == 0
+    assert inputs["snap-words"]["type"] == "path"
+    assert "required" not in inputs["snap-words"]
+    assert inputs["snap-margin-s"]["default"] == DEFAULT_SNAP_MARGIN_S
+    assert (inputs["snap-margin-s"]["min"], inputs["snap-margin-s"]["max"]) == (
+        0,
+        MAX_SNAP_MARGIN_S,
+    )
     assert inputs["audio-bitrate-kbps"]["default"] == DEFAULT_AUDIO_KBPS
     assert (inputs["audio-bitrate-kbps"]["min"], inputs["audio-bitrate-kbps"]["max"]) == (
         MIN_AUDIO_KBPS,

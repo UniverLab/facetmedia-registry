@@ -36,7 +36,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import graph
-from facet_lib import audiopreview
+from facet_lib import audiopreview, snapwords
 from facet_runner_sdk import Request, Runner
 
 runner = Runner()
@@ -401,12 +401,29 @@ def _mix_params(params: Mapping[str, Any]) -> dict[str, Any]:
     return resolved
 
 
+def _cut(params: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    """The cut times the cut runs on: ``start-s``/``end-s`` snapped to words when asked.
+
+    With ``snap-words`` the sidecar's word timings move each time to the nearest
+    word boundary plus ``snap-margin-s``; without it, the requested times are
+    returned unchanged.
+    """
+    start_s = _opt_float(params, "start-s")
+    end_s = _opt_float(params, "end-s")
+    snap_words = _opt_str(params, "snap-words")
+    if snap_words is None:
+        return start_s, end_s
+    words = snapwords.load_words(Path(snap_words))
+    margin_s = float(params.get("snap-margin-s", snapwords.DEFAULT_MARGIN_S))
+    return snapwords.snap_times(start_s, end_s, words, margin_s)
+
+
 def _run_convert(params: Mapping[str, Any], out_dir: Path) -> list[dict[str, Any]]:
     """Cut, resample and encode with the format's encoder, straight from the source."""
     audio = Path(str(params["audio"]))
     name = str(params["name"])
     fmt = str(params.get("format", "wav"))
-    cut = (_opt_float(params, "start-s"), _opt_float(params, "end-s"))
+    cut = _cut(params)
     channels = _opt_int(params, "channels")
     out = out_dir / f"{name}.{fmt}"
     _ffmpeg(
@@ -422,11 +439,17 @@ def _run_convert(params: Mapping[str, Any], out_dir: Path) -> list[dict[str, Any
     )
     with tempfile.TemporaryDirectory() as folder:
         properties = _measure(out, Path(folder), name)
-    return [_asset(name, out.name, MIME[fmt], properties, _convert_params(params), [audio])]
+    return [_asset(name, out.name, MIME[fmt], properties, _convert_params(params, cut), [audio])]
 
 
-def _convert_params(params: Mapping[str, Any]) -> dict[str, Any]:
-    """The convert piece fields under their manifest names; optionals only when given."""
+def _convert_params(
+    params: Mapping[str, Any], cut: tuple[float | None, float | None]
+) -> dict[str, Any]:
+    """The convert piece fields under their manifest names; optionals only when given.
+
+    The requested ``start-s``/``end-s`` stay as the piece wrote them; the cut
+    the run applied lands beside them under ``applied-start-s``/``applied-end-s``.
+    """
     resolved: dict[str, Any] = {
         "audio": str(params["audio"]),
         "name": str(params["name"]),
@@ -438,10 +461,18 @@ def _convert_params(params: Mapping[str, Any]) -> dict[str, Any]:
         ("channels", _opt_str),
         ("start-s", _opt_float),
         ("end-s", _opt_float),
+        ("snap-words", _opt_str),
     ):
         value = kind(params, key)
         if value is not None:
             resolved[key] = value
+    if params.get("snap-words") is not None:
+        resolved["snap-margin-s"] = float(params.get("snap-margin-s", snapwords.DEFAULT_MARGIN_S))
+    applied_start, applied_end = cut
+    if applied_start is not None:
+        resolved["applied-start-s"] = applied_start
+    if applied_end is not None:
+        resolved["applied-end-s"] = applied_end
     return resolved
 
 
@@ -583,12 +614,16 @@ def _verify_convert(params: Mapping[str, Any], path: Path, tmp: Path) -> dict[st
 
 
 def _wanted_duration(params: Mapping[str, Any], source_s: float) -> float:
-    """end_s - start_s when cut both ways, one side when cut once, else the source."""
-    start_s = _opt_float(params, "start-s") or 0.0
-    end_s = _opt_float(params, "end-s")
+    """end_s - start_s when cut both ways, one side when cut once, else the source.
+
+    The applied cut, not the requested one: with ``snap-words`` the times move
+    to word boundaries and the verify rule must measure the span the run wrote.
+    """
+    start_s, end_s = _cut(params)
+    start = start_s or 0.0
     if end_s is None:
-        return max(source_s - start_s, 0.0)
-    return max(end_s - start_s, 0.0)
+        return max(source_s - start, 0.0)
+    return max(end_s - start, 0.0)
 
 
 _VERIFIES: dict[str, Callable[[Mapping[str, Any], Path, Path], dict[str, Any]]] = {
@@ -646,6 +681,34 @@ def _preview_data(cap: str, params: Mapping[str, Any], path: Path, tmp: Path) ->
         },
         "silences": audiopreview.silences(samples, rate),
         "clipped_samples": audiopreview.clipped_samples(samples),
+        **_cut_preview(cap, params),
+    }
+
+
+def _cut_preview(cap: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The preview's ``cut``: the requested and the applied times, when the cap cuts.
+
+    ``start-s``/``end-s`` are what the piece asked for; ``applied-start-s``/
+    ``applied-end-s`` are what the run wrote after snapping to words, equal to
+    the requested ones when no sidecar moved them. A cap without a cut names none.
+    """
+    if cap != "convert":
+        return {}
+    requested_start = _opt_float(params, "start-s")
+    requested_end = _opt_float(params, "end-s")
+    applied_start = _opt_float(params, "applied-start-s")
+    applied_end = _opt_float(params, "applied-end-s")
+    if applied_start is None:
+        applied_start = requested_start
+    if applied_end is None:
+        applied_end = requested_end
+    if requested_start is None and requested_end is None:
+        return {}
+    return {
+        "cut": {
+            "requested": {"start_s": requested_start, "end_s": requested_end},
+            "applied": {"start_s": applied_start, "end_s": applied_end},
+        }
     }
 
 

@@ -1,12 +1,12 @@
 name = "ffmpeg"
-version = "0.2.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "FFmpeg project · imageio (imageio-ffmpeg)"
 tool_name = "FFmpeg (imageio-ffmpeg build)"
 description = "Clean recorded voice clips, normalise, mix and convert audio with FFmpeg, with loudness and duration verified"
 facet = "audio"
-uses = ["audiopreview"]
+uses = ["audiopreview", "snapwords"]
 
 [engine]
 type = "python-env"
@@ -272,6 +272,17 @@ description = "Cut: keep from this second onward."
 type = "number"
 min = 0
 description = "Cut: keep up to this second."
+
+[capabilities.convert.inputs.snap-words]
+type = "path"
+description = "A whisper.transcribe sidecar (<name>.json) with the recording's timed words; with a transcript the cut times move to word boundaries plus this margin."
+
+[capabilities.convert.inputs.snap-margin-s]
+type = "number"
+default = 0.08
+min = 0
+max = 0.5
+description = "With a transcript the cut times move to word boundaries plus this margin."
 
 [capabilities.convert.inputs.bitrate-kbps]
 type = "integer"

@@ -85,6 +85,22 @@ end-s = 5.0
 bitrate-kbps = 128
 ```
 
+Cut where the words are, not where the clock says (`examples/convert-snap.toml`):
+`snap-words` names a `whisper.transcribe` sidecar, and each cut time moves to
+the nearest word boundary plus `snap-margin-s` (0.08 s by default). Here
+`start-s = 0.62` snaps back to 0.47 s and `end-s = 0.90` forward to 1.13 s:
+
+```toml
+[inputs]
+audio = "voice.flac"
+name = "voice-words"
+format = "wav"
+start-s = 0.62
+end-s = 0.90
+snap-words = "voice.words.json"
+snap-margin-s = 0.08
+```
+
 Run any of them with `facet run ffmpeg.mix <piece.toml> --out build/`; the
 asset lands as `<name>.wav` (or `<name>.<ext>` for convert) with its record.
 

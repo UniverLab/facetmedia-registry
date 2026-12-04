@@ -69,6 +69,24 @@ crf = 24
 audio-bitrate-kbps = 128
 ```
 
+Trim to the words of the recording, not a fixed clock (`examples/transcode-words.toml`):
+`snap-words` names a `whisper.transcribe` sidecar, and each trim time moves to
+the nearest word boundary plus `snap-margin-s` (0.08 s by default), so the
+render never clips a word in half nor leaves a sliver of silence behind it:
+
+```toml
+capability = "video-ops.transcode"
+
+[inputs]
+video = "fixture.mp4"
+name = "fixture-words"
+crf = 24
+start-s = 0.20
+end-s = 0.70
+snap-words = "fixture.words.json"
+snap-margin-s = 0.08
+```
+
 Replace a video's audio track without re-encoding video
 (`examples/mux-audio.toml`):
 

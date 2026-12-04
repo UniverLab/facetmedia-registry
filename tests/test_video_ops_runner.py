@@ -101,14 +101,35 @@ def _invoke(
     assets: list[Path] | None = None,
     depth: str = "quick",
 ) -> dict[str, Any]:
-    sdk_dir = tmp_path / "sdk"
-    sdk_dir.mkdir(exist_ok=True)
-    (sdk_dir / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
+    proc = _runner(tmp_path, verb, capability=capability, inputs=inputs, assets=assets, depth=depth)
+    assert proc.returncode == 0, f"runner failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
+    res_file = tmp_path / f"{verb}_result.json"
+    return json.loads(res_file.read_text(encoding="utf-8"))
 
+
+def _runner(
+    tmp_path: Path,
+    verb: str,
+    *,
+    capability: str = "",
+    inputs: dict[str, Any] | None = None,
+    assets: list[Path] | None = None,
+    depth: str = "quick",
+) -> subprocess.CompletedProcess[str]:
+    """Run one verb as a subprocess with the stub SDK and ``facet_lib``."""
+    if not (tmp_path / "sdk" / "facet_lib" / "snapwords.py").is_file():
+        sdk_dir = tmp_path / "sdk"
+        sdk_dir.mkdir(exist_ok=True)
+        (sdk_dir / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
+        facet_lib = sdk_dir / "facet_lib"
+        facet_lib.mkdir(exist_ok=True)
+        (facet_lib / "__init__.py").write_text("", encoding="utf-8")
+        (facet_lib / "snapwords.py").write_text(
+            (ROOT / "lib" / "snapwords.py").read_text(encoding="utf-8"), encoding="utf-8"
+        )
     out_dir = tmp_path / "out"
     out_dir.mkdir(exist_ok=True)
     req_file = tmp_path / f"{verb}_input.json"
-    res_file = tmp_path / f"{verb}_result.json"
     req_file.write_text(
         json.dumps(
             {
@@ -124,16 +145,22 @@ def _invoke(
         encoding="utf-8",
     )
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(sdk_dir)
-    proc = subprocess.run(
-        [sys.executable, str(RUNNER), verb, "--input", str(req_file), "--result", str(res_file)],
+    env["PYTHONPATH"] = str(tmp_path / "sdk")
+    return subprocess.run(
+        [
+            sys.executable,
+            str(RUNNER),
+            verb,
+            "--input",
+            str(req_file),
+            "--result",
+            str(tmp_path / f"{verb}_result.json"),
+        ],
         capture_output=True,
         text=True,
         env=env,
         check=False,
     )
-    assert proc.returncode == 0, f"runner failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
-    return json.loads(res_file.read_text(encoding="utf-8"))
 
 
 def test_transcode_run_verify_and_preview(tmp_path: Path) -> None:
@@ -164,11 +191,70 @@ def test_transcode_run_verify_and_preview(tmp_path: Path) -> None:
         tmp_path, "preview", capability="video-ops.transcode", inputs=inputs, assets=[out_file]
     )
     preview_data = json.loads((tmp_path / "out" / prev_res["assets"][0]["preview"]).read_text())
-    assert set(preview_data) == VIDEO_PREVIEW_KEYS
+    assert set(preview_data) == VIDEO_PREVIEW_KEYS | {"cut"}
     assert preview_data["kind"] == "video"
     assert preview_data["width"] == DOWNSCALED_WIDTH
     assert preview_data["length"] >= 1
     assert preview_data["fps"] >= 1
+    assert preview_data["cut"] == {
+        "requested": {"start_s": 0.0, "end_s": TRIM_DURATION_S},
+        "applied": {"start_s": 0.0, "end_s": TRIM_DURATION_S},
+    }
+
+
+SNAP_FIXTURES = ROOT / "tests" / "fixtures" / "snap"
+#: The fixture is 1.0 s; clip-words times words at 0.10–0.30 and 0.60–0.85 s.
+WORDS_START = 0.20
+WORDS_END = 0.70
+WORDS_APPLIED_START = 0.02
+WORDS_APPLIED_END = 0.93
+WORDS_DURATION_TOL_S = 0.25
+DEFAULT_SNAP_MARGIN_S = 0.08
+
+
+def test_transcode_snaps_the_cut_to_words(tmp_path: Path) -> None:
+    """start-s 0.20 and end-s 0.70 land inside words; the record keeps both cuts."""
+    inputs = {
+        "video": FIXTURE_MP4.name,
+        "name": "words-clip",
+        "crf": 26,
+        "start-s": WORDS_START,
+        "end-s": WORDS_END,
+        "snap-words": str(SNAP_FIXTURES / "clip-words.json"),
+    }
+    run_res = _invoke(tmp_path, "run", capability="video-ops.transcode", inputs=inputs)
+    asset = run_res["assets"][0]
+    out_file = tmp_path / "out" / asset["file"]
+    assert out_file.is_file()
+    params = asset["params"]
+    assert params["start-s"] == WORDS_START
+    assert params["end-s"] == WORDS_END
+    assert params["applied-start-s"] == WORDS_APPLIED_START
+    assert params["applied-end-s"] == WORDS_APPLIED_END
+    assert params["snap-margin-s"] == DEFAULT_SNAP_MARGIN_S
+    duration = float(asset["properties"]["duration_s"])
+    assert abs(duration - (WORDS_APPLIED_END - WORDS_APPLIED_START)) <= WORDS_DURATION_TOL_S
+
+    prev_res = _invoke(
+        tmp_path, "preview", capability="video-ops.transcode", inputs=params, assets=[out_file]
+    )
+    preview_data = json.loads((tmp_path / "out" / prev_res["assets"][0]["preview"]).read_text())
+    assert preview_data["cut"] == {
+        "requested": {"start_s": WORDS_START, "end_s": WORDS_END},
+        "applied": {"start_s": WORDS_APPLIED_START, "end_s": WORDS_APPLIED_END},
+    }
+
+
+def test_transcode_refuses_a_file_that_is_not_a_sidecar(tmp_path: Path) -> None:
+    inputs = {
+        "video": FIXTURE_MP4.name,
+        "name": "bad-words",
+        "start-s": WORDS_START,
+        "snap-words": str(SNAP_FIXTURES / "not-a-sidecar.json"),
+    }
+    proc = _runner(tmp_path, "run", capability="video-ops.transcode", inputs=inputs)
+    assert proc.returncode != 0, "the runner accepted a sidecar it should refuse"
+    assert "not a whisper sidecar" in proc.stderr
 
 
 def test_mux_audio_run_verify_and_preview(tmp_path: Path) -> None:

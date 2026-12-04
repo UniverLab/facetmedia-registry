@@ -25,8 +25,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import cutpoints
 import fx_jumpcut
 import graph
+from facet_lib import snapwords
 from facet_runner_sdk import Request, Runner
 
 runner = Runner()
@@ -167,12 +169,13 @@ def _run_transcode(
     """Transcode a video to H.264/AAC MP4 with faststart."""
     video = _resolve_path(piece_dir, params["video"])
     name = str(params["name"])
+    start_s, end_s = cutpoints.resolve_cut(params, piece_dir)
     opts = graph.TranscodeOptions(
         crf=int(params.get("crf", DEFAULT_CRF)),
         max_width=_opt_int(params, "max-width"),
         fps=_opt_int(params, "fps"),
-        start_s=_opt_float(params, "start-s"),
-        end_s=_opt_float(params, "end-s"),
+        start_s=start_s,
+        end_s=end_s,
         audio_bitrate_kbps=int(params.get("audio-bitrate-kbps", DEFAULT_AUDIO_BITRATE_KBPS)),
     )
     out = out_dir / f"{name}.mp4"
@@ -187,11 +190,16 @@ def _run_transcode(
     for key, val in (
         ("max-width", opts.max_width),
         ("fps", opts.fps),
-        ("start-s", opts.start_s),
-        ("end-s", opts.end_s),
+        ("start-s", _opt_float(params, "start-s")),
+        ("end-s", _opt_float(params, "end-s")),
+        ("applied-start-s", start_s),
+        ("applied-end-s", end_s),
     ):
         if val is not None:
             resolved[key] = val
+    if params.get("snap-words") is not None:
+        resolved["snap-words"] = str(params["snap-words"])
+        resolved["snap-margin-s"] = float(params.get("snap-margin-s", snapwords.DEFAULT_MARGIN_S))
     return [_asset(name, out.name, "video", MIME["mp4"], props, resolved, [video])]
 
 
@@ -762,6 +770,34 @@ def _video_preview(cap: str, params: Mapping[str, Any], path: Path) -> dict[str,
         "height": height,
         "length": length,
         "fps": fps,
+        **_cut_preview(cap, params),
+    }
+
+
+def _cut_preview(cap: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The preview's ``cut``: the requested and the applied times, when the cap trims.
+
+    ``start-s``/``end-s`` are what the piece asked for; ``applied-start-s``/
+    ``applied-end-s`` are what the run wrote after snapping to words, equal to
+    the requested ones when no sidecar moved them. A cap without a trim names none.
+    """
+    if cap != "transcode":
+        return {}
+    requested_start = _opt_float(params, "start-s")
+    requested_end = _opt_float(params, "end-s")
+    applied_start = _opt_float(params, "applied-start-s")
+    applied_end = _opt_float(params, "applied-end-s")
+    if applied_start is None:
+        applied_start = requested_start
+    if applied_end is None:
+        applied_end = requested_end
+    if requested_start is None and requested_end is None:
+        return {}
+    return {
+        "cut": {
+            "requested": {"start_s": requested_start, "end_s": requested_end},
+            "applied": {"start_s": applied_start, "end_s": applied_end},
+        }
     }
 
 

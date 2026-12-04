@@ -32,6 +32,8 @@ Light package: **no models, no GPU, not exclusive**.
 | `max-width` | integer | no | — | 240 to 3840; downscales wider sources only |
 | `fps` | integer | no | — | 1 to 60; keeps source rate when omitted |
 | `start-s` / `end-s` | number | no | — | trim timestamps in seconds (`-ss` / `-to`) |
+| `snap-words` | path | no | — | a `whisper.transcribe` sidecar; the trim times move to word boundaries |
+| `snap-margin-s` | number | no | 0.08 | 0 to 0.5; the margin kept around each snapped word |
 | `audio-bitrate-kbps` | integer | no | 128 | 64 to 320, AAC bitrate |
 
 `video-ops.mux-audio` — replace a video's audio track without re-encoding video:
@@ -150,6 +152,14 @@ Light package: **no models, no GPU, not exclusive**.
 | `seed` | integer | no | 42 | 0 to 999999 deterministic seed |
 | `crf` | integer | no | 23 | 14 to 38 |
 
+`transcode` trims with `-ss`/`-to` from `start-s`/`end-s`. With `snap-words`
+naming a `whisper.transcribe` sidecar, each trim time first moves to the
+nearest word boundary plus `snap-margin-s` (0.08 s by default): a start inside
+a word goes back to `word.start - margin`, an end inside a word goes forward to
+`word.end + margin`, and a time in a silence longer than the margin keeps its
+value. The record keeps the requested `start-s`/`end-s` beside the
+`applied-start-s`/`applied-end-s` the run wrote, and the preview shows both.
+
 ## Verification and doctor
 
 `verify` probes video outputs via `ffmpeg -i` stderr and checks capability-specific
@@ -198,7 +208,8 @@ invariants:
 `fixture.mp4`, `fixture.wav`, and `sample.srt` into a fresh folder and runs it
 there:
 
-- `video-ops.transcode` — `examples/transcode.toml`: `facet example video-ops.transcode --run`
+- `video-ops.transcode` — `examples/transcode.toml`: `facet example video-ops.transcode --name transcode --run`
+- `video-ops.transcode` snapped to words — `examples/transcode-words.toml`: `facet example video-ops.transcode --name transcode-words --run`
 - `video-ops.mux-audio` — `examples/mux-audio.toml`: `facet example video-ops.mux-audio --run`
 - `video-ops.frame` — `examples/frame.toml`: `facet example video-ops.frame --run`
 - `video-ops.concat` — `examples/concat.toml`: `facet example video-ops.concat --run`

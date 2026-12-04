@@ -1,0 +1,13 @@
+# The voice clip cut to the words "this" (0.55–1.05 s) and "laboratory"
+# (1.10–1.5 s) from its whisper transcript, plus the 0.08 s margin:
+# start-s 0.62 snaps back to 0.47 s, end-s 0.90 snaps forward to 1.13 s.
+capability = "ffmpeg.convert"
+
+[inputs]
+audio = "voice.flac"
+name = "voice-words"
+format = "wav"
+start-s = 0.62
+end-s = 0.90
+snap-words = "voice.words.json"
+snap-margin-s = 0.08
