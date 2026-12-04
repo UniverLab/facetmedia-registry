@@ -1,6 +1,6 @@
 # cad
 
-User-facing notes for the `cad` package: how a `cad.drawing` script uses `facet_lib.archdraw`, the architectural layer standard, the drawing helpers for plans in metres, and how `cad.sheets` plots one layered DXF into scaled plan sheets.
+User-facing notes for the `cad` package: how a `cad.drawing` script uses `facet_lib.archdraw`, the architectural layer standard, the drawing helpers for plans in metres, how `cad.sheets` plots one layered DXF into scaled plan sheets, and how `cad.extrude` turns closed wall polylines into a metre OBJ model.
 
 ## Architectural layer standard
 
@@ -100,3 +100,15 @@ The bundled example `packages/cad/examples/plan-layers.py` with `packages/cad/ex
 - `verify` reopens `<name>.pdf` with `pypdf` (checking page count and each page's mm size within 0.5 mm) and checks each `<name>-<n>.png` pixel size at 150 dpi.
 
 The bundled demo `packages/cad/examples/sheets-demo.toml` renders two sheets (`architectural` at 1:50 on A2 and `site` at 1:200 on A3 with `fit = true`) from `packages/cad/examples/plan-layers.dxf`.
+
+## Extruded models (`cad.extrude`)
+
+`cad.extrude` turns the closed wall polylines of a layered DXF into a metre model: `<name>.obj` (one `o` object, one `usemtl <layer>` per layer), `<name>.mtl`, `<name>.json` and a shaded `<name>.view.png` (1200 px wide), with `kind = "cad"` and `viewer = "cad"`.
+
+- Inputs: `dxf` (path), `name` (`^[a-z0-9][a-z0-9-]*$`), `levels` (at least one `{ layer, z0, z1, window? }`) and `openings` (default `[]`, each `{ layer, sill, head }`). Heights, windows and openings are metres; `$INSUNITS` must be known.
+- A level extrudes the closed polylines of `layer` between `z0` and `z1`; `window = [x0, y0, x1, y1]` keeps only polygons whose centroid lies inside. The first matching window wins; an item without `window` is the fallback layer default. `z1` must exceed `z0` and `head` must exceed `sill`, otherwise the piece is refused as `invalid_input`.
+- The layer region unions polylines that overlap without containment, then applies depth: even depth is solid, odd depth is a hole in its parent — so a partition inside a wall's inner ring is solid again. Open polylines, other entity types and degenerate rings are ignored and counted in `warnings`.
+- Each opening is a hole through the walls it overlaps, built as three slabs (below `sill`, `sill`–`head` minus the opening, above `head`); an opening that overlaps no wall is ignored with a warning.
+- `verify` re-reads `<name>.obj` and fails naming the layer when the mesh is not closed, has a degenerate face, or — for a layer without `openings`/`window` levels — differs from area × height by more than 0.1 %. `<name>.json` carries units, total volume, bounds and per-layer polygon count, area, volume and bounds.
+
+The bundled demo `packages/cad/examples/extrude-demo.toml` extrudes the walls, door and window drawn by `packages/cad/examples/plan-layers.py`.

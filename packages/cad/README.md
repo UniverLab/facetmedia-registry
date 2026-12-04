@@ -46,6 +46,16 @@ views:
 | `expect-layers` | array | no | — | layers the DXF must define; each item is `{ layer = "..." }` |
 | `units` | string | no | — | one of `mm`, `cm`, `m`, `in`, `ft`; when given, verify checks `$INSUNITS` and `$MEASUREMENT` match it |
 
+`cad.extrude` — 3D model from the closed polylines of a layered DXF (no
+script; the DXF is the input):
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `dxf` | path | yes | — | layered DXF whose closed wall polylines form the regions |
+| `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; writes `<name>.obj/.mtl/.json/.view.png` |
+| `levels` | array | yes | — | at least one `{ layer, z0, z1, window? }`; `window` is `[x0, y0, x1, y1]` in metres, first matching window wins, and a windowless level is the fallback |
+| `openings` | array | no | `[]` | `{ layer, sill, head }` holes through the walls they overlap, in metres |
+
 The core's field names never carry an underscore (`manifest._NAME_RE`), so
 the piece spells the expectations `expect-volume-mm3`, `expect-bbox-mm` and
 `expect-layers`, exactly as Whisper spells `expect-text`.
@@ -69,7 +79,9 @@ The lab's existing convention, which both example scripts already follow:
   runner error carrying the script's stderr tail. The script's own `print`
   output goes to the log.
 - Parameters are not passed into the script: the script is the source of
-  truth. To change the part, change the script.
+  truth. To change the part, change the script. `cad.extrude` has no script:
+  its input is the DXF named by `dxf`, and `levels`/`openings` carry the
+  heights in metres.
 
 The script runs with the caller's rights, exactly as `uv run` would. facet
 does not sandbox it further.
@@ -92,7 +104,13 @@ One `cad.drawing` run writes `<name>.dxf` (`image/vnd.dxf`), `<name>.svg`
 and `<name>.png` (`image/png`), sharing the DXF's properties: `entities`,
 `layers` (the defined layer names) and `units`.
 
-`tool` is `{"name": "cadquery", "version": "2.8.0"}` for a part and
+One `cad.extrude` run writes `<name>.obj` (`model/obj`, one `o` object and one
+`usemtl <layer>` per layer), `<name>.mtl`, `<name>.json` (units `m`, total
+volume, bounds and per-layer polygon count, area, volume and bounds, plus
+warnings) and `<name>.view.png` (shaded isometric, 1200 px wide). All four
+share the facts' properties: `units`, `total_volume_m3` and `warnings`.
+
+`tool` is `{"name": "cadquery", "version": "2.8.0"}` for a part,
 `{"name": "ezdxf", "version": "1.4.4"}` for a plan — the kernel that
 actually ran, pinned by the manifest and the lock.
 
@@ -120,6 +138,11 @@ actually ran, pinned by the manifest and the lock.
   The metrics carry `entities`, `layers`, `errors`, `fixes`,
   `missing_layers`, `undefined_refs`, `units_found` and `units_expected`.
 - **PNG**: opens with matplotlib's image reader.
+- **OBJ/MTL/JSON (`cad.extrude`)**: the OBJ is re-parsed per `usemtl` layer and
+  must be closed (every edge shared by exactly two faces), free of degenerate
+  faces, and — for a layer with no `openings` and no `window` levels — within
+  0.1 % of area × height; failures name the layer. The MTL must name exactly
+  the OBJ's materials and the JSON must carry consistent metre facts.
 
 The verification belongs to the STEP or the DXF asset; the derived views
 pass when they parse.
@@ -143,6 +166,8 @@ fix}`:
   `host_hint`.
 - `ezdxf` (quick): imports, with its version.
 - `matplotlib` (quick): imports with the Agg backend.
+- `shapely` (quick): imports, with its version.
+- `mapbox-earcut` (quick): imports for triangulation, with its version.
 - `step` (full): a 10 mm box exports to STEP in a temporary directory and
   reads back valid with one solid.
 - `dxf` (full): a single line exports to DXF and reads back with one entity
@@ -151,8 +176,9 @@ fix}`:
 ## Licences
 
 cadquery (Apache-2.0), cadquery-ocp (Apache-2.0), the OpenCASCADE kernel
-inside cadquery-ocp (LGPL-2.1-only WITH OCCT-exception-1.0), ezdxf (MIT)
-and matplotlib (PSF-2.0). No models: the input is a script, and the output
+inside cadquery-ocp (LGPL-2.1-only WITH OCCT-exception-1.0), ezdxf (MIT),
+matplotlib (PSF-2.0), shapely (BSD-3-Clause), numpy (BSD-3-Clause) and
+mapbox-earcut (ISC). No models: the input is a script, and the output
 is the caller's own geometry — the tool chain does not license it.
 
 ## Host libraries
@@ -242,3 +268,4 @@ every file it names, into a fresh folder and runs it there:
 - `cad.drawing` — `examples/floor-plan.toml`: `facet example cad.drawing --run`
 - `cad.solid` — `examples/bracket.toml`: `facet example cad.solid --run`
 - `cad.sheets` — `examples/sheets-demo.toml`: `facet example cad.sheets --run`
+- `cad.extrude` — `examples/extrude-demo.toml`: `facet example cad.extrude --run`

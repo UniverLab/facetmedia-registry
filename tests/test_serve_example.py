@@ -62,7 +62,7 @@ def fetch(
 ) -> tuple[int, bytes, dict[str, str]]:
     request = urllib.request.Request(base + path, headers=headers or {})
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, response.read(), dict(response.headers)
     except urllib.error.HTTPError as error:
         return error.code, error.read(), dict(error.headers)

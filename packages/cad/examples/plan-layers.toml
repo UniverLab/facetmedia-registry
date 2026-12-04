@@ -6,6 +6,8 @@ name = "plan-layers"
 units = "m"
 expect-layers = [
   { layer = "A-MUROS" },
+  { layer = "A-PUERTAS" },
+  { layer = "A-VENTANAS" },
   { layer = "A-COTAS" },
   { layer = "A-TEXTOS" },
 ]

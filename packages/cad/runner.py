@@ -30,6 +30,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import extrude
+import extrude_check
 import occlab
 import sheets
 from facet_runner_sdk import Request, Runner
@@ -41,6 +43,7 @@ TOOLS: dict[str, dict[str, str]] = {
     "cad.solid": {"name": "cadquery", "version": "2.8.0"},
     "cad.drawing": {"name": "ezdxf", "version": "1.4.4"},
     "cad.sheets": {"name": "ezdxf", "version": "1.4.4"},
+    "cad.extrude": {"name": "mapbox-earcut", "version": "2.1.0"},
 }
 #: What each capability writes: extension -> mime, in asset order.
 SOLID_FILES: dict[str, str] = {"step": "model/step", "stl": "model/stl", "svg": "image/svg+xml"}
@@ -86,6 +89,8 @@ def run(req: Request) -> dict[str, Any]:
         return _run_drawing(req, params)
     if req.capability == "cad.sheets":
         return sheets.run_sheets(params, req.out_dir, req.piece_dir, _tool(req.capability))
+    if req.capability == "cad.extrude":
+        return extrude.run_extrude(params, req.out_dir, req.piece_dir, _tool(req.capability))
     raise ValueError(f"unknown capability: {req.capability}")
 
 
@@ -197,10 +202,19 @@ def _assets(
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
     params = dict(req.inputs)
-    return {"assets": [_verify_asset(params, path, req.capability) for path in req.assets]}
+    return {
+        "assets": [
+            _verify_asset(params, path, req.capability, req.piece_dir) for path in req.assets
+        ]
+    }
 
 
-def _verify_asset(params: Mapping[str, Any], path: Path, capability: str = "") -> dict[str, Any]:
+def _verify_asset(
+    params: Mapping[str, Any],
+    path: Path,
+    capability: str = "",
+    piece_dir: Path | None = None,
+) -> dict[str, Any]:
     """The STEP, DXF or PDF carries the verification; the views must parse."""
     checks = {
         ".step": lambda: _verify_step(params, path),
@@ -214,6 +228,9 @@ def _verify_asset(params: Mapping[str, Any], path: Path, capability: str = "") -
             if capability == "cad.sheets"
             else _verify_png(path)
         ),
+        ".obj": lambda: extrude_check.verify_obj(params, path, piece_dir),
+        ".mtl": lambda: extrude_check.verify_mtl(params, path),
+        ".json": lambda: extrude_check.verify_extrude_json(params, path),
     }
     check = checks.get(path.suffix.lower())
     if check is None:
@@ -419,6 +436,8 @@ def preview(req: Request) -> dict[str, Any]:
             data, images = _preview_dxf(req, path)
         elif suffix == ".pdf":
             data, images = sheets.preview_pdf(path)
+        elif suffix == ".obj":
+            data, images = extrude_check.preview_obj(req, path)
         elif suffix == ".png" and req.capability == "cad.sheets":
             data, images = sheets.preview_png(path)
         else:
@@ -496,7 +515,14 @@ def _drawing_summary(name: str, drawing: Mapping[str, Any]) -> str:
 
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
-    checks = [_doctor_cadquery(), _doctor_ezdxf(), _doctor_matplotlib(), _doctor_pypdf()]
+    checks = [
+        _doctor_cadquery(),
+        _doctor_ezdxf(),
+        _doctor_matplotlib(),
+        _doctor_pypdf(),
+        _doctor_shapely(),
+        _doctor_earcut(),
+    ]
     if req.depth == "full":
         checks += [_doctor_step(), _doctor_dxf()]
     return {"checks": checks}
@@ -554,6 +580,25 @@ def _doctor_pypdf() -> dict[str, Any]:
     except Exception as exc:  # catch-all: the check reports, the verb survives
         return _doctor_verdict("pypdf", False, str(exc), _fix_for(exc))
     return _doctor_verdict("pypdf", True, f"pypdf {pypdf.__version__} imports")
+
+
+def _doctor_shapely() -> dict[str, Any]:
+    """shapely imports, with its version."""
+    try:
+        shapely = importlib.import_module("shapely")
+    except Exception as exc:  # catch-all: the check reports, the verb survives
+        return _doctor_verdict("shapely", False, str(exc), _fix_for(exc))
+    return _doctor_verdict("shapely", True, f"shapely {shapely.__version__} imports")
+
+
+def _doctor_earcut() -> dict[str, Any]:
+    """mapbox_earcut imports for triangulation."""
+    try:
+        earcut = importlib.import_module("mapbox_earcut")
+    except Exception as exc:  # catch-all: the check reports, the verb survives
+        return _doctor_verdict("mapbox-earcut", False, str(exc), _fix_for(exc))
+    version = getattr(earcut, "__version__", "unknown")
+    return _doctor_verdict("mapbox-earcut", True, f"mapbox-earcut {version} imports")
 
 
 def _doctor_step() -> dict[str, Any]:

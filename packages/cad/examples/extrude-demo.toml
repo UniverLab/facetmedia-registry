@@ -1,0 +1,12 @@
+capability = "cad.extrude"
+
+[inputs]
+dxf = "plan-layers.dxf"
+name = "extrude-demo"
+levels = [
+  { layer = "A-MUROS", z0 = 0.0, z1 = 3.0 },
+]
+openings = [
+  { layer = "A-PUERTAS", sill = 0.0, head = 2.1 },
+  { layer = "A-VENTANAS", sill = 0.9, head = 2.1 },
+]

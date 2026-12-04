@@ -106,6 +106,20 @@ a short `text` asset.
 - `drawing.audit`: drawing audit result.
 - `drawing.audit.errors`: audit error count, integer >= 0.
 - `drawing.audit.fixes`: audit fix count, integer >= 0.
+- `extrude`: extruded model facts, optional, when the asset has an extrude JSON.
+- `extrude.name`: asset base name.
+- `extrude.units`: model units, always `m`.
+- `extrude.total_volume_m3`: total mesh volume in cubic metres, >= 0.
+- `extrude.bbox_m`: overall bounding box [dx, dy, dz] in metres, null when empty.
+- `extrude.bounds_m`: overall bounds [xmin, ymin, zmin, xmax, ymax, zmax] in metres, null when empty.
+- `extrude.layers`: per-layer model facts.
+- `extrude.layers[].layer`: layer name.
+- `extrude.layers[].polygons`: region polygon count, integer >= 0.
+- `extrude.layers[].area_m2`: solid area in square metres, >= 0.
+- `extrude.layers[].volume_m3`: mesh volume in cubic metres, >= 0.
+- `extrude.layers[].bbox_m`: layer bounding box [dx, dy, dz] in metres.
+- `extrude.layers[].bounds_m`: layer bounds [xmin, ymin, zmin, xmax, ymax, zmax] in metres.
+- `extrude.warnings`: ignored entities, unmatched polygons and unused openings.
 - `views`: rendered views beside the asset, at least one.
 - `views[].file`: view file beside the asset (PNG/SVG).
 - `views[].label`: view label.

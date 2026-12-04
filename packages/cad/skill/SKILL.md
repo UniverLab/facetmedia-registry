@@ -11,9 +11,13 @@ the script writes (the `cad` kind, shown in the
 CAD viewer); `cad.drawing` executes an ezdxf script and writes `<name>.dxf`,
 `<name>.svg` and `<name>.png`; `cad.sheets` turns one layered DXF into
 printable plan sheets (`<name>.pdf` plus `<name>-<n>.png` at 150 dpi, shown in
-the document viewer). The part is verified by volume and bounding box; the
-plan by a clean DXF audit and its layers; the sheets by PDF page count/mm
-size and 150 dpi PNG dimensions. CPU only.
+the document viewer); `cad.extrude` turns the closed wall polylines of a
+layered DXF into a metre model (`<name>.obj`, `<name>.mtl`, `<name>.json` and
+a shaded `<name>.view.png`, shown in the CAD viewer). The part is verified by
+volume and bounding box; the plan by a clean DXF audit and its layers; the
+sheets by PDF page count/mm size and 150 dpi PNG dimensions; the model by a
+re-read OBJ that must be closed, non-degenerate and, without `window` levels
+or openings, within 0.1 % of area × height. CPU only.
 
 The script is the input and the source of truth: facet runs it unchanged, as
 `<env python> -I <script> <out_dir>/<name>`, and the script writes its files
@@ -129,6 +133,49 @@ orientation = "landscape"
 title = "Planta de implantacion"
 code = "C-01"
 fit = true
+```
+
+## Extruded models (`cad.extrude`)
+
+`cad.extrude` reads one layered DXF (`dxf`) and writes `<name>.obj` (one `o`
+object, one `usemtl <layer>` per layer), `<name>.mtl`, `<name>.json` (per-layer
+polygon count, area, volume and bounds in metres) and `<name>.view.png` (a
+1200 px shaded isometric). Inputs are `dxf`, `name`, `levels` and `openings`;
+there is no script — the DXF is the input.
+
+- A level is `{ layer, z0, z1, window? }`: it extrudes the closed polylines of
+  `layer` between `z0` and `z1` metres. With `window = [x0, y0, x1, y1]` only
+  polygons whose centroid lies inside get that level; the first matching
+  window wins, and an item without `window` is the fallback layer default.
+- An opening is `{ layer, sill, head }`: each closed polyline on `layer` is a
+  hole through the walls it overlaps between `sill` and `head`. Each wall
+  prism is built in three slabs — full region below `sill`, region minus the
+  openings between `sill` and `head`, full region above `head` — so jambs,
+  sill and head faces stay closed. An opening that overlaps no wall is ignored
+  with a warning.
+- Region rule: closed polylines of one layer are unioned where they overlap
+  without containment (touching wall segments become one solid, no coplanar
+  faces), then depth decides — even depth is solid, odd depth is a hole in
+  its parent. A partition inside a wall's inner ring is covered by outer,
+  inner and itself, so it is solid again; open polylines, other entity types
+  and degenerate rings are ignored and counted in `warnings`.
+- `$INSUNITS` must be a known unit; coordinates and windows are metres. Bad
+  `z1 <= z0`, `head <= sill` or an unknown unit is `invalid_input`.
+
+The bundled demo `examples/extrude-demo.toml` extrudes the walls, door and
+window drawn by `examples/plan-layers.py`:
+
+```toml
+capability = "cad.extrude"
+
+[inputs]
+dxf = "plan-layers.dxf"
+name = "extrude-demo"
+levels = [ { layer = "A-MUROS", z0 = 0.0, z1 = 3.0 } ]
+openings = [
+  { layer = "A-PUERTAS", sill = 0.0, head = 2.1 },
+  { layer = "A-VENTANAS", sill = 0.9, head = 2.1 },
+]
 ```
 
 ## Model for blender

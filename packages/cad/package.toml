@@ -1,5 +1,5 @@
 name = "cad"
-version = "0.4.0"
+version = "0.5.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -56,6 +56,10 @@ spdx = "PSF-2.0"
 [[licenses]]
 subject = "pypdf"
 spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "mapbox-earcut"
+spdx = "ISC"
 
 [capabilities.solid]
 summary = "3D part from a CadQuery script: STEP, STL, a line view and an optional glb"
@@ -241,3 +245,72 @@ description = "When true and the asked scale overflows, pick the largest fitting
 
 [capabilities.sheets.preview]
 viewer = "document"
+
+[capabilities.extrude]
+summary = "3D model from closed DXF wall polylines: OBJ, MTL, JSON facts and a shaded view"
+kind = "cad"
+
+[capabilities.extrude.i18n.es]
+summary = "Modelo 3D a partir de polilíneas cerradas de muros en DXF: OBJ, MTL, datos JSON y vista sombreada"
+
+[capabilities.extrude.inputs.dxf]
+type = "path"
+required = true
+description = "Layered DXF whose closed polylines form the wall regions."
+
+[capabilities.extrude.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.obj, <name>.mtl, <name>.json and <name>.view.png."
+
+[capabilities.extrude.inputs.levels]
+type = "array"
+required = true
+min_items = 1
+description = "Height levels; the first item whose window contains a polygon centroid wins, an item without window is the layer default."
+
+[capabilities.extrude.inputs.levels.items.layer]
+type = "string"
+required = true
+description = "DXF layer whose closed polylines are extruded by this level."
+
+[capabilities.extrude.inputs.levels.items.z0]
+type = "number"
+required = true
+description = "Bottom height of this level in metres."
+
+[capabilities.extrude.inputs.levels.items.z1]
+type = "number"
+required = true
+description = "Top height of this level in metres; must exceed z0."
+
+[capabilities.extrude.inputs.levels.items.window]
+type = "array"
+min_items = 4
+max_items = 4
+items = { type = "number", description = "Window coordinate in metres." }
+description = "Optional [x0, y0, x1, y1] window in metres; only polygon centroids inside it take this level."
+
+[capabilities.extrude.inputs.openings]
+type = "array"
+default = []
+description = "Hole openings through the walls they overlap, each between sill and head metres."
+
+[capabilities.extrude.inputs.openings.items.layer]
+type = "string"
+required = true
+description = "DXF layer whose closed polylines are the opening shapes."
+
+[capabilities.extrude.inputs.openings.items.sill]
+type = "number"
+required = true
+description = "Bottom height of the opening in metres."
+
+[capabilities.extrude.inputs.openings.items.head]
+type = "number"
+required = true
+description = "Top height of the opening in metres; must exceed sill."
+
+[capabilities.extrude.preview]
+viewer = "cad"
