@@ -1,0 +1,16 @@
+# blender
+
+User-facing notes for the `blender` package: how `blender.views` renders named cameras over a 3D model with no script to write. (`blender.scene` and `blender.animation` still run the agent's own Blender Python script through the host Blender; their contract is unchanged.)
+
+## Named views (`blender.views`)
+
+`facet run blender.views <piece>.toml` renders one PNG per named view over an `.obj` or `.glb` model such as the one `cad.extrude` writes, in clay or in colour. The piece names the cameras; facet builds the one Blender script, frames each view and dresses each layer — no Python, no camera to aim, no material to build.
+
+- Inputs: `model` (path, required), `name` (`^[a-z0-9][a-z0-9-]*$`, required), `views` (at least one item) and the `width`/`height` facet owns exactly as for `scene` (1920x1080 by default, 64..4096). Optional: `terrain` (an `.obj` ground, rendered darker grey), `extra` (more `.glb`/`.obj` models rendered with the model, default empty), `mode` (`clay` or `colour`, default `clay`), `materials` (default empty) and `lights` (default empty).
+- The four view types, each with a `name` unique in the piece: `aerial` looks from `azimuth` (default 35°) and `elevation` (default 35°, 5..85); `pedestrian` looks from `azimuth` (default 35°) at eye `eye-height` (default 1.6 m), standing back twice the largest horizontal extent from the model's centre; `axo` is orthographic at 35.264° of elevation from `azimuth` (default 45°); `camera` stands at `position` looking at `target` (both required, metres) with `lens` (default 28 mm, 8..200). The framing views share the 28 mm lens and frame the whole model — extras included, terrain excluded — with a 10% margin.
+- `clay` renders every object matte light grey on a darker ground with a sun lamp and ambient occlusion, and ignores `materials`. In `colour` each `materials` entry dresses one layer — `layer` with `colour` `#rrggbb` and `kind` `matte`, `glass` or `metal` (default `matte`) — and a layer with no entry renders matte mid grey. `lights` adds point lamps at `[x, y, z]` with `watts` in both modes. Layers are the OBJ `usemtl` names or the GLB material names, with OBJ axes kept Z-up as in the model's own coordinates.
+- Obstruction warning: before each `camera` or `pedestrian` render the ray to the target is cast, and when a mesh stops it first the receipt warns with the view's name, the layer hit and the distance — e.g. `view "kitchen": layer A-MUROS is 0.8 m in front of the camera` — and the render still runs.
+- Outputs: `<name>-<view>.png` per view, `<name>.blend` with the last view's scene, and `<name>.views.json` listing each view with its camera position, target and lens, its warnings and the render's pixel size. `verify` checks each PNG header against `width` and `height` and that the json lists every view; the preview is the image viewer.
+- A missing or unreadable model, a repeated view name and a `camera` view without `target` are refused as `invalid_input`; a `materials` layer that matches no object warns only.
+
+The bundled example `packages/blender/examples/views/views.toml` renders an `aerial` and a `pedestrian` (`street`) view of `packages/blender/examples/views/model.obj`, a small metre-scale Z-up OBJ with one layer per box (`A-PISO`, `A-MUROS`, `A-TECHO`).
