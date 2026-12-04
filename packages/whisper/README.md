@@ -2,7 +2,8 @@
 
 Transcripts, subtitles and timed words from an audio file on CPU: `facet run
 whisper.transcribe` writes `<name>.txt`, `<name>.srt` and `<name>.json` with
-faster-whisper `small` (CTranslate2, int8) and verifies the transcript by the
+faster-whisper — `small` by default, `medium` or `large-v3` when the
+piece asks — and verifies the transcript by the
 model's own confidence and, when the piece carries the text that was said, by
 the word error rate against it. It belongs to the **`voice`** facet — Kokoro
 speaks, this listens — and writes the **`text`** kind, so its transcript shows
@@ -22,6 +23,7 @@ file on CPU, checked by confidence and optional reference text:
 |-------|------|----------|---------|-------|
 | `audio` | path | yes | — | any format the bundled FFmpeg decodes: WAV, FLAC, MP3, OGG, M4A |
 | `language` | enum | no | `auto` | `auto`, `es`, `en`; `auto` lets the model detect it |
+| `model` | enum | no | `small` | `small`, `medium`, `large-v3`; `small` is the default, the other two are the larger models for noisier recordings |
 | `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; writes `<name>.txt`, `<name>.srt`, `<name>.json` |
 | `expect-text` | string | no | — | what was said, when known; enables the WER check |
 | `glossary` | string | no | — | names and terms spelled as they should appear, at most 400 characters; biases the model's spelling, not what it hears |
@@ -36,12 +38,13 @@ One run writes three assets, each with its own record:
 
 - `<name>.txt` — the transcript, one segment per line. It is the asset that
   carries the verification, and its properties are `language`,
-  `language_probability`, `duration_s`, `segments` (how many) and `words`
-  (timed words). `inputs = [audio]`, so the audio's hash enters the record;
+  `language_probability`, `duration_s`, `segments` (how many), `words`
+  (timed words) and `model` (the piece's `small`, `medium` or `large-v3`).
+  `inputs = [audio]`, so the audio's hash enters the record;
   `seed = null`; `tool = {"name": "faster-whisper", "version": "1.2.1"}`.
 - `<name>.srt` — one cue per segment, `HH:MM:SS,mmm`, `application/x-subrip`.
-- `<name>.json` — `language`, `language_probability`, `duration_s` and
-  `segments` (`start_s`, `end_s`, `text`, `avg_logprob`, `no_speech_prob`,
+- `<name>.json` — `language`, `language_probability`, `duration_s`, `model`
+  and `segments` (`start_s`, `end_s`, `text`, `avg_logprob`, `no_speech_prob`,
   and `words` with `start_s`, `end_s`, `word`, `probability`),
   `application/json`. This is where the timed data lives.
 
@@ -63,8 +66,9 @@ of the following hold:
   `wer_max = 0.10`.
 
 The metrics are `language`, `language_probability`, `avg_logprob`,
-`no_speech_share`, `words`, `words_per_minute` and `wer` (null without a
-reference), under `verifier = "faster-whisper-small@536b0662"`. The word error
+`no_speech_share`, `words`, `words_per_minute`, `wer` (null without a
+reference) and `model` (the sidecar's, `small` for sidecars written before
+the field existed), under `verifier = "faster-whisper-small@536b0662"`. The word error
 rate normalises exactly as Kokoro does — lowercase, accents stripped,
 thousands dots dropped, Spanish numbers spelled into words, with the piece's
 `language` when it is named and the detected one under `auto` — because the
@@ -72,7 +76,8 @@ normalisation and the WER come from the registry's `lib/textnorm.py`, copied
 into the environment as `facet_lib.textnorm` (the `uses = ["textnorm"]` entry
 in the manifest).
 
-`run` calls the model with `language` (`None` for `auto`), `beam_size=5`,
+`run` resolves the piece's `model` (`small` when absent) to its manifest id
+and calls the model with `language` (`None` for `auto`), `beam_size=5`,
 `vad_filter=True` and `word_timestamps=True`; when the piece carries a
 `glossary` it also passes it as `initial_prompt`, which biases the spelling of
 the names and terms it lists without changing what the model hears. It writes
@@ -90,8 +95,9 @@ read it.
 
 - `imports` (quick): `faster_whisper`, `ctranslate2` and `av` import, with
   versions.
-- `models` (quick): the `faster-whisper-small-transcribe` directory exists
-  with the byte size the manifest claims (486 212 372 bytes).
+- `models` (quick): every `[[models]]` entry — `faster-whisper-small-transcribe`,
+  `faster-whisper-medium-transcribe` and `faster-whisper-large-v3-transcribe` —
+  exists with the byte size the manifest claims.
 - `transcribe` (full): the model loads on CPU int8 and transcribes a generated
   1 s silent WAV in a temporary directory without error, timed in the detail.
 
@@ -106,20 +112,23 @@ runs isolated in the package environment as a library of the runner — uv
 downloads it from PyPI, facet distributes nothing of it — and it does not
 license the audio it decodes.
 
-The model, faster-whisper `small` (Systran), is **MIT**: commercial use
-allowed, no acceptance step. It is the same snapshot Kokoro declares, under
-the id `faster-whisper-small-transcribe`: model ids are unique across the
-whole registry, and each package declares its own copy.
+The models, faster-whisper `small`, `medium` and `large-v3` (Systran), are
+**MIT**: commercial use allowed, no acceptance step. `small` is the same
+snapshot Kokoro declares, under the id `faster-whisper-small-transcribe`:
+model ids are unique across the whole registry, and each package declares
+its own copy. The piece's `model` input picks which of the three a run
+loads; the record names it.
 
 ## Machine cost
 
-`requirements` in the manifest: **no GPU**, **3 GB RAM**, **1 GB disk**
-(model plus the environment), `exclusive = true` — the runner uses every CPU
-core, so `facet run` waits for the lock — on `linux`. The first `facet pull
-whisper` downloads about 490 MB (the model and the environment); later runs
-are offline. Kokoro declares its own copy of the same model, so the two
-packages download the same files twice: sharing one download between packages
-is a core concern for later.
+`requirements` in the manifest: **no GPU**, **6 GB RAM**, **6 GB disk**
+(the largest model plus the environment), `exclusive = true` — the runner
+uses every CPU core, so `facet run` waits for the lock — on `linux`. The
+first `facet pull whisper` downloads the model the piece asks for — about
+490 MB for `small`, 1.5 GB for `medium`, 3.1 GB for `large-v3` — plus the
+environment; later runs are offline. Kokoro declares its own copy of the
+same `small` model, so the two packages download the same files twice:
+sharing one download between packages is a core concern for later.
 
 ## Example
 

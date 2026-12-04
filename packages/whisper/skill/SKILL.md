@@ -4,7 +4,7 @@ description: Transcripts and subtitles from audio on CPU, checked by the model's
 ---
 # Whisper
 
-Transcribe an audio file on CPU with faster-whisper `small` and get three
+Transcribe an audio file on CPU with faster-whisper and get three
 assets back: the transcript (`<name>.txt`), the subtitles (`<name>.srt`) and
 the timed segments (`<name>.json`). One capability, `whisper.transcribe`,
 belonging to the `voice` facet and writing the `text` kind. CPU only: nothing
@@ -17,8 +17,7 @@ CUDA is ever imported.
 - Checking what a voice clip actually says — including a Kokoro clip, which
   is the other direction of the same `voice` facet.
 - Not for making speech: that is `kokoro.speak`, same facet, other direction.
-- Not for translation, diarisation or larger Whisper models: out of scope for
-  v0.1.
+- Not for translation or diarisation.
 
 ## Pieces
 
@@ -60,6 +59,16 @@ base name of those assets: uppercase letters, spaces and underscores are
 refused, so `s02-audio-final` is accepted where `S02-audio-final` is not. The
 field is spelled `expect-text` because the core's field names never carry an
 underscore.
+
+## The model
+
+`model` picks the Whisper size: `small` (the default), `medium` or
+`large-v3`. Reach for a larger one when the recording is noisy, quiet or
+the `small` transcript keeps failing `verify` on confidence — each step up
+costs more RAM, more disk and more CPU time. `facet pull whisper` downloads
+the model the piece asks for, so a piece that sets `model = "large-v3"`
+pulls the 3 GB snapshot instead of the 490 MB `small` one; the receipt and
+the preview record which model produced the transcript.
 
 ## The glossary
 
@@ -117,7 +126,7 @@ quality first is the whole policy:
 
 A future upgrade path, not today's behaviour: `large-v3-turbo` offers
 near-equal accuracy at much higher speed and would suit this quality-first
-setup if the package ever moves off `small`.
+setup if the package ever adds it.
 
 ## Pitfalls
 
@@ -126,9 +135,10 @@ setup if the package ever moves off `small`.
   it.
 - The package is `exclusive` (it uses every CPU core): `facet run` waits for
   the lock, so a queued run starts only when the previous one finishes.
-- The first `facet pull whisper` downloads about 490 MB (the model and the
-  environment); later runs are offline. Kokoro declares its own copy of the
-  same model: the two packages share the size, not the files.
+- The first `facet pull whisper` downloads the model the piece asks for —
+  about 490 MB for `small`, 1.5 GB for `medium`, 3.1 GB for `large-v3`, plus
+  the environment; later runs are offline. Kokoro declares its own copy of
+  the same `small` model: the two packages share the size, not the files.
 - Keep `<name>.json` beside `<name>.txt`: `verify` and `preview` read the
   confidence and the timed segments from it.
 

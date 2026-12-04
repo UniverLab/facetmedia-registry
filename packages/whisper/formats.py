@@ -46,12 +46,14 @@ def to_json(
     language_probability: float,
     duration_s: float,
     segments: Sequence[Mapping[str, Any]],
+    model: str,
 ) -> dict[str, Any]:
-    """The sidecar: the detected language, the audio's duration, every segment."""
+    """The sidecar: language, duration, the model and every segment."""
     return {
         "language": language,
         "language_probability": round(float(language_probability), PROBABILITY_DECIMALS),
         "duration_s": round(float(duration_s), TIMESTAMP_DECIMALS),
+        "model": model,
         "segments": [_segment(segment) for segment in segments],
     }
 

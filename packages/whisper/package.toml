@@ -1,5 +1,5 @@
 name = "whisper"
-version = "0.2.1"
+version = "0.3.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "SYSTRAN (faster-whisper) · OpenAI (Whisper model)"
@@ -18,8 +18,8 @@ entry = "runner.py"
 
 [requirements]
 gpu = false
-ram_gb = 3
-disk_gb = 1
+ram_gb = 6
+disk_gb = 6
 exclusive = true
 platforms = ["linux"]
 
@@ -61,6 +61,26 @@ commercial_use = true
 requires_acceptance = false
 terms_url = "https://huggingface.co/Systran/faster-whisper-small"
 
+[[models]]
+id = "faster-whisper-medium-transcribe"
+hf_repo = "Systran/faster-whisper-medium"
+revision = "08e178d48790749d25932bbc082711ddcfdfbc4f"
+bytes = 1530571735
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Systran/faster-whisper-medium"
+
+[[models]]
+id = "faster-whisper-large-v3-transcribe"
+hf_repo = "Systran/faster-whisper-large-v3"
+revision = "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+bytes = 3090835702
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Systran/faster-whisper-large-v3"
+
 [capabilities.transcribe]
 summary = "Transcript, subtitles and timed words from an audio file on CPU, checked by confidence and optional reference text"
 kind = "text"
@@ -78,6 +98,12 @@ type = "enum"
 values = ["auto", "es", "en"]
 default = "auto"
 description = "Spoken language; auto detects it, es and en name it."
+
+[capabilities.transcribe.inputs.model]
+type = "enum"
+values = ["small", "medium", "large-v3"]
+default = "small"
+description = "Whisper model size; small is the default, medium and large-v3 are the larger models for noisier recordings."
 
 [capabilities.transcribe.inputs.name]
 type = "string"

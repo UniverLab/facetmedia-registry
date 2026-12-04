@@ -71,17 +71,19 @@ class TestSrt(unittest.TestCase):
 
 class TestJson(unittest.TestCase):
     def test_top_level_shape(self) -> None:
-        data = formats.to_json("es", 0.99, 9.6406, SEGMENTS)
+        data = formats.to_json("es", 0.99, 9.6406, SEGMENTS, "medium")
         self.assertEqual(
-            sorted(data), ["duration_s", "language", "language_probability", "segments"]
+            sorted(data),
+            ["duration_s", "language", "language_probability", "model", "segments"],
         )
         self.assertEqual(data["language"], "es")
         self.assertEqual(data["language_probability"], 0.99)
         self.assertEqual(data["duration_s"], 9.641)
+        self.assertEqual(data["model"], "medium")
         self.assertEqual(len(data["segments"]), 2)
 
     def test_segment_and_word_shape(self) -> None:
-        segment = formats.to_json("es", 0.99, 9.6406, SEGMENTS)["segments"][0]
+        segment = formats.to_json("es", 0.99, 9.6406, SEGMENTS, "small")["segments"][0]
         self.assertEqual(
             segment,
             {
@@ -95,7 +97,7 @@ class TestJson(unittest.TestCase):
         )
 
     def test_segment_without_words_has_an_empty_list(self) -> None:
-        segment = formats.to_json("es", 0.99, 9.6406, SEGMENTS)["segments"][1]
+        segment = formats.to_json("es", 0.99, 9.6406, SEGMENTS, "small")["segments"][1]
         self.assertEqual(segment["words"], [])
         self.assertEqual(segment["text"], "mundo")
         self.assertEqual(segment["start_s"], 3600.0)
