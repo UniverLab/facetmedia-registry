@@ -186,6 +186,34 @@ def test_the_product_scales_millimetres_and_lights_the_part() -> None:
     assert data["camera"]["lens"] == PRODUCT_LENS
 
 
+def test_the_views_example_names_cameras_over_a_small_z_up_model() -> None:
+    """The declarative piece needs no script: a model with named layers, two views."""
+    piece = tomllib.loads((EXAMPLES / "views" / "views.toml").read_text(encoding="utf-8"))
+    assert piece["capability"] == "blender.views"
+    inputs = piece["inputs"]
+    declared = MANIFEST["capabilities"]["views"]["inputs"]
+    assert set(inputs) <= set(declared), set(inputs) - set(declared)
+    required = {key for key, field in declared.items() if field.get("required")}
+    assert required <= set(inputs)
+    assert [(view["name"], view["type"]) for view in inputs["views"]] == [
+        ("aerial", "aerial"),
+        ("street", "pedestrian"),
+    ]
+    assert (EXAMPLES / "views" / inputs["model"]).is_file()
+    layers: set[str] = set()
+    verts = 0
+    for line in (EXAMPLES / "views" / inputs["model"]).read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        if parts[0] == "usemtl" and len(parts) > 1:
+            layers.add(parts[1])
+        elif parts[0] == "v":
+            verts += 1
+    assert layers == {"A-PISO", "A-MUROS", "A-TECHO"}
+    assert verts == 8 * len(layers)
+
+
 def test_the_tour_is_the_lab_orbit_at_the_piece_frame_count() -> None:
     """1280x720, 240 frames at 24 fps in Eevee, focal 30 over the study glb."""
     inputs = _piece("tour")

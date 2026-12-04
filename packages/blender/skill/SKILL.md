@@ -1,6 +1,6 @@
 ---
 name: blender
-description: Scenes and animations from your own Blender script through a host Blender, with facet owning only the output settings, plus the Poly Haven assets to light it.
+description: Scripted scenes, named model views and animations through a host Blender, with facet owning only the output, plus the Poly Haven assets to light it.
 ---
 # Blender
 
@@ -16,6 +16,15 @@ with `facet config set blender.path /path/to/blender` (or `BLENDER_EXE`, or
 put `blender` on `PATH`); `facet doctor blender` fails with `machine_cannot`
 and that exact command when it is missing or older than 5.2.
 
+`blender.views` needs no script: it renders an OBJ or GLB model such as the
+one `cad.extrude` writes from a list of named cameras — `aerial` from compass
+and height angles, `pedestrian` from eye height, orthographic `axo`, and
+`camera` from an explicit position and target — in clay or in colour. The
+piece is declarative where a script is imperative: name the views, and facet
+builds the one Blender script, frames each view with a 10% margin and dresses
+each layer. Before a `camera` or `pedestrian` render the ray to the target is
+cast, and a wall in the way warns instead of silently hiding the view.
+
 ## When to use
 
 - When a person should see the CAD part or the flat model as architecture, a
@@ -25,6 +34,11 @@ and that exact command when it is missing or older than 5.2.
 - When the model is a `cad.solid` piece: the glTF `Assembly.export` writes
   keeps one element per piece with its name, and the script can dress each
   piece by that name. Import it, scale it from millimetres (`0.001`) and go.
+- When the model only needs cameras, not a script: `blender.views` renders
+  an OBJ or GLB from named views in clay (matte light grey, the default) or
+  in `colour` with one `materials` entry per layer (`layer`, `colour`
+  `#rrggbb`, `kind` `matte`/`glass`/`metal`). Copy `examples/views/` and
+  name the views; facet frames, dresses, lights and warns.
 - When you want a starting point rather than a blank file: the three examples
   here are scripts you **copy and edit**. Each keeps every creative choice in
   one `DATA` dict at the top, so you change values, not code:
@@ -68,6 +82,31 @@ fps = 24
 `samples` (128 for Cycles, 64 for Eevee TAA), `exposure` (-5..5) and `seed`
 are facet's: the runner applies them after the script, overriding whatever it
 set. An animation also takes `frames` (1..1440, 120) and `fps` (1..60, 24).
+
+A named-camera piece, the declarative form:
+
+```toml
+[inputs]
+model = "model.obj"
+name = "views"
+views = [
+  { name = "aerial", type = "aerial" },
+  { name = "street", type = "pedestrian" },
+]
+```
+
+`model` is an `.obj` or `.glb` resolved relative to the piece file; an
+optional `terrain` `.obj` renders as darker ground and `extra` lists further
+`.glb`/`.obj` files. `name` writes `<name>-<view>.png` per view, `<name>.blend`
+with the last view's scene, and `<name>.views.json` with each view's camera
+position, target and lens, its warnings and the pixel size. `mode` is `clay`
+or `colour`; `materials` dresses one layer each and `lights` adds point lamps
+at `[x, y, z]` with `watts` in both modes. `aerial` takes `azimuth` and
+`elevation` (35° each), `pedestrian` takes `azimuth` and `eye-height` (1.6 m)
+and looks at the model's centre from twice its largest horizontal extent,
+`axo` takes `azimuth` (45°) at a fixed 35.264° of elevation, and `camera`
+takes `position`, `target` and `lens` (28 mm, 8..200); the first three frame
+the whole model with a 10% margin.
 
 The example pieces are the fastest way to see a full one; copy the folder, edit
 its `DATA` and run the TOML beside it:
@@ -150,6 +189,12 @@ Beyond the measurement, a person judges the frame: the model stands on its
 floor, the light falls from where the script says, materials read as what they
 are (glass see-through, metal with a highlight), and the camera frames what it
 was meant to. Aesthetics are yours, never the verifier's.
+
+A views run verifies each `<name>-<view>.png` header against the piece's
+`width` and `height` and checks `<name>.views.json` lists every view. A
+warning like `view "kitchen": layer A-MUROS is 0.8 m in front of the camera`
+means the ray to the target hit that layer first: the render still ran, so
+move the camera or the wall and run again.
 
 `facet doctor blender` resolves the host Blender (`blender.path`,
 `BLENDER_EXE`, `PATH`) and fails `machine_cannot` below 5.2.

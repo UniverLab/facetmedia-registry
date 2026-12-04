@@ -10,6 +10,9 @@ resolution, the engine and its samples, the seed, the exposure, and for an
 animation the frame range and rate — over whatever the script set.
 ``verify`` measures the PNG header or the MP4's boxes, ``preview`` writes the
 kind's preview file, and ``doctor`` reports the Blender-side modules.
+``blender.views`` builds its own script from the piece instead — one named
+camera per view over an OBJ or GLB model — and otherwise renders, verifies
+and previews exactly like a scripted still.
 ``blender.assets`` fetches Poly Haven files and needs no Blender at all.
 
 Started with plain Python — ``python runner.py run ...``, as the tests and a
@@ -39,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import polyhaven
 import scene_script
+import views
 
 #: The lab's headless flags; the exit-code flag must precede ``--python``.
 HOST_FLAGS = ("-b", "--factory-startup", "--python-exit-code", "1", "--python")
@@ -92,6 +96,8 @@ def _verbs(capability: str) -> dict[str, Any]:
     """
     if capability in scene_script.CAPABILITIES:
         return scene_script.verbs(capability, _script_host())
+    if capability in views.CAPABILITIES:
+        return views.verbs(capability, _script_host())
     return {"doctor": scene_script.verbs("blender.scene", _script_host())["doctor"]}
 
 
