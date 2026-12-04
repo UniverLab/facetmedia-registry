@@ -1,6 +1,6 @@
 ---
 name: cad
-description: 3D parts and 2D plans from CadQuery or ezdxf scripts, verified by volume, bounding box and DXF audit.
+description: 3D parts, 2D plans and printable plan sheets from CadQuery or ezdxf, verified by volume, bbox, DXF audit and PDF page size.
 ---
 # cad
 
@@ -9,8 +9,11 @@ CAD assets back, checked: `cad.solid` executes a CadQuery script and writes
 `<name>.step`, `<name>.stl` and `<name>.svg`, plus the optional `<name>.glb`
 the script writes (the `cad` kind, shown in the
 CAD viewer); `cad.drawing` executes an ezdxf script and writes `<name>.dxf`,
-`<name>.svg` and `<name>.png`. The part is verified by volume and bounding
-box; the plan by a clean DXF audit and its layers. CPU only.
+`<name>.svg` and `<name>.png`; `cad.sheets` turns one layered DXF into
+printable plan sheets (`<name>.pdf` plus `<name>-<n>.png` at 150 dpi, shown in
+the document viewer). The part is verified by volume and bounding box; the
+plan by a clean DXF audit and its layers; the sheets by PDF page count/mm
+size and 150 dpi PNG dimensions. CPU only.
 
 The script is the input and the source of truth: facet runs it unchanged, as
 `<env python> -I <script> <out_dir>/<name>`, and the script writes its files
@@ -24,6 +27,10 @@ to `sys.argv[1]` plus the extension. Nothing is passed in beyond that stem.
   for printing, a line view to look at.
 - `cad.drawing` for 2D: a floor plan, a drill template, a panel layout —
   DXF for CAD, SVG and PNG to look at.
+- `cad.sheets` for plotting: turning one layered DXF into scaled, paper-sized
+  plan sheets (`<name>.pdf` and `<name>-<n>.png`), one sheet per layer state
+  or explicit layer list, with a title block. See `references/sheets.md` for
+  states, scale refusal and `fit`.
 - Not for FreeCAD or Blender modelling (out of scope for v0.1), and not for
   passing parameters into the script: to change the part, change the script.
 
@@ -94,6 +101,36 @@ Run a piece with `facet run cad.solid <piece.toml> --out build/`; without
 the script leaves out (a missing STL, SVG or PNG view), so writing only the
 required file is fine.
 
+Two printable sheets from the layered `examples/plan-layers.py` drawing
+(`examples/sheets-demo.toml`):
+
+```toml
+capability = "cad.sheets"
+
+[inputs]
+dxf = "plan-layers.dxf"
+name = "sheets-demo"
+project = "Estudio 5x4"
+
+[[inputs.sheets]]
+state = "architectural"
+scale = 50
+paper = "A2"
+orientation = "landscape"
+title = "Planta arquitectonica"
+code = "A-01"
+dim-layers = ["A-COTAS"]
+
+[[inputs.sheets]]
+state = "site"
+scale = 200
+paper = "A3"
+orientation = "landscape"
+title = "Planta de implantacion"
+code = "C-01"
+fit = true
+```
+
 ## Model for blender
 
 Blender reads glTF, not STEP. When the model is headed for blender, have the
@@ -161,6 +198,11 @@ piece; it never generates one itself.
   to match today.
 - The STL, SVG and PNG views pass when they parse: a corrupt mesh or view
   fails `verify` even when the STEP or DXF is perfect.
+- For `cad.sheets`, `verify` reopens `<name>.pdf` with `pypdf` (page count
+  equals the number of sheets and every page matches its paper size within
+  0.5 mm) and checks each `<name>-<n>.png` pixel size at 150 dpi. Look at
+  the PNGs and check `scale_asked` vs `scale_used` in the receipt when
+  `fit = true`.
 
 ## Pitfalls
 
@@ -255,5 +297,12 @@ expect-layers = [
 ]
 ```
 
-Sources for the practices above — one row per source, with what was taken
-from it — are listed in references/sources.md.
+- In `cad.sheets`, never expect the runner to silently rescale or grey out
+  layers on its own: by default an overflowing sheet is refused naming the
+  widest entity's layer and handle, the mm size needed and the largest fitting
+  scale in `1..2000` (set `fit = true` to rescale); only layers listed in
+  `dim-layers` are greyed; `$INSUNITS` must be set to a known unit (`in`,
+  `ft`, `mm`, `cm`, `m`); and no north arrow is drawn unless `C-NORTE` in the
+  DXF holds one. See `references/sheets.md`.
+- Sources for the practices above — one row per source, with what was taken
+  from it — are listed in references/sources.md.

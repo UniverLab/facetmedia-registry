@@ -1,6 +1,6 @@
 # cad
 
-User-facing notes for the `cad` package: how a `cad.drawing` script uses `facet_lib.archdraw`, the architectural layer standard and the drawing helpers for plans in metres.
+User-facing notes for the `cad` package: how a `cad.drawing` script uses `facet_lib.archdraw`, the architectural layer standard, the drawing helpers for plans in metres, and how `cad.sheets` plots one layered DXF into scaled plan sheets.
 
 ## Architectural layer standard
 
@@ -87,3 +87,16 @@ doc.saveas(out.with_suffix(".dxf"))
 ```
 
 The bundled example `packages/cad/examples/plan-layers.py` with `packages/cad/examples/plan-layers.toml` draws a small plan on `A-MUROS`, `A-COTAS` and `A-TEXTOS` and declares `units = "m"` plus `expect-layers` for those layers.
+
+## Plan sheets (`cad.sheets`)
+
+`cad.sheets` turns one layered DXF (`dxf`) into `<name>.pdf` and `<name>-<n>.png` (150 dpi, one per sheet in order), with `kind = "document"` and `viewer = "document"`.
+
+- Inputs: `dxf` (path), `name` (`^[a-z0-9][a-z0-9-]*$`), `project` (printed in every title block) and `sheets` (at least one item).
+- Each sheet takes either `state` (one of `archdraw.PLAN_STATES`) or `layers` (explicit list), `scale` (integer >= 1, denominator of `1:<scale>`), `paper` (`A4`–`A0`, default `A2`), `orientation` (`landscape` | `portrait`, default `landscape`), `title`, optional `code`, optional `window = [x0, y0, x1, y1]`, `dim-layers` (default `[]`, rendered in 50% grey while all other visible layers keep their own colours), and `fit` (default `false`).
+- Layers outside the sheet are switched off in the DXF before framing and rendering; entities on off layers are neither drawn nor counted in the bounding box.
+- Framing centres the entity bounding box (or `window`) inside 10 mm margins and a 20 mm bottom title block strip (`project`, `title`, optional `code`, `paper`, `1:<scale>` in DejaVu Sans). No north arrow, scale bar or extra symbol is drawn by the runner.
+- Unknown `$INSUNITS` (outside `in`, `ft`, `mm`, `cm`, `m`) is refused. When content overflows at the asked scale and `fit` is `false`, the run is refused naming the layer and entity handle extending the box the most, the paper size needed in mm, and the largest fitting scale in `1, 2, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000, 2000`. With `fit = true`, that largest fitting scale is used and both `scale_asked` and `scale_used` are recorded in the receipt.
+- `verify` reopens `<name>.pdf` with `pypdf` (checking page count and each page's mm size within 0.5 mm) and checks each `<name>-<n>.png` pixel size at 150 dpi.
+
+The bundled demo `packages/cad/examples/sheets-demo.toml` renders two sheets (`architectural` at 1:50 on A2 and `site` at 1:200 on A3 with `fit = true`) from `packages/cad/examples/plan-layers.dxf`.

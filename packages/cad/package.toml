@@ -1,5 +1,5 @@
 name = "cad"
-version = "0.3.0"
+version = "0.4.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -52,6 +52,10 @@ spdx = "MIT"
 [[licenses]]
 subject = "matplotlib"
 spdx = "PSF-2.0"
+
+[[licenses]]
+subject = "pypdf"
+spdx = "BSD-3-Clause"
 
 [capabilities.solid]
 summary = "3D part from a CadQuery script: STEP, STL, a line view and an optional glb"
@@ -150,3 +154,90 @@ description = "Drawing units the DXF header must declare; verify checks $INSUNIT
 
 [capabilities.drawing.preview]
 viewer = "cad"
+
+[capabilities.sheets]
+summary = "Printable architectural plan sheets from one layered DXF: PDF and per-sheet PNGs at scale"
+kind = "document"
+
+[capabilities.sheets.i18n.es]
+summary = "Planos imprimibles a escala y tamaño de papel a partir de un DXF por capas: PDF y PNG por hoja"
+
+[capabilities.sheets.inputs.dxf]
+type = "path"
+required = true
+description = "Layered DXF drawing to plot into plan sheets."
+
+[capabilities.sheets.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.pdf and <name>-<n>.png for each sheet."
+
+[capabilities.sheets.inputs.project]
+type = "string"
+required = true
+description = "Project name printed in the title block of every sheet."
+
+[capabilities.sheets.inputs.sheets]
+type = "array"
+required = true
+min_items = 1
+description = "Ordered list of sheets to render; each names either state or layers, scale, paper and title."
+
+[capabilities.sheets.inputs.sheets.items.state]
+type = "enum"
+values = ["site", "architectural", "structural", "roof", "plumbing", "electrical"]
+description = "Plan state from archdraw.PLAN_STATES; mutually exclusive with layers."
+
+[capabilities.sheets.inputs.sheets.items.layers]
+type = "array"
+items = { type = "string", description = "Layer name to show on this sheet." }
+description = "Explicit layer list to show on this sheet; mutually exclusive with state."
+
+[capabilities.sheets.inputs.sheets.items.scale]
+type = "integer"
+required = true
+min = 1
+description = "Scale denominator (50 means 1:50)."
+
+[capabilities.sheets.inputs.sheets.items.paper]
+type = "enum"
+values = ["A4", "A3", "A2", "A1", "A0"]
+default = "A2"
+description = "ISO 216 paper size."
+
+[capabilities.sheets.inputs.sheets.items.orientation]
+type = "enum"
+values = ["landscape", "portrait"]
+default = "landscape"
+description = "Sheet orientation."
+
+[capabilities.sheets.inputs.sheets.items.title]
+type = "string"
+required = true
+description = "Sheet title printed in the title block."
+
+[capabilities.sheets.inputs.sheets.items.code]
+type = "string"
+description = "Optional sheet code printed in the title block (e.g. A-01)."
+
+[capabilities.sheets.inputs.sheets.items.window]
+type = "array"
+min_items = 4
+max_items = 4
+items = { type = "number", description = "Window coordinate in drawing units." }
+description = "Optional framing window [x0, y0, x1, y1] in drawing units; overrides entity extents."
+
+[capabilities.sheets.inputs.sheets.items.dim-layers]
+type = "array"
+default = []
+items = { type = "string", description = "Layer name drawn in 50% grey." }
+description = "Layers rendered in 50% grey (#808080); all other visible layers use their own document colour."
+
+[capabilities.sheets.inputs.sheets.items.fit]
+type = "boolean"
+default = false
+description = "When true and the asked scale overflows, pick the largest fitting scale in the standard series."
+
+[capabilities.sheets.preview]
+viewer = "document"

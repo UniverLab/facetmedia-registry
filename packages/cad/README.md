@@ -241,3 +241,4 @@ every file it names, into a fresh folder and runs it there:
 
 - `cad.drawing` — `examples/floor-plan.toml`: `facet example cad.drawing --run`
 - `cad.solid` — `examples/bracket.toml`: `facet example cad.solid --run`
+- `cad.sheets` — `examples/sheets-demo.toml`: `facet example cad.sheets --run`

@@ -31,6 +31,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import occlab
+import sheets
 from facet_runner_sdk import Request, Runner
 
 runner = Runner()
@@ -39,6 +40,7 @@ runner = Runner()
 TOOLS: dict[str, dict[str, str]] = {
     "cad.solid": {"name": "cadquery", "version": "2.8.0"},
     "cad.drawing": {"name": "ezdxf", "version": "1.4.4"},
+    "cad.sheets": {"name": "ezdxf", "version": "1.4.4"},
 }
 #: What each capability writes: extension -> mime, in asset order.
 SOLID_FILES: dict[str, str] = {"step": "model/step", "stl": "model/stl", "svg": "image/svg+xml"}
@@ -82,6 +84,8 @@ def run(req: Request) -> dict[str, Any]:
         return _run_solid(req, params)
     if req.capability == "cad.drawing":
         return _run_drawing(req, params)
+    if req.capability == "cad.sheets":
+        return sheets.run_sheets(params, req.out_dir, req.piece_dir, _tool(req.capability))
     raise ValueError(f"unknown capability: {req.capability}")
 
 
@@ -193,18 +197,23 @@ def _assets(
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
     params = dict(req.inputs)
-    return {"assets": [_verify_asset(params, path) for path in req.assets]}
+    return {"assets": [_verify_asset(params, path, req.capability) for path in req.assets]}
 
 
-def _verify_asset(params: Mapping[str, Any], path: Path) -> dict[str, Any]:
-    """The STEP or the DXF carries the verification; the views must parse."""
+def _verify_asset(params: Mapping[str, Any], path: Path, capability: str = "") -> dict[str, Any]:
+    """The STEP, DXF or PDF carries the verification; the views must parse."""
     checks = {
         ".step": lambda: _verify_step(params, path),
         ".dxf": lambda: _verify_dxf(params, path),
+        ".pdf": lambda: sheets.verify_pdf(params, path),
         ".stl": lambda: _verify_stl(path),
         ".glb": lambda: _verify_glb(path),
         ".svg": lambda: _verify_svg(path),
-        ".png": lambda: _verify_png(path),
+        ".png": lambda: (
+            sheets.verify_sheet_png(params, path)
+            if capability == "cad.sheets"
+            else _verify_png(path)
+        ),
     }
     check = checks.get(path.suffix.lower())
     if check is None:
@@ -403,12 +412,19 @@ def _verify_png(path: Path) -> dict[str, Any]:
 def preview(req: Request) -> dict[str, Any]:
     entries = []
     for path in req.assets:
-        if path.suffix.lower() == ".step":
+        suffix = path.suffix.lower()
+        if suffix == ".step":
             data, images = _preview_step(req, path)
-        elif path.suffix.lower() == ".dxf":
+        elif suffix == ".dxf":
             data, images = _preview_dxf(req, path)
+        elif suffix == ".pdf":
+            data, images = sheets.preview_pdf(path)
+        elif suffix == ".png" and req.capability == "cad.sheets":
+            data, images = sheets.preview_png(path)
         else:
-            raise ValueError(f"{path.name}: preview the STEP (.step) or the DXF (.dxf), not this")
+            raise ValueError(
+                f"{path.name}: preview the STEP (.step), DXF (.dxf) or PDF (.pdf), not this"
+            )
         preview_name = f"{path.name}.preview.json"
         (req.out_dir / preview_name).write_text(
             json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
@@ -480,7 +496,7 @@ def _drawing_summary(name: str, drawing: Mapping[str, Any]) -> str:
 
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
-    checks = [_doctor_cadquery(), _doctor_ezdxf(), _doctor_matplotlib()]
+    checks = [_doctor_cadquery(), _doctor_ezdxf(), _doctor_matplotlib(), _doctor_pypdf()]
     if req.depth == "full":
         checks += [_doctor_step(), _doctor_dxf()]
     return {"checks": checks}
@@ -529,6 +545,15 @@ def _doctor_matplotlib() -> dict[str, Any]:
     except Exception as exc:  # catch-all: the check reports, the verb survives
         return _doctor_verdict("matplotlib", False, str(exc), _fix_for(exc))
     return _doctor_verdict("matplotlib", True, f"matplotlib {matplotlib.__version__} with Agg")
+
+
+def _doctor_pypdf() -> dict[str, Any]:
+    """pypdf imports, with its version."""
+    try:
+        pypdf = importlib.import_module("pypdf")
+    except Exception as exc:  # catch-all: the check reports, the verb survives
+        return _doctor_verdict("pypdf", False, str(exc), _fix_for(exc))
+    return _doctor_verdict("pypdf", True, f"pypdf {pypdf.__version__} imports")
 
 
 def _doctor_step() -> dict[str, Any]:

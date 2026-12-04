@@ -97,11 +97,16 @@ def _check_array(
         return
     if len(value) < field.get("min_items", 0):
         errors.append(f"{name}: min_items")
+    items = field.get("items", {})
+    if isinstance(items, dict) and isinstance(items.get("type"), str):
+        for position, item in enumerate(value):
+            _check_scalar(f"{name}[{position}]", items, item, base, errors)
+        return
     for position, item in enumerate(value):
         if not isinstance(item, dict):
             errors.append(f"{name}[{position}]: type")
             continue
-        _check_fields(field.get("items", {}), item, f"{name}[{position}]", base, errors)
+        _check_fields(items, item, f"{name}[{position}]", base, errors)
 
 
 def _check_fields(
