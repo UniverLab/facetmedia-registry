@@ -11,6 +11,9 @@ name = "blender"
 name = "cad"
 
 [[packages]]
+name = "canvas"
+
+[[packages]]
 name = "comfy"
 
 [[packages]]

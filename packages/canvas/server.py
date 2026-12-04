@@ -1,0 +1,503 @@
+"""The canvas review server: one locked image, one Excalidraw editor, no CORS.
+
+Stdlib only. It binds ``127.0.0.1`` on a free port and serves the review
+page, the vendored editor, the image under review and a tiny JSON API:
+
+- ``GET /health`` answers without a token so the gallery can poll it.
+- ``GET /`` serves the page; ``GET /image`` the image under review.
+- ``GET /vendor/...`` serves the editor files from the package.
+- ``POST /save`` stores one round (the scene's elements and the PNG).
+- ``POST /done`` ends the session; the runner then returns the assets.
+
+Every route except ``/health`` requires the session token: ``GET`` routes
+accept it as the ``?token=`` address parameter, the ``X-Facet-Token``
+header, or the session cookie the page sets (module scripts send no
+headers); the two ``POST`` routes accept the address parameter or the
+header. The ``POST`` routes additionally require ``Host`` to be this
+server's own ``127.0.0.1:<port>`` and, when an ``Origin`` header is
+present, require it to be this server's own origin. ``/save`` requires
+``Content-Type: application/json`` and a body of at most 5 MB. The server
+never sends a CORS header, so only a page it served can read it back.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import mimetypes
+import os
+import secrets
+import socket
+import threading
+import time
+import urllib.parse
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+#: Header carrying the session token after the page address did.
+TOKEN_HEADER = "X-Facet-Token"
+#: Cookie carrying the token to module scripts, which send no headers.
+COOKIE_NAME = "canvas-token"
+#: Largest ``/save`` body the server reads: 5 MB of elements and PNG.
+MAX_SAVE_BYTES = 5 * 1024 * 1024
+#: Seconds without any request before the server stops on its own.
+IDLE_TIMEOUT_S = 30 * 60
+#: How often the serve loop re-checks for ``Done`` or idleness.
+POLL_S = 1.0
+#: PNG magic: ``/save`` only stores real PNG data URLs.
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+#: Page shell pieces; the editor bundle and the session wiring fill them.
+PAGE_PATH = Path(__file__).parent / "page.html"
+
+VENDOR_DIR = Path(__file__).parent / "vendor"
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+}
+
+
+def new_token() -> str:
+    """A fresh session token for one review or gallery serving."""
+    return secrets.token_urlsafe(24)
+
+
+def free_port() -> int:
+    """A port the kernel has just called free on the loopback interface."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+class ReviewStore:
+    """The rounds one session saved, with their atomic asset writers."""
+
+    def __init__(
+        self,
+        directory: Path,
+        name: str,
+        image_name: str,
+        unit: str,
+        scale: float,
+        origin: list[float],
+        max_rounds: int = 20,
+    ) -> None:
+        self.directory = directory
+        self.name = name
+        self.image_name = image_name
+        self.unit = unit
+        self.scale = scale
+        self.origin = origin
+        self.max_rounds = max_rounds
+        self.rounds: list[dict[str, Any]] = []
+        self.saved = 0
+        self.lock = threading.RLock()
+
+    @property
+    def review_path(self) -> Path:
+        """The ``<name>.review.json`` beside the other assets."""
+        return self.directory / f"{self.name}.review.json"
+
+    def png_name(self, number: int) -> str:
+        """The ``<name>-<round>.png`` file name of one round."""
+        return f"{self.name}-{number}.png"
+
+    def save(self, elements: list[dict[str, Any]], png: bytes, saved_at: str) -> dict[str, Any]:
+        """Store one round: sanitize, cap at the newest, write atomically."""
+        with self.lock:
+            return self._save_locked(elements, png, saved_at)
+
+    def _save_locked(
+        self, elements: list[dict[str, Any]], png: bytes, saved_at: str
+    ) -> dict[str, Any]:
+        """Store one round while holding ``lock``."""
+        self.saved += 1
+        number = self.saved
+        fixed = [_sanitize_element(element) for element in elements]
+        (self.directory / self.png_name(number)).write_bytes(png)
+        self.rounds.append(
+            {
+                "round": number,
+                "saved_at": saved_at,
+                "unit": self.unit,
+                "scale": self.scale,
+                "origin": list(self.origin),
+                "elements": fixed,
+                "png": self.png_name(number),
+            }
+        )
+        dropped: list[dict[str, Any]] = []
+        while len(self.rounds) > self.max_rounds:
+            dropped.append(self.rounds.pop(0))
+        self.write()
+        for entry in dropped:
+            png_path = self.directory / str(entry.get("png", ""))
+            if png_path.is_file() and png_path.parent == self.directory:
+                png_path.unlink()
+        return self.rounds[-1]
+
+    def write(self) -> None:
+        """Write the review file atomically: unique tmp file plus rename.
+
+        The tmp name is unique per call so two overlapping writers — a save
+        racing ``Done``, or two saves on a slow disk — never share one.
+        """
+        with self.lock:
+            body = json.dumps(
+                {"image": self.image_name, "rounds": self.rounds},
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            nonce = f"{os.getpid()}-{threading.get_ident()}-{time.monotonic_ns()}"
+            tmp = self.directory / f".{self.name}.{nonce}.review.json.tmp"
+            tmp.write_text(body + "\n", encoding="utf-8")
+            tmp.replace(self.review_path)
+
+    def read(self) -> dict[str, Any]:
+        """The review document as the ``marks`` capability reads it."""
+        with self.lock:
+            return {"image": self.image_name, "rounds": [dict(item) for item in self.rounds]}
+
+
+def _sanitize_element(element: dict[str, Any]) -> dict[str, Any]:
+    """One saved element: person ids never start with the agent prefix.
+
+    The page already renames such ids the same deterministic way, so the
+    two sides agree without another round trip; this is the backstop for
+    elements drawn between the page's rename pass and the save.
+    """
+    fixed = dict(element)
+    ident = fixed.get("id")
+    if isinstance(ident, str) and ident.startswith("ag-"):
+        rest = ident[len("ag-") :]
+        fixed["id"] = f"m-{rest}" if rest else "m-renamed"
+    return fixed
+
+
+def _cookie_tokens(header: str) -> list[str]:
+    """The session cookie's values from a ``Cookie`` header, if any."""
+    found: list[str] = []
+    for part in header.split(";"):
+        name, sep, value = part.partition("=")
+        if sep and name.strip() == COOKIE_NAME:
+            found.append(value.strip().strip('"'))
+    return found
+
+
+def decode_png(data_url: str) -> bytes:
+    """The PNG bytes of a ``data:image/png;base64,...`` URL, validated."""
+    prefix = "data:image/png;base64,"
+    if not data_url.startswith(prefix):
+        raise ValueError("png is not a PNG data URL")
+    try:
+        raw = base64.b64decode(data_url[len(prefix) :], validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"png is not valid base64: {exc}") from exc
+    if not raw.startswith(PNG_MAGIC):
+        raise ValueError("png is not a PNG image")
+    return raw
+
+
+class CanvasHandler(BaseHTTPRequestHandler):
+    """One review session over HTTP; see the module docstring for routes."""
+
+    server: ThreadingHTTPServer  # narrowed by CanvasServer below
+
+    def log_message(self, _format: str, *_args: Any) -> None:
+        """Quiet: the runner owns the output, not the stdlib log."""
+
+    def _session(self) -> CanvasServer:
+        session = self.server
+        assert isinstance(session, CanvasServer)
+        return session
+
+    def _token_ok(self, query: dict[str, list[str]]) -> bool:
+        """Whether the address, the header or the cookie carries the token.
+
+        The page address carries ``?token=`` and the API calls carry the
+        header; module scripts the page loads (the editor bundle, its
+        locales, its fonts) send neither, so the page response also sets
+        the session cookie and every ``GET`` accepts it.
+        """
+        session = self._session()
+        presented = list(query.get("token", []))
+        header = self.headers.get(TOKEN_HEADER)
+        if header:
+            presented.append(header)
+        cookie = self.headers.get("Cookie")
+        if cookie:
+            presented.extend(_cookie_tokens(cookie))
+        return any(secrets.compare_digest(str(seen), session.token) for seen in presented)
+
+    def _host_ok(self) -> bool:
+        """Whether ``Host`` names this server's own loopback address."""
+        return (self.headers.get("Host") or "") == self._session().host_port
+
+    def _origin_ok(self) -> bool:
+        """Whether ``Origin``, when present, is this server's own origin."""
+        origin = self.headers.get("Origin")
+        return origin is None or origin == self._session().origin
+
+    def do_GET(self) -> None:  # noqa: N802 (http.server names the verb)
+        """Serve health, page, image and vendor files."""
+        session = self._session()
+        parsed = urllib.parse.urlparse(self.path)
+        session.touch(self.headers.get("Host") or "", parsed.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/health":
+            self._send_json(HTTPStatus.OK, {"ok": True})
+            return
+        if not self._token_ok(query):
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+            return
+        if parsed.path in ("", "/"):
+            self._send_page()
+        elif parsed.path == "/image":
+            self._send_image()
+        elif parsed.path.startswith("/vendor/"):
+            self._send_vendor(parsed.path[len("/vendor/") :])
+        else:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+    def do_POST(self) -> None:  # noqa: N802 (http.server names the verb)
+        """Store one round (``/save``) or end the session (``/done``)."""
+        session = self._session()
+        parsed = urllib.parse.urlparse(self.path)
+        session.touch(self.headers.get("Host") or "", parsed.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        if parsed.path not in ("/save", "/done"):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            return
+        if not self._token_ok(query):
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+            return
+        if not self._host_ok():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "host"})
+            return
+        if not self._origin_ok():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "origin"})
+            return
+        if parsed.path == "/done":
+            self._finish_done()
+            return
+        self._finish_save()
+
+    def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        if status >= HTTPStatus.BAD_REQUEST:
+            self._session().errors.append({"path": self.path, "status": int(status)})
+
+    def _send_page(self) -> None:
+        try:
+            page = PAGE_PATH.read_text(encoding="utf-8")
+        except OSError:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "no page"})
+            return
+        body = page.encode("utf-8")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header(
+            "Set-Cookie", f"{COOKIE_NAME}={self._session().token}; Path=/; SameSite=Strict"
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_image(self) -> None:
+        try:
+            raw = self._session().image_path.read_bytes()
+        except OSError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "no image"})
+            return
+        suffix = self._session().image_path.suffix.lower()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", IMAGE_TYPES.get(suffix, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_vendor(self, name: str) -> None:
+        target = (VENDOR_DIR / urllib.parse.unquote(name)).resolve()
+        try:
+            inside = target.is_relative_to(VENDOR_DIR.resolve())
+        except AttributeError:  # Python 3.8 fallback, never taken on 3.12
+            inside = str(target).startswith(str(VENDOR_DIR.resolve()))
+        if not inside or not target.is_file():
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            return
+        guessed, _ = mimetypes.guess_type(target.name)
+        try:
+            raw = target.read_bytes()
+        except OSError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", guessed or "application/octet-stream")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _finish_done(self) -> None:
+        length = self.headers.get("Content-Length")
+        if length:
+            self.rfile.read(min(int(length), 1024))
+        # Commit first: when the person hears ``Done``, it is done.
+        self._session().finish()
+        self._send_json(HTTPStatus.OK, {"done": True})
+
+    def _finish_save(self) -> None:
+        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+        if content_type != "application/json":
+            self._send_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "json only"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "length"})
+            return
+        if length > MAX_SAVE_BYTES:
+            self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "too large"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(max(length, 0)).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "json"})
+            return
+        if not isinstance(payload, dict):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "object"})
+            return
+        data = _save_data(payload)
+        if isinstance(data, str):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": data})
+            return
+        elements, png = data
+        self._save_round(elements, png)
+
+    def _save_round(self, elements: list[dict[str, Any]], png: bytes) -> None:
+        """Write the round, refusing a save that raced with ``Done``."""
+        try:
+            stored = self._session().save_round(elements, png, _utc_now())
+        except RuntimeError:
+            self._send_json(HTTPStatus.CONFLICT, {"error": "done"})
+            return
+        self._send_json(HTTPStatus.OK, {"round": stored["round"]})
+
+
+def _save_data(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], bytes] | str:
+    """One round's elements and PNG, or the error message refusing them."""
+    elements = payload.get("elements")
+    if not isinstance(elements, list) or not all(isinstance(item, dict) for item in elements):
+        return "elements"
+    png_url = payload.get("png")
+    if not isinstance(png_url, str):
+        return "png"
+    try:
+        return elements, decode_png(png_url)
+    except ValueError as exc:
+        return str(exc)
+
+
+def _utc_now() -> str:
+    """Now as ISO 8601 UTC, the ``saved_at`` of a round."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+class CanvasServer(ThreadingHTTPServer):
+    """The review server: loopback only, token-gated, idle-expiring."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        image_path: Path,
+        store: ReviewStore,
+        token: str,
+        port: int = 0,
+    ) -> None:
+        super().__init__(("127.0.0.1", port), CanvasHandler)
+        self.image_path = image_path
+        self.store = store
+        self.token = token
+        self.port = int(self.server_address[1])
+        self.last_activity = time.monotonic()
+        self.done = threading.Event()
+        self.requests: list[dict[str, str]] = []
+        self.errors: list[dict[str, Any]] = []
+
+    @property
+    def host_port(self) -> str:
+        """This server's own ``Host`` value: ``127.0.0.1:<port>``."""
+        return f"127.0.0.1:{self.port}"
+
+    @property
+    def origin(self) -> str:
+        """This server's own origin, the only ``Origin`` a save may carry."""
+        return f"http://{self.host_port}"
+
+    @property
+    def page_url(self) -> str:
+        """The address the person opens: the page with the session token."""
+        return f"{self.origin}/?token={self.token}"
+
+    def touch(self, host: str, path: str) -> None:
+        """Record activity: every request, health included, resets idleness."""
+        self.last_activity = time.monotonic()
+        self.requests.append({"host": host, "path": path})
+
+    def finish(self) -> None:
+        """End the session: the serve loop stops after this request."""
+        with self.store.lock:
+            self.store.write()
+            self.done.set()
+
+    def save_round(
+        self, elements: list[dict[str, Any]], png: bytes, saved_at: str
+    ) -> dict[str, Any]:
+        """Persist a save unless ``Done`` has already closed the session."""
+        with self.store.lock:
+            if self.done.is_set():
+                raise RuntimeError("session is done")
+            return self.store._save_locked(elements, png, saved_at)
+
+    def idle_s(self) -> float:
+        """Seconds since the last request reached the server."""
+        return time.monotonic() - self.last_activity
+
+    def run_until_done(self) -> str:
+        """Serve until ``Done`` or 30 idle minutes; returns why it stopped."""
+        self.timeout = POLL_S
+        while not self.done.is_set():
+            self.handle_request()
+            if self.idle_s() >= IDLE_TIMEOUT_S:
+                self.store.write()
+                return "idle"
+        return "done"
+
+    def start_background(self) -> threading.Thread:
+        """Serve in a daemon thread; the caller stops it with ``finish``."""
+        thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.1})
+        thread.daemon = True
+        thread.start()
+        return thread
+
+
+def serve_forever(server: CanvasServer) -> str:
+    """Block serving one session; returns ``"done"`` or ``"idle"``."""
+    try:
+        return server.run_until_done()
+    finally:
+        # No shutdown: the loop above is handle_request, not serve_forever,
+        # whose shutdown gate this never opened; closing suffices.
+        server.server_close()

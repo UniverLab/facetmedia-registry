@@ -1,0 +1,186 @@
+"""The ``canvas.marks`` conversion: kinds, authors, boxes and units.
+
+Pure stdlib over ``marks.py``: arrows, text, strokes and rectangles read
+as marks, agent ids read as the agent, boxes come from sizes or from
+offset points, and every coordinate converts with a non-trivial scale
+and origin. A test that still passes with the conversion removed is
+sent back, so each case pins exact converted numbers.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "packages" / "canvas"
+
+sys.path.insert(0, str(PACKAGE))
+
+import marks  # noqa: E402
+
+#: A non-trivial unit: 2 pixels per unit, zeroed at pixel [10, 20].
+#: The last round of the two-round review the tests build.
+LAST_ROUND = 2
+SCALE = 2.0
+ORIGIN = [10.0, 20.0]
+
+
+def _element(kind: str, ident: str, **fields: Any) -> dict[str, Any]:
+    """One Excalidraw element with the boilerplate the reader ignores."""
+    base: dict[str, Any] = {
+        "id": ident,
+        "type": kind,
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "angle": 0,
+        "locked": False,
+    }
+    base.update(fields)
+    return base
+
+
+def _arrow() -> dict[str, Any]:
+    """The person's arrow: points [[0, 0], [120, 40]] at (40, 30)."""
+    return _element(
+        "arrow", "k1a2b3c4", x=40, y=30, width=120, height=40, points=[[0, 0], [120, 40]]
+    )
+
+
+def _agent_text() -> dict[str, Any]:
+    """The agent's note: id ``ag-note-1`` at (200, 100), 80 by 25."""
+    return _element("text", "ag-note-1", x=200, y=100, width=80, height=25, text="fix this")
+
+
+def _stroke() -> dict[str, Any]:
+    """The person's stroke: three points from (50, 150)."""
+    return _element(
+        "freedraw",
+        "q7w8e9r0",
+        x=50,
+        y=150,
+        width=30,
+        height=10,
+        points=[[0, 0], [10, 10], [30, 5]],
+    )
+
+
+def _rectangle() -> dict[str, Any]:
+    """The person's rectangle: (180, 140), 100 by 80."""
+    return _element("rectangle", "z1x2c3v4", x=180, y=140, width=100, height=80)
+
+
+def _review(rounds: list[dict[str, Any]]) -> dict[str, Any]:
+    """A review document holding the given rounds."""
+    return {"image": "sample.svg", "rounds": rounds}
+
+
+def _round(number: int, elements: list[dict[str, Any]], scale: float = SCALE) -> dict[str, Any]:
+    """One round in the review shape, saved at a fixed instant."""
+    return {
+        "round": number,
+        "saved_at": "2026-12-04T07:00:00Z",
+        "unit": "cm",
+        "scale": scale,
+        "origin": list(ORIGIN),
+        "elements": elements,
+        "png": f"sample-{number}.png",
+    }
+
+
+def test_the_arrow_reads_from_its_offset_points() -> None:
+    mark = marks.mark_of(_arrow(), SCALE, ORIGIN)
+    assert mark is not None
+    assert mark["kind"] == "arrow"
+    assert mark["author"] == "person"
+    assert mark["bbox"] == [[15.0, 5.0], [75.0, 25.0]]
+    assert mark["points"] == [[15.0, 5.0], [75.0, 25.0]]
+
+
+def test_the_agent_text_reads_as_the_agent_with_its_words() -> None:
+    mark = marks.mark_of(_agent_text(), SCALE, ORIGIN)
+    assert mark is not None
+    assert mark["kind"] == "text"
+    assert mark["author"] == "agent"
+    assert mark["text"] == "fix this"
+    assert mark["bbox"] == [[95.0, 40.0], [135.0, 52.5]]
+    assert mark["points"] == []
+
+
+def test_the_stroke_converts_every_point() -> None:
+    mark = marks.mark_of(_stroke(), SCALE, ORIGIN)
+    assert mark is not None
+    assert mark["kind"] == "stroke"
+    assert mark["points"] == [[20.0, 65.0], [25.0, 70.0], [35.0, 67.5]]
+    assert mark["bbox"] == [[20.0, 65.0], [35.0, 70.0]]
+
+
+def test_the_rectangle_is_a_shape_without_points() -> None:
+    mark = marks.mark_of(_rectangle(), SCALE, ORIGIN)
+    assert mark is not None
+    assert mark["kind"] == "shape"
+    assert mark["bbox"] == [[85.0, 60.0], [135.0, 100.0]]
+    assert mark["points"] == []
+
+
+def test_ellipses_read_as_shapes_and_images_are_skipped() -> None:
+    assert marks.kind_of(_element("ellipse", "e1")) == "shape"
+    assert marks.kind_of(_element("diamond", "d1")) == "shape"
+    assert marks.kind_of(_element("line", "l1")) == "line"
+    assert marks.kind_of(_element("image", "canvas-background")) is None
+    assert marks.kind_of(_element("frame", "f1")) is None
+    assert marks.mark_of(_element("image", "canvas-background"), 1.0, [0.0, 0.0]) is None
+
+
+def test_ids_without_the_agent_prefix_are_the_person() -> None:
+    assert marks.author_of(_element("text", "m-note-1")) == "person"
+    assert marks.author_of(_element("text", "ag-note-1")) == "agent"
+    assert marks.author_of({"type": "text"}) == "person"
+
+
+def test_the_round_defaults_to_the_last() -> None:
+    body = marks.round_marks(_review([_round(1, [_arrow()]), _round(2, [_rectangle()])]))
+    assert body["round"] == LAST_ROUND
+    assert body["unit"] == "cm"
+    assert [mark["id"] for mark in body["marks"]] == ["z1x2c3v4"]
+
+
+def test_a_named_round_reads_that_round() -> None:
+    body = marks.round_marks(_review([_round(1, [_arrow()]), _round(2, [_rectangle()])]), 1)
+    assert body["round"] == 1
+    assert [mark["id"] for mark in body["marks"]] == ["k1a2b3c4"]
+
+
+def test_bad_rounds_are_refused() -> None:
+    with pytest.raises(ValueError, match="no rounds"):
+        marks.round_marks({"image": "x.svg", "rounds": []})
+    with pytest.raises(ValueError, match="no round 3"):
+        marks.round_marks(_review([_round(1, [])]), 3)
+    with pytest.raises(ValueError, match="scale"):
+        marks.round_marks(_review([_round(1, [], scale=0.0)]))
+    broken = _round(1, [])
+    broken["origin"] = [0]
+    with pytest.raises(ValueError, match="origin"):
+        marks.round_marks(_review([broken]))
+
+
+def test_marks_file_writes_the_asset_atomically(tmp_path: Path) -> None:
+    review_path = tmp_path / "sample.review.json"
+    review_path.write_text(json.dumps(_review([_round(1, [_arrow(), _agent_text()])])))
+    target, body = marks.marks_file(review_path, None, "sample", tmp_path)
+    assert target == tmp_path / "sample.marks.json"
+    assert [line for line in tmp_path.iterdir() if line.suffix == ".tmp"] == []
+    written = json.loads(target.read_text(encoding="utf-8"))
+    assert written == body
+    assert written["round"] == 1
+    assert written["unit"] == "cm"
+    assert [(mark["id"], mark["kind"]) for mark in written["marks"]] == [
+        ("k1a2b3c4", "arrow"),
+        ("ag-note-1", "text"),
+    ]

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>canvas review</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/vendor/editor.css" />
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body { display: flex; flex-direction: column; font-family: system-ui, sans-serif; }
+      #bar {
+        display: flex; gap: 0.5rem; align-items: center;
+        padding: 0.5rem 0.75rem; background: #f4f0ea; color: #1d1510;
+        border-bottom: 1px solid #b9bdb5;
+      }
+      #bar h1 { font-size: 1rem; margin: 0 1rem 0 0; }
+      #bar button { font-size: 0.9rem; padding: 0.3rem 0.8rem; }
+      #status { margin-left: auto; font-size: 0.85rem; color: #6b5a43; }
+      #canvas-root { flex: 1; min-height: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="bar">
+      <h1 id="title">canvas review</h1>
+      <button id="save" type="button">Save round</button>
+      <button id="clear" type="button">Clear</button>
+      <button id="done" type="button">Done</button>
+      <span id="status"></span>
+    </div>
+    <div id="canvas-root"></div>
+    <script>
+      window.EXCALIDRAW_ASSET_PATH = "/vendor/assets/";
+    </script>
+    <script type="module">
+      import { mount } from "/vendor/editor.js";
+      const TOKEN = new URLSearchParams(location.search).get("token") || "";
+      const HEADERS = { "X-Facet-Token": TOKEN, "Content-Type": "application/json" };
+      const STRINGS = {
+        es: {
+          title: "revisión del lienzo", save: "Guardar ronda", clear: "Limpiar",
+          done: "Terminar", ready: "listo, dibuje encima de la imagen",
+          saved: (n) => `ronda ${n} guardada`, cleared: "marcas sin guardar borradas",
+          finished: "terminado, ya puede cerrar esta pestaña", failed: "falló: ",
+        },
+        en: {
+          title: "canvas review", save: "Save round", clear: "Clear",
+          done: "Done", ready: "ready, draw over the image",
+          saved: (n) => `round ${n} saved`, cleared: "unsaved marks cleared",
+          finished: "done, you can close this tab", failed: "failed: ",
+        },
+      };
+      const LANG = (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en";
+      const EDITOR_LANG = LANG === "es" ? "es-ES" : "en";
+      const T = STRINGS[LANG];
+      document.documentElement.lang = LANG;
+      const status = document.getElementById("status");
+      const say = (text) => { status.textContent = text; };
+      document.getElementById("title").textContent = T.title;
+      document.getElementById("save").textContent = T.save;
+      document.getElementById("clear").textContent = T.clear;
+      document.getElementById("done").textContent = T.done;
+      const apiRef = { current: null };
+      const savedIds = new Set();
+      async function api(path, body) {
+        const response = await fetch(path, {
+          method: "POST", headers: HEADERS, body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+        return response.json();
+      }
+      async function start() {
+        const image = await (await fetch("/image", { headers: { "X-Facet-Token": TOKEN } })).blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(image);
+        });
+        const size = await new Promise((resolve, reject) => {
+          const probe = new Image();
+          probe.onload = () => resolve({ width: probe.naturalWidth, height: probe.naturalHeight });
+          probe.onerror = reject;
+          probe.src = dataUrl;
+        });
+        apiRef.current = mount({
+          root: document.getElementById("canvas-root"),
+          imageDataUrl: dataUrl,
+          mimeType: image.type || "image/png",
+          width: size.width,
+          height: size.height,
+          langCode: EDITOR_LANG,
+        });
+        say(T.ready);
+      }
+      document.getElementById("save").addEventListener("click", async () => {
+        try {
+          const apiHandle = apiRef.current;
+          const elements = apiHandle.getElements();
+          const png = await apiHandle.exportPng();
+          const answer = await api("/save", { elements, png });
+          savedIds.clear();
+          for (const element of elements) savedIds.add(element.id);
+          say(T.saved(answer.round));
+        } catch (error) {
+          say(T.failed + String((error && error.message) || error));
+        }
+      });
+      document.getElementById("clear").addEventListener("click", () => {
+        const apiHandle = apiRef.current;
+        apiHandle.setElements(
+          apiHandle.getElements().filter((e) => e.locked || savedIds.has(e.id)),
+        );
+        say(T.cleared);
+      });
+      document.getElementById("done").addEventListener("click", async () => {
+        try {
+          await api("/done", {});
+          say(T.finished);
+        } catch (error) {
+          say(T.failed + String((error && error.message) || error));
+        }
+      });
+      start().catch((error) => say(T.failed + String((error && error.message) || error)));
+    </script>
+  </body>
+</html>
