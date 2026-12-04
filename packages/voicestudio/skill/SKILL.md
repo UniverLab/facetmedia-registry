@@ -111,15 +111,8 @@ their consent.
   package's faster-whisper model; a reference with no recognisable speech
   fails before any POST. A clone piece whose profile row carries an empty
   `ref_text` is refused: recreate that profile with `voicestudio.profile`.
-- There is no per-clip style field. Style lives in the profile's
-  closed-vocabulary `instruct` — gender, age range, pitch, a whisper
-  delivery — fixed when the profile is created, and the clone keeps
-  that timbre on every clip. Emotion or a per-clip pace has no lever:
-  write the delivery you need into the text itself or accept the
-  profile's design. Divergence: facet styles the voice once at profile
-  time, where public cloning advice layers style instructions per clip.
-- Inline non-verbal tags are untested on these engines — keep the text
-  plain and leave delivery to the profile's fixed `instruct` design.
+- Leave `instruct` empty for a clone profile: it changes the cloned
+  timbre. Use it only for designed voices.
 - To record it, read a script of neutral, declarative sentences (the
   original `guion-grabacion.md` is not shipped with this package).
 - If a WAV arrives in stereo with one channel digitally silent, keep the

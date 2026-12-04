@@ -573,6 +573,24 @@ def test_registering_a_voice_takes_the_reference_transcript() -> None:
     assert "no recognisable speech" in READ
 
 
+def test_profile_example_declares_no_instruct() -> None:
+    """The profile example leaves instruct out so clones keep the reference timbre."""
+    raw = (PACKAGE / "examples" / "profile.toml").read_text(encoding="utf-8")
+    assert "instruct =" not in raw
+    parsed = tomllib.loads(raw)
+    assert "instruct" not in parsed["inputs"]
+
+
+def test_profile_instruct_description_warns_clone() -> None:
+    """The instruct input warns against using it on a clone and stays empty by default."""
+    instruct = MANIFEST["capabilities"]["profile"]["inputs"]["instruct"]
+    assert instruct["type"] == "string"
+    assert instruct["default"] == ""
+    description = instruct["description"].lower()
+    for term in ("clone", "timbre", "empty", "designed voice"):
+        assert term in description
+
+
 def test_only_profile_verify_uses_the_server() -> None:
     """Only the profile receipt is checked against the backend facet starts."""
     flagged = {

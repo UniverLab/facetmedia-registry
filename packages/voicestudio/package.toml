@@ -228,7 +228,7 @@ description = "The person's reference recording, 7-30 s of neutral speech, resol
 [capabilities.profile.inputs.instruct]
 type = "string"
 default = ""
-description = "Closed design vocabulary: female/male, child to elderly, very low to very high pitch, whisper; accents apply to English only, Spanish comes out Latin."
+description = "For a clone, instruct changes the cloned timbre and should stay empty. Applies only to designed voices; leave empty by default."
 
 [capabilities.profile.inputs.language]
 type = "enum"

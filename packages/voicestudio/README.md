@@ -175,7 +175,6 @@ no profile is ever vendored.
 name = "mi-voz"
 ref-audio = "samples/mi-voice.wav"   # relative to this piece file
 ref-text = "The exact words spoken in the recording."  # optional: transcribed when empty
-instruct = "male, low pitch"       # optional: the backend's design vocabulary
 language = "es"
 ```
 
@@ -195,7 +194,9 @@ sample peak capped at −1 dBFS.
 
 `ref-audio` is a `path` input resolved relative to the piece file. The runner
 validates the take, then POSTs it once as the backend's `ref_audio` multipart
-field with `kind=clone`, `name`, `language`, `instruct` and `ref_text`: the
+field with `kind=clone`, `name`, `language`, `instruct` (leave empty for a
+clone — `instruct` changes the cloned timbre and applies to designed voices
+only) and `ref_text`: the
 `ref-text` input trimmed, or, when it is empty, the reference transcribed by
 the runner with the package's faster-whisper model in the profile's language.
 A reference whose transcript is empty after trimming fails the run before any

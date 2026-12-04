@@ -47,7 +47,7 @@ seed = 7
 | `name` | string | yes | The profile name; the run writes `<name>.profile.json` beside the piece |
 | `ref-audio` | path | yes | The reference recording, resolved relative to the piece; 7–30 s of neutral speech |
 | `ref-text` | string | no | The exact words spoken in the reference, empty by default |
-| `instruct` | string | no | The backend's closed design vocabulary (gender, age range, pitch, whisper) |
+| `instruct` | string | no | For a clone, changes cloned timbre and should stay empty; applies only to designed voices. Backend closed vocabulary (gender, age range, pitch, whisper). |
 | `language` | enum | no | Profile language; `es` |
 
 `ref-text` is trimmed and posted as the backend's `ref_text`. When it is empty, the runner transcribes the reference itself with the package's faster-whisper model, in the profile's `language`, and posts that transcript. A reference whose transcript is empty after trimming fails the run before any POST (`no recognisable speech`).
