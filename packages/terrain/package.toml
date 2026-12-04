@@ -1,0 +1,192 @@
+name = "terrain"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+uses = ["archdraw"]
+provider = "Copernicus DEM (DLR / Airbus) · ezdxf · pyproj · rasterio"
+tool_name = "Copernicus DEM + ezdxf"
+description = "Topographic contour lines and terrain mesh from Copernicus GLO-30 elevation data, and parcel boundaries from coordinates on the architectural layer standard"
+facet = "cad"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 2
+disk_gb = 1
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "ezdxf"
+spdx = "MIT"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "matplotlib"
+spdx = "PSF-2.0"
+
+[[licenses]]
+subject = "contourpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "rasterio"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pyproj"
+spdx = "MIT"
+
+[[licenses]]
+subject = "shapely"
+spdx = "BSD-3-Clause"
+
+[capabilities.contours]
+summary = "Contour lines (DXF) and terrain mesh (OBJ) from Copernicus GLO-30 elevation data on the architectural layer standard"
+kind = "cad"
+
+[capabilities.contours.i18n.es]
+summary = "Curvas de nivel (DXF) y malla de terreno (OBJ) desde elevación Copernicus GLO-30 en la norma de capas arquitectónicas"
+
+[capabilities.contours.inputs.lat]
+type = "number"
+required = true
+min = -90
+max = 90
+description = "Site centre latitude in decimal degrees (WGS 84)."
+
+[capabilities.contours.inputs.lon]
+type = "number"
+required = true
+min = -180
+max = 180
+description = "Site centre longitude in decimal degrees (WGS 84)."
+
+[capabilities.contours.inputs.radius-m]
+type = "number"
+default = 120
+min = 30
+max = 1500
+description = "Site radius around (lat, lon) in metres."
+
+[capabilities.contours.inputs.interval-m]
+type = "number"
+default = 1
+min = 0.25
+description = "Vertical contour interval in metres."
+
+[capabilities.contours.inputs.index-every]
+type = "integer"
+default = 5
+min = 2
+description = "Every n-th contour is a master contour on C-TOPO-MAESTRAS; the rest go on C-TOPO-CURVAS."
+
+[capabilities.contours.inputs.scale]
+type = "integer"
+default = 1000
+min = 1
+description = "Denominator of the printed sheet scale (for example 1000 for 1:1000)."
+
+[capabilities.contours.inputs.label-intermediates]
+type = "boolean"
+default = false
+description = "When true, write elevation labels on intermediate contours as well as master contours."
+
+[capabilities.contours.inputs.smooth]
+type = "boolean"
+default = true
+description = "When true, smooth the elevation grid with a 3x3 box filter before extracting contours."
+
+[capabilities.contours.inputs.min-relief-m]
+type = "number"
+default = 5
+min = 0
+description = "Minimum elevation relief in metres below which a nearly flat site warning is emitted."
+
+[capabilities.contours.inputs.dxf]
+type = "path"
+description = "Optional existing DXF drawing to add contour layers to; otherwise a new archdraw drawing is created."
+
+[capabilities.contours.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.dxf, <name>.obj and <name>.json."
+
+[capabilities.contours.preview]
+viewer = "cad"
+
+[capabilities.parcel]
+summary = "Parcel boundary (DXF) and area/perimeter metrics from lat/lon points, KML or GeoJSON on the architectural layer standard"
+kind = "cad"
+
+[capabilities.parcel.i18n.es]
+summary = "Lindero de lote (DXF) y métricas de área y perímetro desde puntos lat/lon, KML o GeoJSON en la norma de capas"
+
+[capabilities.parcel.inputs.points]
+type = "array"
+min_items = 3
+description = "Ordered boundary vertices as {lat, lon} items in decimal degrees; mutually exclusive with kml and geojson."
+
+[capabilities.parcel.inputs.points.items.lat]
+type = "number"
+required = true
+min = -90
+max = 90
+description = "Vertex latitude in decimal degrees."
+
+[capabilities.parcel.inputs.points.items.lon]
+type = "number"
+required = true
+min = -180
+max = 180
+description = "Vertex longitude in decimal degrees."
+
+[capabilities.parcel.inputs.kml]
+type = "path"
+description = "Optional KML file whose first polygon outer ring defines the parcel boundary; mutually exclusive with points and geojson."
+
+[capabilities.parcel.inputs.geojson]
+type = "path"
+description = "Optional GeoJSON file whose first polygon outer ring defines the parcel boundary; mutually exclusive with points and kml."
+
+[capabilities.parcel.inputs.origin]
+type = "object"
+description = "Optional {lat, lon} origin shifted to (0, 0) in metres; defaults to the parcel centroid. Set equal to contours lat/lon to co-locate."
+
+[capabilities.parcel.inputs.origin.fields.lat]
+type = "number"
+required = true
+min = -90
+max = 90
+description = "Origin latitude in decimal degrees."
+
+[capabilities.parcel.inputs.origin.fields.lon]
+type = "number"
+required = true
+min = -180
+max = 180
+description = "Origin longitude in decimal degrees."
+
+[capabilities.parcel.inputs.dxf]
+type = "path"
+description = "Optional existing DXF drawing to add the parcel boundary to; otherwise a new archdraw drawing is created."
+
+[capabilities.parcel.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.dxf and <name>.json."
+
+[capabilities.parcel.preview]
+viewer = "cad"

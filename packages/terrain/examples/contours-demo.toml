@@ -1,0 +1,10 @@
+capability = "terrain.contours"
+
+[inputs]
+lat = 6.2442
+lon = -75.5812
+radius-m = 120
+interval-m = 1
+index-every = 5
+scale = 1000
+name = "contours-demo"

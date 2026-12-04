@@ -163,3 +163,6 @@ name = "audiogram"
 
 [[packages]]
 name = "upscale"
+
+[[packages]]
+name = "terrain"

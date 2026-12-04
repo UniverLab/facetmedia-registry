@@ -1,0 +1,10 @@
+capability = "terrain.parcel"
+
+[inputs]
+name = "parcel-demo"
+points = [
+  { lat = 6.2440, lon = -75.5815 },
+  { lat = 6.2440, lon = -75.5810 },
+  { lat = 6.2445, lon = -75.5810 },
+  { lat = 6.2445, lon = -75.5815 },
+]
