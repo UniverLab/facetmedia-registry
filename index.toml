@@ -32,6 +32,9 @@ name = "whisper"
 name = "voicestudio"
 
 [[packages]]
+name = "voicecorpus"
+
+[[packages]]
 name = "deck"
 
 [[packages]]

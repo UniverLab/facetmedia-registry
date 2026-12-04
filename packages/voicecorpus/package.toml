@@ -1,0 +1,113 @@
+name = "voicecorpus"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "SpeechBrain (ECAPA-TDNN) · UniverLab (voicecorpus)"
+tool_name = "speechbrain"
+description = "Clean single-speaker clips cut from a long recording by voice similarity to a reference clip"
+facet = "voice"
+uses = ["audiopreview"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 4
+disk_gb = 3
+exclusive = true
+platforms = ["linux"]
+
+[[licenses]]
+subject = "speechbrain"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "PyTorch"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "torchaudio"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[[models]]
+id = "ecapa-voxceleb"
+hf_repo = "speechbrain/spkrec-ecapa-voxceleb"
+revision = "0f99f2d0ebe89ac095bcc5903c4dd8f72b367286"
+bytes = 89127503
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb"
+
+[capabilities.extract]
+summary = "Clean single-speaker clips cut from a long recording by voice similarity to a reference clip"
+kind = "audio"
+models = ["ecapa-voxceleb"]
+
+[capabilities.extract.i18n.es]
+summary = "Clips limpios de un solo hablante recortados de una grabación larga por similitud de voz con un clip de referencia"
+
+[capabilities.extract.inputs.audio]
+type = "path"
+required = true
+description = "Long recording to cut clips from."
+
+[capabilities.extract.inputs.transcript]
+type = "path"
+required = true
+description = "The <name>.json sidecar whisper.transcribe writes, which holds the timed segments."
+
+[capabilities.extract.inputs.reference]
+type = "path"
+required = true
+description = "A clean clip of the target speaker, 7 to 30 s."
+
+[capabilities.extract.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name of lowercase letters, digits and hyphens, starting with a letter or a digit; writes <name>-NNN.wav and <name>.corpus.json."
+
+[capabilities.extract.inputs.threshold]
+type = "number"
+default = 0.55
+min = 0.3
+max = 0.9
+description = "Minimum cosine similarity of a segment's voice embedding to the reference's."
+
+[capabilities.extract.inputs.min-seconds]
+type = "number"
+default = 7
+min = 7
+max = 30
+description = "Minimum clip duration in seconds; must be at or below max-seconds."
+
+[capabilities.extract.inputs.max-seconds]
+type = "number"
+default = 30
+min = 7
+max = 30
+description = "Maximum clip duration in seconds; a run longer than this is cut at the last segment boundary that fits."
+
+[capabilities.extract.verify]
+
+[capabilities.extract.preview]
+viewer = "generic"

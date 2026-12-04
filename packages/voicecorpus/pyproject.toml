@@ -1,0 +1,18 @@
+[project]
+name = "facet-voicecorpus"
+version = "0.1.0"
+description = "Clean single-speaker clips cut from a long recording by voice similarity to a reference clip."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "speechbrain==1.0.3",
+  "torch==2.13.0",
+  "torchaudio==2.11.1",
+  "soundfile==0.13.1",
+  "numpy==2.2.6",
+  "pyloudnorm==0.1.1",
+]
+
+[tool.uv]
+package = false

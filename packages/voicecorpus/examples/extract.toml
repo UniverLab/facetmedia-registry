@@ -1,0 +1,14 @@
+# Replace the audio, transcript, and reference with your own material.
+# The reference must be a clean 7-30 s clip of the person who agreed to the use
+# of their voice. The bundled WAV/JSON files are synthetic fixtures, not real
+# voices.
+capability = "voicecorpus.extract"
+
+[inputs]
+audio = "recording.wav"
+transcript = "recording.json"
+reference = "speaker-ref.wav"
+name = "speaker"
+threshold = 0.55
+min-seconds = 7
+max-seconds = 30
