@@ -1,7 +1,8 @@
 name = "cad"
-version = "0.2.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
+uses = ["archdraw"]
 provider = "CadQuery project · Manfred Moitzi (ezdxf)"
 tool_name = "CadQuery + ezdxf"
 description = "3D parts and 2D plans from CadQuery or ezdxf scripts, checked by volume, bounding box and DXF audit"

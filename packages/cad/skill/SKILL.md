@@ -228,5 +228,32 @@ piece; it never generates one itself.
   linetype and text-style references before the audit, so declare `units`
   and keep every referenced table entry defined.
 
+## Layer standard
+
+`cad.drawing` scripts may `from facet_lib import archdraw` (the package
+declares `uses = ["archdraw"]`). `archdraw.LAYERS` is the architectural layer
+standard: each name maps to `(aci_color, lineweight_hundredths_mm, linetype,
+description)`. `archdraw.PLAN_STATES` maps `site`, `architectural`,
+`structural`, `roof`, `plumbing` and `electrical` to the layers on in that
+state. The helpers are `new_drawing()`, `ensure_layers(doc)`, `mtext(...)`,
+`wall_rings(...)` and `chain_dimensions(...)`; see references/drawing.md for
+the full table and signatures.
+
+Layers outside the standard are allowed — the standard is a convention, not a
+schema — but using it keeps drawings consistent across sessions. The small
+`examples/plan-layers.py` piece draws a room on it:
+
+```toml
+[inputs]
+script = "plan-layers.py"
+name = "plan-layers"
+units = "m"
+expect-layers = [
+  { layer = "A-MUROS" },
+  { layer = "A-COTAS" },
+  { layer = "A-TEXTOS" },
+]
+```
+
 Sources for the practices above — one row per source, with what was taken
 from it — are listed in references/sources.md.
