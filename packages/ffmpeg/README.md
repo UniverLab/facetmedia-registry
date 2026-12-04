@@ -74,14 +74,16 @@ bed ducked under the voice:
 
 Every ffmpeg call is a subprocess in its own process group with
 `-nostdin -hide_banner -y`; a non-zero exit reports its stderr tail as
-the runner error. `normalize` runs both passes through the same
-`acompressor` peak stage first, creating the headroom the true-peak
-ceiling needs on a hot voice: pass 1 runs `loudnorm … print_format=json`
-over the compressed stream and parses the measured values, pass 2 applies
-the same compressor, then the values with `linear=true`, resampled to
-`sample-rate-hz`, and an `alimiter` at the true-peak ceiling (loudnorm's
-own estimate lets about a quarter of a dB through when its 192 kHz stream
-is decimated, and the verification measures the decoded file). `mix` is one filtergraph: every
+the runner error. `normalize` is pure two-pass linear `loudnorm`: pass 1
+runs `loudnorm … print_format=json` over the untouched source and parses
+the measured values, pass 2 applies them with `linear=true`, resampled to
+`sample-rate-hz`, and an `alimiter` lookahead peak limiter (5 ms attack,
+50 ms release) at the true-peak ceiling (loudnorm's own estimate lets
+about a quarter of a dB through when its 192 kHz stream is decimated, and
+the verification measures the decoded file). When the gain the target
+needs would push the projected true peak over the ceiling, the runner
+falls back to bounded trimming: a plain `volume` gain plus the same
+limiter, re-measured and corrected over up to four attempts. `mix` is one filtergraph: every
 layer is delayed (`adelay`) and scaled (`volume`), the voices are summed
 (`amix`, `normalize=0`), the beds are compressed with `sidechaincompress`
 keyed on the padded voice sum so they drop by about `duck-db` while the
@@ -95,8 +97,8 @@ chosen channel is taken with `pan=mono|c0=c0` (left), `pan=mono|c0=c1`
 (right) or `aformat=channel_layouts=mono` (`mix`, which downmixes stereo
 cleanly and leaves mono at unity gain), then a `highpass` and
 `afftdn=nf=-25` run, the result lands as a 32-bit float WAV and the same
-two loudnorm passes as `normalize` write `<name>.wav` with `-ac` at
-`channels`. `convert` cuts
+loudness chain as `normalize` writes `<name>.wav` with `-ac` at `channels`.
+`convert` cuts
 with `-ss`/`-to` and encodes with the format's own encoder
 (`pcm_s16le`, `flac`, `libmp3lame`, `libopus`). With `snap-words` naming a
 `whisper.transcribe` sidecar, each cut time first moves to the nearest word

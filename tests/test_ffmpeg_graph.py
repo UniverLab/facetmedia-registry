@@ -148,6 +148,9 @@ class TestDuckRatio(unittest.TestCase):
 
 
 class TestNormalizeArgs(unittest.TestCase):
+    def test_no_compressor_stage_survives(self) -> None:
+        self.assertFalse(hasattr(graph, "COMPRESSOR"))
+
     def test_two_pass_chain(self) -> None:
         got = graph.normalize_args(Path("in.flac"), Path("out.wav"), -16.0, -1.5, MEASURED, 48000)
         self.assertEqual(
@@ -156,19 +159,19 @@ class TestNormalizeArgs(unittest.TestCase):
                 "-i",
                 "in.flac",
                 "-af",
-                graph.COMPRESSOR
-                + ",loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=-27.4:measured_TP=-7.13"
+                "loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=-27.4:measured_TP=-7.13"
                 ":measured_LRA=3.6:measured_thresh=-37.72:offset=1.72"
                 ":linear=true:print_format=summary"
-                ",aresample=48000,alimiter=limit=0.841395:level=false",
+                ",aresample=48000,alimiter=limit=0.841395:attack=5:release=50:level=false",
                 "out.wav",
             ],
         )
+        self.assertNotIn("acompressor", got[-2])
 
-    def test_measure_chain_compresses_first(self) -> None:
+    def test_measure_chain_is_loudnorm_only(self) -> None:
         self.assertEqual(
             graph.measure_chain(-16.0, -1.5),
-            graph.COMPRESSOR + ",loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+            "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
         )
 
     def test_measure_args_decode_to_float_wav(self) -> None:
@@ -187,6 +190,29 @@ class TestNormalizeArgs(unittest.TestCase):
         got = graph.normalize_args(Path("in.flac"), Path("out.wav"), -16.0, -1.5, MEASURED, 48000)
         self.assertNotIn("-ac", got)
         self.assertEqual(got[-1], "out.wav")
+
+
+class TestLimitedNormalizeArgs(unittest.TestCase):
+    def test_gain_resample_and_limiter(self) -> None:
+        got = graph.limited_normalize_args(Path("in.flac"), Path("out.wav"), 4.5, -1.5, 48000)
+        self.assertEqual(
+            got,
+            [
+                "-i",
+                "in.flac",
+                "-af",
+                "volume=4.5dB,aresample=48000,"
+                "alimiter=limit=0.841395:attack=5:release=50:level=false",
+                "out.wav",
+            ],
+        )
+
+    def test_channels_asked_reach_the_output(self) -> None:
+        got = graph.limited_normalize_args(
+            Path("in.flac"), Path("out.wav"), -2.0, -1.0, 44100, channels=1
+        )
+        self.assertEqual(got[-3:], ["-ac", "1", "out.wav"])
+        self.assertIn("alimiter=limit=0.891251:attack=5:release=50:level=false", got[-4])
 
 
 class TestConvertArgs(unittest.TestCase):

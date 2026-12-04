@@ -127,10 +127,13 @@ pre-stage work, and normalising is the last step before an encode.
 
 ## Before you normalise
 
-Normalise in two passes, never one: the first measures the clip through the
-same compressor the second applies, the second applies the gain in linear
-mode. A single pass pumps and drifts, and the destination level is only
-right on average.
+Normalise in two passes, never one: the first measures the clip untouched,
+the second applies the gain in linear mode through a lookahead peak
+limiter (5 ms attack, 50 ms release). A single pass pumps and drifts, and
+the destination level is only right on average. When the target needs more
+gain than the true-peak ceiling leaves headroom for, the runner trims in
+bounded steps instead of compressing: a plain gain plus the limiter,
+re-measured until the loudness lands.
 
 Normalised is not unclipped. Raising quiet material raises its peaks with
 it, so read the true peak **after** the gain change: `verify` re-meters

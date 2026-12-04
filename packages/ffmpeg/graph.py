@@ -28,11 +28,10 @@ LOSSY: Final[frozenset[str]] = frozenset({"mp3", "ogg"})
 LIMIT: Final[float] = 0.891251
 #: loudnorm's second pass always fixes the loudness range at this.
 LOUDNORM_LRA: Final[float] = 11.0
-#: The dynamics pre-stage both passes run before loudnorm: compress the peaks
-#: first so a hot voice has the headroom the true-peak ceiling demands.
-COMPRESSOR: Final[str] = (
-    "acompressor=threshold=0.177:ratio=20:attack=0.01:release=10:makeup=1:knee=1:detection=peak"
-)
+#: The lookahead peak limiter both normalize paths end with: a transparent
+#: ceiling, fast enough to catch transients and slow enough to stay smooth.
+LIMITER_ATTACK_MS: Final[float] = 5.0
+LIMITER_RELEASE_MS: Final[float] = 50.0
 #: One ``"key" : "value",`` line inside loudnorm's JSON report.
 _JSON_LINE: Final[re.Pattern[str]] = re.compile(r'^\s*"([^"]+)"\s*:\s*"([^"]*)",?\s*$')
 #: One ``ffmpeg -encoders`` listing line: six flag characters, then the name.
@@ -68,6 +67,15 @@ def measure_args(input: Path, output: Path) -> list[str]:
     return ["-i", str(input), "-acodec", "pcm_f32le", "-f", "wav", str(output)]
 
 
+def _limiter(true_peak_db: float) -> str:
+    """The smooth lookahead ceiling every normalize output passes through."""
+    limit = num(10 ** (true_peak_db / 20))
+    return (
+        f"alimiter=limit={limit}:attack={num(LIMITER_ATTACK_MS)}"
+        f":release={num(LIMITER_RELEASE_MS)}:level=false"
+    )
+
+
 def normalize_args(
     input: Path,
     output: Path,
@@ -77,8 +85,8 @@ def normalize_args(
     sample_rate_hz: int,
     channels: int | None = None,
 ) -> list[str]:
-    """Pass 2: the compressor pre-stage, then loudnorm with pass 1's measured values
-    (linear), resampled, to a WAV.
+    """Pass 2: loudnorm with pass 1's measured values in linear mode, resampled,
+    then the lookahead peak limiter, to a WAV.
 
     The trailing alimiter is the true-peak ceiling the verify rule measures:
     loudnorm's own estimate lets about a quarter of a dB through when its
@@ -86,7 +94,6 @@ def normalize_args(
     decoded peak at or below ``true_peak_db`` + 0.1.
     """
     chain = (
-        f"{COMPRESSOR},"
         f"loudnorm=I={num(target_lufs)}:TP={num(true_peak_db)}:LRA={num(LOUDNORM_LRA)}"
         f":measured_I={num(measured['input_i'])}"
         f":measured_TP={num(measured['input_tp'])}"
@@ -95,8 +102,30 @@ def normalize_args(
         f":offset={num(measured['target_offset'])}"
         ":linear=true:print_format=summary"
         f",aresample={int(sample_rate_hz)}"
-        f",alimiter=limit={num(10 ** (true_peak_db / 20))}:level=false"
+        f",{_limiter(true_peak_db)}"
     )
+    args = ["-i", str(input), "-af", chain]
+    if channels is not None:
+        args.extend(["-ac", num(channels)])
+    args.append(str(output))
+    return args
+
+
+def limited_normalize_args(
+    input: Path,
+    output: Path,
+    gain_db: float,
+    true_peak_db: float,
+    sample_rate_hz: int,
+    channels: int | None = None,
+) -> list[str]:
+    """The bounded-trim fallback: a plain volume gain, resampled, limited.
+
+    Used when linear loudnorm would push the projected true peak over the
+    ceiling: the runner trims the gain in small steps until the measured
+    loudness lands on target or the attempts run out.
+    """
+    chain = f"volume={num(gain_db)}dB,aresample={int(sample_rate_hz)},{_limiter(true_peak_db)}"
     args = ["-i", str(input), "-af", chain]
     if channels is not None:
         args.extend(["-ac", num(channels)])
@@ -142,9 +171,8 @@ def clean_pre_args(
 
 
 def measure_chain(target_lufs: float, true_peak_db: float) -> str:
-    """Pass 1: compress the input, then loudnorm measures it and prints JSON on stderr."""
+    """Pass 1: loudnorm measures the input untouched and prints JSON on stderr."""
     return (
-        f"{COMPRESSOR},"
         f"loudnorm=I={num(target_lufs)}:TP={num(true_peak_db)}:LRA={num(LOUDNORM_LRA)}"
         ":print_format=json"
     )

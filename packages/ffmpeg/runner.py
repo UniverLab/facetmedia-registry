@@ -31,7 +31,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -71,6 +71,10 @@ FFMPEG_FLAGS = ("-nostdin", "-hide_banner", "-y")
 STDERR_TAIL_CHARS = 2000
 #: The doctor's throwaway roundtrip: one second of 440 Hz sine via lavfi.
 DOCTOR_SINE = "sine=frequency=440:duration=1"
+#: _limited_trim: the loudness window (LU) that ends the correction loop.
+TRIM_TOL_LUFS = 0.5
+#: _limited_trim: gains closer than this count as unchanged for the slope.
+TRIM_GAIN_EPS = 1e-6
 DOCTOR_RATE_HZ = 48000
 #: Imports the doctor proves, with the distribution each comes from.
 DOCTOR_IMPORTS = (
@@ -136,6 +140,15 @@ def _measure(path: Path, tmp: Path, tag: str) -> dict[str, Any]:
     }
 
 
+class _Trim(NamedTuple):
+    """The bounded-trim loop's state: the gain to try and the last measured pair."""
+
+    gain_db: float
+    prev_gain_db: float
+    prev_lufs: float
+    channels: int | None
+
+
 def _two_pass(
     source: Path,
     out: Path,
@@ -145,8 +158,12 @@ def _two_pass(
     tmp: Path,
     channels: int | None = None,
 ) -> None:
-    """The two loudnorm passes: measure the source through the compressor, then apply the
-    same compressor and values linearly."""
+    """The two loudnorm passes: measure the source untouched, then gain it linearly.
+
+    When the gain the target needs would push the projected true peak over the
+    ceiling, linear loudnorm cannot run: fall back to bounded trimming, a plain
+    volume gain plus the lookahead limiter corrected over up to four attempts.
+    """
     done = _ffmpeg(
         [
             "-i",
@@ -159,7 +176,55 @@ def _two_pass(
         ]
     )
     measured = graph.loudnorm_json(done.stderr)
-    _ffmpeg(graph.normalize_args(source, out, target_lufs, true_peak_db, measured, rate, channels))
+    needed_gain = target_lufs - float(measured["input_i"])
+    projected_tp = float(measured["input_tp"]) + needed_gain
+    if (
+        not math.isfinite(needed_gain)
+        or not math.isfinite(projected_tp)
+        or projected_tp <= true_peak_db
+    ):
+        _ffmpeg(
+            graph.normalize_args(source, out, target_lufs, true_peak_db, measured, rate, channels)
+        )
+        return
+    _limited_trim(
+        source,
+        out,
+        target_lufs,
+        true_peak_db,
+        rate,
+        tmp,
+        _Trim(needed_gain, 0.0, float(measured["input_i"]), channels),
+    )
+
+
+def _limited_trim(
+    source: Path,
+    out: Path,
+    target_lufs: float,
+    true_peak_db: float,
+    rate: int,
+    tmp: Path,
+    trim: _Trim,
+) -> None:
+    """Trim toward the target under the peak ceiling: gain, limit, re-measure, correct.
+
+    Each attempt writes ``out`` with ``volume`` + ``alimiter`` and measures it;
+    the next gain corrects by the loudness error over the slope the limiter
+    actually delivered (clamped to [0.2, 1.0], 1.0 when it crushed the gain).
+    """
+    gain, prev_gain, prev_lufs = trim.gain_db, trim.prev_gain_db, trim.prev_lufs
+    for step in range(4):
+        _ffmpeg(graph.limited_normalize_args(source, out, gain, true_peak_db, rate, trim.channels))
+        current = float(_measure(out, tmp, f"trim-{step}")["lufs"])
+        if abs(target_lufs - current) <= TRIM_TOL_LUFS:
+            return
+        if abs(gain - prev_gain) > TRIM_GAIN_EPS and current > prev_lufs:
+            slope = max(0.2, min(1.0, (current - prev_lufs) / (gain - prev_gain)))
+        else:
+            slope = 1.0
+        prev_gain, prev_lufs = gain, current
+        gain = gain + (target_lufs - current) / slope
 
 
 def _asset(

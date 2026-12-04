@@ -5,7 +5,12 @@ out at about -20.22 LUFS whatever the target (-16, -20, -12) or rate. The
 voice enters near -20 LUFS with its peak at -1 dBFS, so the gain a -16
 target needs would push the peak past the true-peak ceiling and both
 loudnorm passes stalled; changing loudnorm's arguments alone cannot create
-headroom. The fix is an ``acompressor`` pre-stage both passes now share.
+headroom. The first fix was an ``acompressor`` pre-stage both passes
+shared; that stage flattened natural voice dynamics (a ~17 dB crest voice
+came out near 8 dB, robotic on real recordings), so the chain is now pure
+two-pass linear ``loudnorm`` ending in a smooth lookahead ``alimiter``
+(5 ms attack, 50 ms release), with a bounded ``volume``+limiter trim only
+when the projected true peak exceeds the ceiling.
 
 The fixture is synthesized here with the standard library only (``wave``,
 ``math``, ``struct``, no numpy): gated speech-like bursts at 48 kHz mono,
@@ -345,6 +350,37 @@ def test_real_closure_voice_tracks_each_target(tmp_path: Path, target: float) ->
     assert float(properties["peak_dbfs"]) <= TP + MARGIN
 
 
+def _crest_db(samples: list[float]) -> float:
+    """Peak over RMS in dB: the crest factor the compressor used to flatten."""
+    return 20.0 * math.log10(max(abs(x) for x in samples) + 1e-12) - _level_db(samples)
+
+
+def _near_peak_fraction(samples: list[float], peak_db: float) -> float:
+    """The share of nonzero samples within 0.5 dB of the peak: a limiter's flat top."""
+    near = sum(
+        1
+        for value in samples
+        if value != 0.0 and abs(20.0 * math.log10(abs(value)) - peak_db) <= NEAR_PEAK_DB
+    )
+    return near / max(len(samples), 1)
+
+
+@pytest.mark.parametrize(("target", "min_crest_db"), [(-20.0, 15.0), (-16.0, 12.0)])
+def test_real_voice_keeps_its_crest(tmp_path: Path, target: float, min_crest_db: float) -> None:
+    """Regression: no acompressor, so a real voice keeps its dynamics at both targets."""
+    assert REAL_VOICE.exists(), f"missing committed fixture {REAL_VOICE}"
+    out = tmp_path / "out"
+    out.mkdir()
+    stub = _stub_dir(tmp_path)
+    request = _normalize_request(out, REAL_VOICE, "cierre-voz", target)
+    _invoke(tmp_path, stub, request, f"crest-{abs(target):g}")
+    left, right = _read_channels(out / "cierre-voz.wav")
+    samples = right if right is not None else left
+    peak_db = 20.0 * math.log10(max(abs(x) for x in samples) + 1e-12)
+    assert _crest_db(samples) >= min_crest_db
+    assert _near_peak_fraction(samples, peak_db) < NEAR_PEAK_MAX
+
+
 def test_run_then_verify_passes_at_minus_twelve(tmp_path: Path) -> None:
     source = tmp_path / "hot-voice.wav"
     _write_wav(source, _hot_voice())
@@ -476,6 +512,10 @@ SNAP_END = 0.90
 APPLIED_START = 0.47
 APPLIED_END = 1.13
 SNAP_DURATION_TOL = 0.02
+#: crest regression: the dB window around the peak that counts as "at the top".
+NEAR_PEAK_DB = 0.5
+#: crest regression: the largest allowed share of samples inside that window.
+NEAR_PEAK_MAX = 0.01
 
 
 def _convert_request(
