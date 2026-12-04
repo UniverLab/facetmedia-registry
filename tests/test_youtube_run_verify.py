@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import types
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +127,7 @@ class FakeYouTube:
                 "status": {
                     "privacyStatus": body["status"]["privacyStatus"],
                     "uploadStatus": "uploaded",
+                    "publishAt": body["status"].get("publishAt", ""),
                 },
                 "processingDetails": {"processingStatus": "succeeded"},
             },
@@ -206,7 +208,7 @@ def test_run_uploads_with_body_and_notify_and_receipt(
     files: dict[str, Path], fake: FakeYouTube
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "YouTube", "version": "0.1.2"}
+    assert result["tool"] == {"name": "YouTube", "version": "0.1.3"}
     post = result["post"]
     assert post["network"] == "youtube"
     assert post["account"] in {"@lab", "Laboratorio"}
@@ -415,3 +417,87 @@ def test_auth_requires_client_id_secret(
     monkeypatch.setenv("FACET_SECRET_CLIENT_SECRET", "csecret")
     with pytest.raises((ValueError, KeyError)):
         RUNNER.runner._verbs["auth"](_req("auth", files))
+
+
+def _at(delta: timedelta) -> str:
+    return (datetime.now(UTC) + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_run_scheduled_sets_private_publish_at_and_state(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    value = _at(timedelta(hours=2))
+    req = _req("run", files, {"inputs": _inputs(files, **{"publish-at": value})})
+    result = RUNNER.runner._verbs["run"](req)
+    assert result["post"]["state"] == "scheduled"
+    body = fake.upload_calls[-1]["body"]
+    assert body["status"]["privacyStatus"] == "private"
+    assert body["status"]["publishAt"] == value
+
+
+def test_run_refuses_publish_at_with_public_privacy(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    inputs = _inputs(files, privacy="public", **{"publish-at": _at(timedelta(hours=2))})
+    with pytest.raises(ValueError, match="publish-at needs privacy private"):
+        RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+
+
+def test_run_refuses_publish_at_less_than_a_minute_ahead(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    inputs = _inputs(files, **{"publish-at": _at(timedelta(seconds=30))})
+    with pytest.raises(ValueError, match="minute ahead"):
+        RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+
+
+def test_verify_scheduled_accepts_private_and_public(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    value = _at(timedelta(hours=2))
+    run_res = RUNNER.runner._verbs["run"](
+        _req("run", files, {"inputs": _inputs(files, **{"publish-at": value})})
+    )
+    assert run_res["post"]["state"] == "scheduled"
+    req = _req(
+        "verify",
+        files,
+        {"post": run_res["post"], "sources": [{"path": str(files["video"])}]},
+    )
+    assert RUNNER.runner._verbs["verify"](req)["state"] == "scheduled"
+    fake.video_states["vid1"]["status"]["privacyStatus"] = "public"
+    assert RUNNER.runner._verbs["verify"](req)["state"] == "scheduled"
+
+
+def test_verify_scheduled_refuses_unlisted(files: dict[str, Path], fake: FakeYouTube) -> None:
+    value = _at(timedelta(hours=2))
+    run_res = RUNNER.runner._verbs["run"](
+        _req("run", files, {"inputs": _inputs(files, **{"publish-at": value})})
+    )
+    assert run_res["post"]["state"] == "scheduled"
+    fake.video_states["vid1"]["status"]["privacyStatus"] = "unlisted"
+    req = _req(
+        "verify",
+        files,
+        {"post": run_res["post"], "sources": [{"path": str(files["video"])}]},
+    )
+    with pytest.raises(ValueError, match="privacy"):
+        RUNNER.runner._verbs["verify"](req)
+
+
+def test_verify_scheduled_refuses_private_without_publish_at(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    value = _at(timedelta(hours=2))
+    run_res = RUNNER.runner._verbs["run"](
+        _req("run", files, {"inputs": _inputs(files, **{"publish-at": value})})
+    )
+    fake.video_states["vid1"]["status"]["privacyStatus"] = "private"
+    fake.video_states["vid1"]["status"]["publishAt"] = ""
+    req = _req(
+        "verify",
+        files,
+        {"post": run_res["post"], "sources": [{"path": str(files["video"])}]},
+    )
+    with pytest.raises(ValueError, match="privacy"):
+        RUNNER.runner._verbs["verify"](req)

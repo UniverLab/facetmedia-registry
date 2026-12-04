@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +84,26 @@ def _privacy(value: Any) -> str:
     return value
 
 
-def _state_for_privacy(privacy: str) -> str:
+def _publish_at(inputs: dict[str, Any], privacy: str) -> str | None:
+    value = inputs.get("publish-at")
+    if value is None:
+        return None
+    if privacy != "private":
+        raise ValueError("publish-at needs privacy private")
+    if not isinstance(value, str):
+        raise ValueError("invalid publish-at (ISO 8601 UTC ending in Z)")
+    try:
+        moment = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError as exc:
+        raise ValueError("invalid publish-at (ISO 8601 UTC ending in Z)") from exc
+    if moment < datetime.now(UTC) + timedelta(seconds=60):
+        raise ValueError("publish-at must be at least a minute ahead")
+    return value
+
+
+def _state_for_privacy(privacy: str, publish_at: str | None = None) -> str:
+    if publish_at is not None:
+        return "scheduled"
     return "private" if privacy == "private" else "published"
 
 
@@ -166,14 +186,17 @@ def dry_run(req: Request) -> dict[str, Any]:
     thumb = _resolve_path(req, inputs.get("thumbnail"), "thumbnail", required=False)
     if thumb is not None:
         media.append(str(thumb))
+    privacy = _privacy(inputs.get("privacy"))
+    publish_at = _publish_at(inputs, privacy)
     post = {
         "text": _text(title, description),
         "account": UNREAD_ACCOUNT,
         "media": media,
         "warnings": post_warnings,
         "cost": None,
+        "state": _state_for_privacy(privacy, publish_at),
     }
-    return {"posts": [post], "warnings": group}
+    return {"posts": [post], "warnings": [*group, f"publish-at: {publish_at or '(none)'}"]}
 
 
 def _client_secrets() -> tuple[str, str, str]:
@@ -191,6 +214,33 @@ def _channel_display(info: youtube_client.ChannelInfo) -> str:
 
 def _public_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
+
+
+def _upload_body(
+    title: str,
+    description: str,
+    inputs: dict[str, Any],
+    privacy: str,
+    made_for_kids: bool,
+    synthetic: bool,
+    publish_at: str | None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "tags": _tags(inputs.get("tags")),
+            "categoryId": str(inputs.get("category")),
+        },
+        "status": {
+            "privacyStatus": privacy,
+            "selfDeclaredMadeForKids": made_for_kids,
+            "containsSyntheticMedia": synthetic,
+        },
+    }
+    if publish_at is not None:
+        body["status"]["publishAt"] = publish_at
+    return body
 
 
 @runner.verb("run")
@@ -219,22 +269,11 @@ def run(req: Request) -> dict[str, Any]:
     if thumb is not None and not thumb.is_file():
         raise ValueError(f"thumbnail: {thumb} is not a file")
     privacy = _privacy(inputs.get("privacy"))
+    publish_at = _publish_at(inputs, privacy)
     synthetic = _is_synthetic(req, inputs)
     made_for_kids = bool(inputs.get("made-for-kids"))
     notify = bool(inputs.get("notify-subscribers", True))
-    body = {
-        "snippet": {
-            "title": title,
-            "description": description,
-            "tags": _tags(inputs.get("tags")),
-            "categoryId": str(category),
-        },
-        "status": {
-            "privacyStatus": privacy,
-            "selfDeclaredMadeForKids": made_for_kids,
-            "containsSyntheticMedia": synthetic,
-        },
-    }
+    body = _upload_body(title, description, inputs, privacy, made_for_kids, synthetic, publish_at)
     client_id, client_secret, refresh_token = _client_secrets()
     try:
         channel_info = youtube_client.channel(client_id, client_secret, refresh_token)
@@ -253,7 +292,7 @@ def run(req: Request) -> dict[str, Any]:
             youtube_client.set_thumbnail(client_id, client_secret, refresh_token, video_id, thumb)
         except YouTubeError as exc:
             warnings.append(f"thumbnail upload failed: {exc}")
-    state = _state_for_privacy(privacy)
+    state = _state_for_privacy(privacy, publish_at)
     post = {
         "network": NETWORK,
         "account": account,
@@ -266,11 +305,13 @@ def run(req: Request) -> dict[str, Any]:
     return {"tool": _tool(), "post": post}
 
 
-def _privacy_matches_receipt(privacy_status: str, receipt_state: str) -> bool:
+def _privacy_matches_receipt(privacy_status: str, receipt_state: str, publish_at: str = "") -> bool:
     if receipt_state == "private":
         return privacy_status == "private"
     if receipt_state == "published":
         return privacy_status in {"public", "unlisted"}
+    if receipt_state == "scheduled":
+        return privacy_status == "public" or (privacy_status == "private" and bool(publish_at))
     return privacy_status == receipt_state
 
 
@@ -295,7 +336,9 @@ def verify(req: Request) -> dict[str, Any]:
     processing = state.get("processingDetails") or {}
     privacy_status = str(status.get("privacyStatus") or "")
     receipt_state = str(req.post.get("state") or "")
-    if not _privacy_matches_receipt(privacy_status, receipt_state):
+    if not _privacy_matches_receipt(
+        privacy_status, receipt_state, str(status.get("publishAt") or "")
+    ):
         raise ValueError("the network holds a different privacy")
     upload_status = str(status.get("uploadStatus") or "")
     if upload_status in {"failed", "rejected", "deleted"}:

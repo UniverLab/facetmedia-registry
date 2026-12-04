@@ -20,7 +20,7 @@ INPUTS = CAPABILITY["inputs"]
 
 def test_the_package_is_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "youtube"
-    assert MANIFEST["version"] == "0.1.2"
+    assert MANIFEST["version"] == "0.1.3"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "publish"
@@ -135,6 +135,12 @@ def test_the_inputs_defaults_and_required_flags() -> None:
     assert INPUTS["notify-subscribers"]["default"] is True
     assert INPUTS["synthetic"]["type"] == "boolean"
     assert INPUTS["synthetic"]["default"] is False
+    assert INPUTS["publish-at"]["type"] == "string"
+    assert (
+        INPUTS["publish-at"]["pattern"]
+        == "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    )
+    assert "required" not in INPUTS["publish-at"]
 
 
 def test_the_root_readme_lists_youtube_under_the_publish_facet() -> None:

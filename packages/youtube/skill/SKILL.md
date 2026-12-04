@@ -24,7 +24,7 @@ unlisted videos; uploads have their own quota.
 - When an optional thumbnail should be attached after the upload.
 - When another network or another YouTube action is asked for, leave this
   package alone: it only uploads one video and reads it back. It never manages
-  playlists, captions, scheduled publish times, live streams, comments or
+  playlists, captions, live streams, comments or
   analytics.
 
 Craft the upload for YouTube itself: lead with a concrete hook in the
@@ -46,6 +46,7 @@ description = "La escuadra de aluminio recién salida del banco de trabajo."
 tags = [{ tag = "taller" }, { tag = "escuadra" }]
 category = "28"
 privacy = "private"
+publish-at = "2026-12-31T20:00:00Z"
 made-for-kids = false
 thumbnail = "portada.jpg"
 notify-subscribers = true
@@ -55,13 +56,17 @@ notify-subscribers = true
 `description` at most 5000. `tags` is an optional list of tag objects, each with a `tag` string. `category`
 is the numeric `categoryId` string from YouTube's fixed category table.
 `privacy` is `private`, `unlisted` or `public` and defaults to `private`.
-`made-for-kids` is required with no default. `thumbnail` is optional and is
+`publish-at` is optional: an ISO 8601 UTC time ending in `Z` at which YouTube
+publishes the video. It only works on a `private` upload — the video uploads
+private and YouTube publishes it at that time. `made-for-kids` is required
+with no default. `thumbnail` is optional and is
 uploaded after the video. `notify-subscribers` defaults to `true`. `synthetic`
 defaults to `false`; facet's provenance of the source video always discloses a
 generated source even when this is `false`.
 
 The bundled `examples/upload.toml` is the same shape with its clip beside it;
-dry-run it with `facet run upload.toml --dry-run`.
+`examples/scheduled.toml` adds a `publish-at` time. Dry-run one with
+`facet run upload.toml --dry-run` from that folder; it sends nothing.
 
 ## Authentication
 
@@ -137,6 +142,9 @@ and the channel account.
 
 - **Private by default.** Uploads land private unless the piece sets
   `privacy` to `unlisted` or `public`; publish from YouTube when ready.
+- **Scheduled releases need a private video.** `publish-at` takes an ISO
+  8601 UTC time with a trailing `Z` and only works with `privacy` set to
+  `private`; the video uploads private and YouTube publishes it at that time.
 - **Made for kids is required.** The piece must answer `made-for-kids`
   explicitly; there is no default.
 - **Synthetic media follows provenance.** A generated source always discloses

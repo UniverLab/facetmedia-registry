@@ -9,6 +9,7 @@ import os
 import sys
 import tomllib
 import types
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -209,3 +210,37 @@ def test_dry_run_bundled_example(tmp_path: Path) -> None:
     assert len(result["posts"]) == 1
     assert result["posts"][0]["account"] == "@not-read"
     assert "privacy: private" in "\n".join(result["warnings"])
+
+
+def _at(delta: timedelta) -> str:
+    return (datetime.now(UTC) + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_dry_run_scheduled_reports_state_and_echoes_publish_at(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    value = _at(timedelta(hours=2))
+    result = RUNNER.runner._verbs["dry-run"](
+        _request(tmp_path, _inputs(video, **{"publish-at": value}))
+    )
+    assert result["posts"][0]["state"] == "scheduled"
+    assert f"publish-at: {value}" in "\n".join(result["warnings"])
+
+
+def test_dry_run_refuses_publish_at_with_public_privacy(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    inputs = _inputs(video, privacy="public", **{"publish-at": _at(timedelta(hours=2))})
+    with pytest.raises(ValueError, match="publish-at needs privacy private"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_refuses_publish_at_less_than_a_minute_ahead(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    inputs = _inputs(video, **{"publish-at": _at(timedelta(seconds=30))})
+    with pytest.raises(ValueError, match="minute ahead"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
