@@ -66,9 +66,14 @@ def _manifest() -> dict[str, Any]:
 
 def _params_review(
     params: dict[str, Any],
-) -> tuple[Path, str, str, float, list[float], str]:
+) -> tuple[Path | None, Path | None, str, review.ReviewOptions]:
     """The review piece's resolved inputs, defaulted as the manifest does."""
-    image = Path(str(params["image"]))
+    raw_image = params.get("image")
+    raw_scene = params.get("scene")
+    image = Path(str(raw_image)) if raw_image is not None else None
+    scene = Path(str(raw_scene)) if raw_scene is not None else None
+    if image is None and scene is None:
+        raise ValueError("a review needs an image, a scene, or both")
     name = str(params["name"])
     unit = str(params.get("unit") or "px")
     scale = params.get("scale", 1)
@@ -80,7 +85,7 @@ def _params_review(
     theme = str(params.get("theme") or "dark")
     if theme not in ("dark", "light"):
         raise ValueError(f"theme is {theme!r}: dark or light")
-    return image, name, unit, number, points, theme
+    return image, scene, name, review.ReviewOptions(unit, number, points, theme)
 
 
 def _origin(origin: Any) -> list[float]:
@@ -108,8 +113,8 @@ def run(req: Request) -> dict[str, Any]:
     """Serve the review page or convert one round, by capability."""
     params = dict(req.inputs)
     if req.capability == REVIEW_CAPABILITY:
-        image, name, unit, scale, origin, theme = _params_review(params)
-        tool, assets = review.run_review(image, name, unit, scale, origin, req.out_dir, theme)
+        image, scene, name, options = _params_review(params)
+        tool, assets = review.run_review(image, scene, name, req.out_dir, options)
         return {"tool": tool, "assets": assets}
     if req.capability == MARKS_CAPABILITY:
         review_path, wanted, name = _params_marks(params)
@@ -175,20 +180,34 @@ def _verify_review(path: Path) -> dict[str, Any]:
         return _verdict(path.name, False, {"error": "; ".join(problems)})
     rounds = data["rounds"]
     if not rounds:
-        return _verdict(path.name, True, {"rounds": 0, "image": data["image"], "last_round": None})
-    return _verdict(
-        path.name,
-        True,
-        {"rounds": len(rounds), "image": data["image"], "last_round": rounds[-1]["round"]},
-    )
+        metrics: dict[str, Any] = {
+            "rounds": 0,
+            "image": data.get("image"),
+            "last_round": None,
+        }
+        if isinstance(data.get("scene"), str) and data["scene"]:
+            metrics["scene"] = data["scene"]
+        return _verdict(path.name, True, metrics)
+    metrics = {
+        "rounds": len(rounds),
+        "image": data.get("image"),
+        "last_round": rounds[-1]["round"],
+    }
+    if isinstance(data.get("scene"), str) and data["scene"]:
+        metrics["scene"] = data["scene"]
+    return _verdict(path.name, True, metrics)
 
 
 def _review_problems(path: Path, data: Any) -> list[str]:
     """Everything a review file must hold for the marks reader to trust it."""
     if not isinstance(data, dict):
         return ["not a JSON object"]
-    if not isinstance(data.get("image"), str) or not data["image"]:
-        return ["no image file name"]
+    image = data.get("image")
+    scene = data.get("scene")
+    has_image = isinstance(image, str) and bool(image)
+    has_scene = isinstance(scene, str) and bool(scene)
+    if not has_image and not has_scene:
+        return ["no image or scene file name"]
     rounds = data.get("rounds")
     if not isinstance(rounds, list):
         return ["no rounds list"]
@@ -281,12 +300,15 @@ def _review_fields(path: Path) -> dict[str, Any]:
     if not isinstance(rounds, list):
         return {"file": path.name}
     last = rounds[-1] if rounds else None
-    return {
+    fields: dict[str, Any] = {
         "image": data.get("image"),
         "rounds": len(rounds),
         "last_round": last.get("round") if isinstance(last, dict) else None,
         "unit": last.get("unit") if isinstance(last, dict) else None,
     }
+    if isinstance(data.get("scene"), str) and data["scene"]:
+        fields["scene"] = data["scene"]
+    return fields
 
 
 def _marks_fields(path: Path) -> dict[str, Any]:
@@ -307,7 +329,8 @@ def _marks_fields(path: Path) -> dict[str, Any]:
 def _summary(path: Path, fields: dict[str, Any]) -> str:
     """One line for an agent: what the asset holds, in its own terms."""
     if path.name.endswith(REVIEW_SUFFIX) and isinstance(fields.get("rounds"), int):
-        return f"{fields['rounds']} round(s) over {fields.get('image')}"
+        basis = fields.get("image") or fields.get("scene")
+        return f"{fields['rounds']} round(s) over {basis}"
     if path.name.endswith(MARKS_SUFFIX) and isinstance(fields.get("marks"), int):
         return f"{fields['marks']} mark(s) in {fields.get('unit')}"
     return path.name

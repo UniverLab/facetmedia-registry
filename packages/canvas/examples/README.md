@@ -19,3 +19,8 @@ Two pieces, one per capability. Run them with
 - `marks.toml` (`canvas.marks`) — reads round one of
   `sample.review.json` back as `sample.marks.json`, the person's marks
   as data. Drop `round` to read the last round instead.
+- `sample.excalidraw` — an editable Excalidraw scene with two agent
+  elements (`ag-box-1`, `ag-note-1`).
+- `scene-review.toml` (`canvas.review`) — opens `sample.excalidraw` on
+  its own without a background image, so the person edits the vector
+  elements directly.

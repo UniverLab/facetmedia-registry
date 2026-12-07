@@ -170,6 +170,20 @@ def test_bad_rounds_are_refused() -> None:
         marks.round_marks(_review([broken]))
 
 
+def test_a_scene_only_review_round_reads_agents_and_people() -> None:
+    """A scene-only review round keeps scene ``ag-`` ids as the agent."""
+    review = {
+        "image": None,
+        "scene": "sample.excalidraw",
+        "rounds": [_round(1, [_agent_text(), _arrow()])],
+    }
+    body = marks.round_marks(review)
+    assert [(mark["id"], mark["author"]) for mark in body["marks"]] == [
+        ("ag-note-1", "agent"),
+        ("k1a2b3c4", "person"),
+    ]
+
+
 def test_marks_file_writes_the_asset_atomically(tmp_path: Path) -> None:
     review_path = tmp_path / "sample.review.json"
     review_path.write_text(json.dumps(_review([_round(1, [_arrow(), _agent_text()])])))

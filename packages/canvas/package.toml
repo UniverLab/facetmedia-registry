@@ -1,5 +1,5 @@
 name = "canvas"
-version = "0.1.1"
+version = "0.1.2"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Excalidraw (drawing surface) · UniverLab (review server)"
@@ -43,8 +43,13 @@ summary = "Abre una imagen en un lienzo Excalidraw para que una persona la marqu
 
 [capabilities.review.inputs.image]
 type = "path"
-required = true
+required = false
 description = "Image the person marks up (PNG, JPEG, WebP or SVG), resolved relative to the piece file."
+
+[capabilities.review.inputs.scene]
+type = "path"
+required = false
+description = "Editable Excalidraw scene file (.excalidraw or .json) to load onto the canvas; at least one of image or scene is required."
 
 [capabilities.review.inputs.name]
 type = "string"

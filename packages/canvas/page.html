@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="canvas-theme" content="__CANVAS_THEME__" />
+    <meta name="canvas-has-image" content="__CANVAS_HAS_IMAGE__" />
+    <meta name="canvas-has-scene" content="__CANVAS_HAS_SCENE__" />
     <title>canvas review</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/vendor/editor.css" />
@@ -69,6 +71,8 @@
       document.getElementById("done").textContent = T.done;
       const apiRef = { current: null };
       const savedIds = new Set();
+      const initialIds = new Set();
+      const initialVersions = new Map();
       async function api(path, body) {
         const response = await fetch(path, {
           method: "POST", headers: HEADERS, body: JSON.stringify(body),
@@ -79,7 +83,10 @@
       function unsavedMarks() {
         const apiHandle = apiRef.current;
         if (!apiHandle) return [];
-        return apiHandle.getElements().filter((e) => !e.locked && !e.isDeleted && !savedIds.has(e.id));
+        return apiHandle.getElements().filter((e) => (
+          !e.locked && !e.isDeleted && !savedIds.has(e.id)
+          && (!initialIds.has(e.id) || e.version !== initialVersions.get(e.id))
+        ));
       }
       async function saveRound() {
         const apiHandle = apiRef.current;
@@ -91,25 +98,41 @@
         return answer;
       }
       async function start() {
-        const image = await (await fetch("/image", { headers: { "X-Facet-Token": TOKEN } })).blob();
-        const dataUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(image);
-        });
-        const size = await new Promise((resolve, reject) => {
-          const probe = new Image();
-          probe.onload = () => resolve({ width: probe.naturalWidth, height: probe.naturalHeight });
-          probe.onerror = reject;
-          probe.src = dataUrl;
-        });
+        const hasImage = (document.querySelector('meta[name="canvas-has-image"]') || {}).content === "1";
+        const hasScene = (document.querySelector('meta[name="canvas-has-scene"]') || {}).content === "1";
+        let image = null;
+        if (hasImage) {
+          const blob = await (await fetch("/image", { headers: { "X-Facet-Token": TOKEN } })).blob();
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          const size = await new Promise((resolve, reject) => {
+            const probe = new Image();
+            probe.onload = () => resolve({ width: probe.naturalWidth, height: probe.naturalHeight });
+            probe.onerror = reject;
+            probe.src = dataUrl;
+          });
+          image = { dataUrl, mimeType: blob.type || "image/png", width: size.width, height: size.height };
+        }
+        let scene = null;
+        if (hasScene) {
+          const response = await fetch("/scene", { headers: { "X-Facet-Token": TOKEN } });
+          if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+          scene = await response.json();
+          for (const element of scene.elements || []) {
+            if (element.id) {
+              initialIds.add(element.id);
+              initialVersions.set(element.id, element.version || 1);
+            }
+          }
+        }
         apiRef.current = mount({
           root: document.getElementById("canvas-root"),
-          imageDataUrl: dataUrl,
-          mimeType: image.type || "image/png",
-          width: size.width,
-          height: size.height,
+          image,
+          scene,
           langCode: EDITOR_LANG,
           theme: THEME,
         });
@@ -126,7 +149,9 @@
       document.getElementById("clear").addEventListener("click", () => {
         const apiHandle = apiRef.current;
         apiHandle.setElements(
-          apiHandle.getElements().filter((e) => e.locked || savedIds.has(e.id)),
+          apiHandle.getElements().filter(
+            (e) => e.locked || savedIds.has(e.id) || initialIds.has(e.id),
+          ),
         );
         say(T.cleared);
       });

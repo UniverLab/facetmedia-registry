@@ -43,7 +43,7 @@ def test_the_registry_lists_canvas() -> None:
 
 def test_the_package_is_a_light_stdlib_python_env() -> None:
     assert MANIFEST["name"] == "canvas"
-    assert MANIFEST["version"] == "0.1.1"
+    assert MANIFEST["version"] == "0.1.2"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["engine"]["type"] == "python-env"
@@ -73,8 +73,10 @@ def test_review_opens_any_image_for_a_person() -> None:
     assert REVIEW["preview_tool"] == {"label": "Mark up", "accepts": ["image"]}
     assert REVIEW["i18n"]["es"]["summary"]
     inputs = REVIEW["inputs"]
-    assert set(inputs) == {"image", "name", "unit", "scale", "origin", "theme"}
-    assert inputs["image"]["type"] == "path" and inputs["image"]["required"] is True
+    assert set(inputs) == {"image", "scene", "name", "unit", "scale", "origin", "theme"}
+    assert inputs["image"]["type"] == "path" and inputs["image"]["required"] is False
+    assert inputs["scene"]["type"] == "path" and inputs["scene"]["required"] is False
+    assert "at least one of image or scene" in inputs["scene"]["description"]
     assert inputs["name"]["pattern"] == NAME_PATTERN and inputs["name"]["required"] is True
     assert inputs["unit"] == {
         "type": "string",
@@ -125,6 +127,15 @@ def test_a_review_piece_with_a_numeric_origin_validates(tmp_path: Path) -> None:
     assert values["unit"] == "mm"
     assert values["scale"] == SCALE
     assert values["image"].endswith("photo.png")
+
+
+def test_a_scene_only_review_piece_validates(tmp_path: Path) -> None:
+    """Facet accepts a scene without an image; the runner refuses neither."""
+    (tmp_path / "scene.excalidraw").write_text('{"elements": []}', encoding="utf-8")
+    piece = {"scene": "scene.excalidraw", "name": "board"}
+    values = validate(facet_capability("canvas.review"), piece, tmp_path)
+    assert values["scene"].endswith("scene.excalidraw")
+    assert values.get("image") is None
 
 
 def test_the_build_pins_every_version() -> None:

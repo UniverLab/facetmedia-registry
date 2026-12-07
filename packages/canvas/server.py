@@ -49,6 +49,41 @@ IDLE_TIMEOUT_S = 30 * 60
 POLL_S = 1.0
 #: PNG magic: ``/save`` only stores real PNG data URLs.
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+#: The review file keeps at most the newest rounds.
+MAX_ROUNDS = 20
+#: The scene files the review loads: editable Excalidraw scenes.
+SCENE_SUFFIXES = frozenset({".excalidraw", ".json"})
+
+
+def load_scene(path: Path) -> dict[str, Any]:
+    """The editable scene at ``path`` as ``elements``, ``files`` and ``appState``.
+
+    Refused unless it is an existing ``.excalidraw`` or ``.json`` file
+    holding a JSON object with an ``elements`` list and, when present, a
+    ``files`` dict.
+    """
+    if not path.is_file():
+        raise ValueError(f"{path.name}: no such scene")
+    if path.suffix.lower() not in SCENE_SUFFIXES:
+        raise ValueError(f"{path.name}: load an .excalidraw or .json scene file")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path.name}: scene is not a JSON object: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: scene is not a JSON object")
+    elements = data.get("elements")
+    if not isinstance(elements, list) or not all(isinstance(item, dict) for item in elements):
+        raise ValueError(f"{path.name}: scene holds no elements list")
+    files = data.get("files", {})
+    if files is not None and not isinstance(files, dict):
+        raise ValueError(f"{path.name}: scene files is not an object")
+    app_state = data.get("appState", {})
+    if not isinstance(app_state, dict):
+        app_state = {}
+    return {"elements": elements, "files": files or {}, "appState": app_state}
+
+
 #: Page shell pieces; the editor bundle and the session wiring fill them.
 PAGE_PATH = Path(__file__).parent / "page.html"
 
@@ -81,11 +116,11 @@ class ReviewStore:
         self,
         directory: Path,
         name: str,
-        image_name: str,
+        image_name: str | None,
         unit: str,
         scale: float,
         origin: list[float],
-        max_rounds: int = 20,
+        scene_name: str | None = None,
     ) -> None:
         self.directory = directory
         self.name = name
@@ -93,7 +128,7 @@ class ReviewStore:
         self.unit = unit
         self.scale = scale
         self.origin = origin
-        self.max_rounds = max_rounds
+        self.scene_name = scene_name
         self.rounds: list[dict[str, Any]] = []
         self.saved = 0
         self.lock = threading.RLock()
@@ -113,12 +148,16 @@ class ReviewStore:
             return self._save_locked(elements, png, saved_at)
 
     def _save_locked(
-        self, elements: list[dict[str, Any]], png: bytes, saved_at: str
+        self,
+        elements: list[dict[str, Any]],
+        png: bytes,
+        saved_at: str,
+        preserved_ids: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         """Store one round while holding ``lock``."""
         self.saved += 1
         number = self.saved
-        fixed = [_sanitize_element(element) for element in elements]
+        fixed = [_sanitize_element(element, preserved_ids) for element in elements]
         (self.directory / self.png_name(number)).write_bytes(png)
         self.rounds.append(
             {
@@ -132,7 +171,7 @@ class ReviewStore:
             }
         )
         dropped: list[dict[str, Any]] = []
-        while len(self.rounds) > self.max_rounds:
+        while len(self.rounds) > MAX_ROUNDS:
             dropped.append(self.rounds.pop(0))
         self.write()
         for entry in dropped:
@@ -140,6 +179,13 @@ class ReviewStore:
             if png_path.is_file() and png_path.parent == self.directory:
                 png_path.unlink()
         return self.rounds[-1]
+
+    def _doc(self) -> dict[str, Any]:
+        """The review document: image, rounds, and the scene when set."""
+        doc: dict[str, Any] = {"image": self.image_name, "rounds": self.rounds}
+        if self.scene_name is not None:
+            doc["scene"] = self.scene_name
+        return doc
 
     def write(self) -> None:
         """Write the review file atomically: unique tmp file plus rename.
@@ -149,7 +195,7 @@ class ReviewStore:
         """
         with self.lock:
             body = json.dumps(
-                {"image": self.image_name, "rounds": self.rounds},
+                self._doc(),
                 ensure_ascii=False,
                 indent=2,
                 sort_keys=True,
@@ -162,21 +208,29 @@ class ReviewStore:
     def read(self) -> dict[str, Any]:
         """The review document as the ``marks`` capability reads it."""
         with self.lock:
-            return {"image": self.image_name, "rounds": [dict(item) for item in self.rounds]}
+            doc = dict(self._doc())
+            doc["rounds"] = [dict(item) for item in self.rounds]
+            return doc
 
 
-def _sanitize_element(element: dict[str, Any]) -> dict[str, Any]:
+def _sanitize_element(
+    element: dict[str, Any], preserved_ids: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     """One saved element: person ids never start with the agent prefix.
 
-    The page already renames such ids the same deterministic way, so the
-    two sides agree without another round trip; this is the backstop for
-    elements drawn between the page's rename pass and the save.
+    Ids the loaded scene already carried stay untouched; the page already
+    renames other such ids the same deterministic way, so the two sides
+    agree without another round trip. This is the backstop for elements
+    drawn between the page's rename pass and the save.
     """
     fixed = dict(element)
     ident = fixed.get("id")
-    if isinstance(ident, str) and ident.startswith("ag-"):
-        rest = ident[len("ag-") :]
-        fixed["id"] = f"m-{rest}" if rest else "m-renamed"
+    if not isinstance(ident, str) or not ident.startswith("ag-"):
+        return fixed
+    if ident in preserved_ids:
+        return fixed
+    rest = ident[len("ag-") :]
+    fixed["id"] = f"m-{rest}" if rest else "m-renamed"
     return fixed
 
 
@@ -260,6 +314,8 @@ class CanvasHandler(BaseHTTPRequestHandler):
             self._send_page()
         elif parsed.path == "/image":
             self._send_image()
+        elif parsed.path == "/scene":
+            self._send_scene()
         elif parsed.path.startswith("/vendor/"):
             self._send_vendor(parsed.path[len("/vendor/") :])
         else:
@@ -305,6 +361,12 @@ class CanvasHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "no page"})
             return
         page = page.replace("__CANVAS_THEME__", self._session().theme)
+        page = page.replace(
+            "__CANVAS_HAS_IMAGE__", "1" if self._session().image_path is not None else "0"
+        )
+        page = page.replace(
+            "__CANVAS_HAS_SCENE__", "1" if self._session().scene_path is not None else "0"
+        )
         body = page.encode("utf-8")
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -316,17 +378,33 @@ class CanvasHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_image(self) -> None:
+        image_path = self._session().image_path
+        if image_path is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "no image"})
+            return
         try:
-            raw = self._session().image_path.read_bytes()
+            raw = image_path.read_bytes()
         except OSError:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "no image"})
             return
-        suffix = self._session().image_path.suffix.lower()
+        suffix = image_path.suffix.lower()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", IMAGE_TYPES.get(suffix, "application/octet-stream"))
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+    def _send_scene(self) -> None:
+        scene_path = self._session().scene_path
+        if scene_path is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
+            return
+        try:
+            scene = load_scene(scene_path)
+        except ValueError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
+            return
+        self._send_json(HTTPStatus.OK, scene)
 
     def _send_vendor(self, name: str) -> None:
         target = (VENDOR_DIR / urllib.parse.unquote(name)).resolve()
@@ -422,19 +500,24 @@ class CanvasServer(ThreadingHTTPServer):
 
     def __init__(
         self,
-        image_path: Path,
+        image_path: Path | None,
         store: ReviewStore,
         token: str,
         port: int = 0,
         theme: str = "dark",
+        scene_path: Path | None = None,
     ) -> None:
         if theme not in ("dark", "light"):
             raise ValueError(f"theme is {theme!r}: dark or light")
+        if image_path is None and scene_path is None:
+            raise ValueError("a review needs an image, a scene, or both")
         super().__init__(("127.0.0.1", port), CanvasHandler)
         self.image_path = image_path
         self.store = store
         self.token = token
         self.theme = theme
+        self.scene_path = scene_path
+        self.initial_agent_ids = self._initial_agent_ids()
         self.port = int(self.server_address[1])
         self.last_activity = time.monotonic()
         self.done = threading.Event()
@@ -467,6 +550,20 @@ class CanvasServer(ThreadingHTTPServer):
             self.store.write()
             self.done.set()
 
+    def _initial_agent_ids(self) -> frozenset[str]:
+        """The ``ag-*`` ids the loaded scene already carries, kept as is."""
+        if self.scene_path is None:
+            return frozenset()
+        try:
+            scene = load_scene(self.scene_path)
+        except ValueError:
+            return frozenset()
+        return frozenset(
+            str(item["id"])
+            for item in scene["elements"]
+            if isinstance(item.get("id"), str) and str(item["id"]).startswith("ag-")
+        )
+
     def save_round(
         self, elements: list[dict[str, Any]], png: bytes, saved_at: str
     ) -> dict[str, Any]:
@@ -474,7 +571,7 @@ class CanvasServer(ThreadingHTTPServer):
         with self.store.lock:
             if self.done.is_set():
                 raise RuntimeError("session is done")
-            return self.store._save_locked(elements, png, saved_at)
+            return self.store._save_locked(elements, png, saved_at, self.initial_agent_ids)
 
     def idle_s(self) -> float:
         """Seconds since the last request reached the server."""

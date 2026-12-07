@@ -39,11 +39,19 @@ scale = 1.0
 `sample-<round>.png` per saved round. `unit` names the measuring unit,
 `scale` says how many canvas pixels one unit holds, and `origin` (default
 `[0, 0]`) names the pixel that reads as 0. `theme` (default `dark`,
-or `light`) names the canvas colour theme. The page speaks the browser's
-language (`es` or `en`), offers `Save round`, `Done` and `Clear`, and the
-gallery shows the same server behind a `Mark up` button on image cards.
-`Done` saves any unsaved marks first, so pressing it with nothing drawn
-finishes with 0 rounds.
+or `light`) names the canvas colour theme. `image` is optional when a
+`scene` is given: pass an editable Excalidraw scene (`.excalidraw` or
+`.json`, a JSON object with an `elements` list) on its own so the person
+edits the vector elements directly (`examples/scene-review.toml`), or
+alongside `image` to resume a prior scene over a locked background.
+At least one of `image` or `scene` is required. The page speaks the
+browser's language (`es` or `en`), offers `Save round`, `Done` and
+`Clear` (which keeps locked elements, saved rounds and the loaded scene
+elements), and the gallery shows the same server behind a `Mark up`
+button on image cards. `Done` saves any unsaved marks first, so pressing
+it with nothing drawn finishes with 0 rounds. Elements the loaded scene
+carried keep their ids (including `ag-` ones); only newly drawn `ag-`
+ids are renamed, so an `ag-` author still means the agent put it there.
 
 Read round one of a review back as marks (`examples/marks.toml`):
 
@@ -62,11 +70,13 @@ coordinate is `(pixel - origin) / scale` rounded to 3 decimals.
 
 ## Judging the result
 
-A review file parses as `{"image", "rounds"}` with at most the newest 20
-rounds, each round carrying its `unit`, `scale`, `origin`, `elements` and
-`png`. `verify` passes it when every named PNG sits beside it, and passes
-a marks file when it holds a unit and a marks list. A round with no marks
-still counts: the person saved the scene as they saw it.
+A review file parses as `{"image", "rounds"}` (`"scene"` too when the
+review loaded one, `"image"` is `null` for a scene-only review) with at
+most the newest 20 rounds, each round carrying its `unit`, `scale`,
+`origin`, `elements` and `png`. `verify` passes it when at least one of
+`image` or `scene` names a file and every named PNG sits beside it, and
+passes a marks file when it holds a unit and a marks list. A round with
+no marks still counts: the person saved the scene as they saw it.
 
 ## Pitfalls
 

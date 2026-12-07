@@ -6,7 +6,11 @@ loopback server, prints its address and opens the browser: the image sits
 locked at its pixel size behind an Excalidraw editor, the person draws,
 presses `Save round` per round and `Done` to finish. `facet run
 canvas.marks` then reads one round back as `{"id", "kind", "author",
-"text", "bbox", "points"}` marks in the round's unit.
+"text", "bbox", "points"}` marks in the round's unit. A review can also
+load an editable Excalidraw vector scene (`.excalidraw` or `.json`)
+instead of an image, or alongside it: the scene's elements arrive
+editable on the canvas, so the agent can pre-populate them or the person
+can resume a prior scene over an image.
 
 It belongs to the **`image`** facet and writes the **`text`** kind, so a
 review file and a marks file both show through the generic viewer. The
@@ -20,23 +24,33 @@ only.
 
 | Field | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|
-| `image` | path | yes | — | PNG, JPEG, WebP or SVG, resolved relative to the piece file |
+| `image` | path | no | — | PNG, JPEG, WebP or SVG, resolved relative to the piece file |
+| `scene` | path | no | — | editable Excalidraw scene (`.excalidraw` or `.json`); at least one of `image` or `scene` is required |
 | `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; writes `<name>.review.json`, `<name>-<round>.png` |
 | `unit` | string | no | `px` | unit the marks are reported in |
 | `scale` | number | no | `1` | canvas pixels per unit, above zero |
 | `origin` | array | no | `[0, 0]` | the `[x, y]` canvas pixel that reads as 0 |
 | `theme` | enum | no | `dark` | canvas colour theme: `dark` or `light` |
 
+Omit `image` for a scene-only review: the person edits the vector
+elements directly (`examples/scene-review.toml` loads
+`examples/sample.excalidraw` this way). Pass both to resume a prior
+scene over a locked image background. A scene file must be a JSON
+object with an `elements` list (and, when present, a `files` dict).
+
 The run prints the session address and waits until the person presses
 `Done` or the server has been idle for 30 minutes. Every saved round
-lands in `<name>.review.json` (`image`, `rounds` with `round`,
-`saved_at`, `unit`, `scale`, `origin`, `elements`, `png`), at most the
-newest 20 rounds, plus one `<name>-<round>.png` each. The page offers
-`Save round`, `Done` and `Clear` (which empties only the unsaved marks),
-in English or Spanish after the browser's language. The page opens in
-the `dark` theme unless `theme = "light"`; `Done` saves any unsaved
-marks first, and pressing `Done` with nothing drawn finishes with
-0 rounds.
+lands in `<name>.review.json` (`image`, `scene` when set, `rounds` with
+`round`, `saved_at`, `unit`, `scale`, `origin`, `elements`, `png`), at
+most the newest 20 rounds, plus one `<name>-<round>.png` each. The page
+offers `Save round`, `Done` and `Clear` (which empties only the unsaved
+marks: locked elements, saved rounds and the loaded scene elements
+stay), in English or Spanish after the browser's language. The page
+opens in the `dark` theme unless `theme = "light"`; `Done` saves any
+unsaved marks first, and pressing `Done` with nothing drawn finishes
+with 0 rounds. Elements the loaded scene carried keep their ids
+(including `ag-` ones); only newly drawn `ag-` ids are renamed to
+`m-…`, so an `ag-` author still means the agent put it there.
 
 `canvas.marks` — read one round back as data:
 
@@ -59,10 +73,11 @@ writes `<asset>.review.json` plus the round PNGs there.
 
 ## Verification and doctor
 
-`verify` passes a review file when it parses, holds at most 20 rounds and
-names PNGs that sit beside it (an empty `rounds` list passes with
-`rounds: 0, last_round: None`); a marks file when it holds a unit and a
-marks list; a PNG when it starts with the PNG magic. `preview` writes the
+`verify` passes a review file when it parses, names at least one of an
+image or a scene file, holds at most 20 rounds and names PNGs that sit
+beside it (an empty `rounds` list passes with `rounds: 0, last_round:
+None`); a marks file when it holds a unit and a marks list; a PNG when
+it starts with the PNG magic. `preview` writes the
 generic preview (`rounds` over which image, how many marks in which unit).
 `doctor` checks the vendored editor at `quick` depth and serves one
 throwaway round at `full` depth.

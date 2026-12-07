@@ -55,6 +55,8 @@ def test_the_page_defaults_to_dark_and_autosaves_on_done() -> None:
     assert "theme: THEME" in page
     assert "unsavedMarks" in page
     assert "await saveRound()" in page
+    assert "element.version || 1" in page
+    assert "initialIds.has(e.id)" in page
     entry = (PACKAGE / "scripts" / "editor-entry.jsx").read_text(encoding="utf-8")
     assert 'theme = "dark"' in entry
     assert "scrollToContent: true" in entry
@@ -120,5 +122,30 @@ def test_the_editor_mounts_in_spanish_with_no_off_host_request(tmp_path: Path) -
         thread.join(timeout=10)
     assert app.errors == [], app.errors
     assert app.requests, "the server saw no request at all"
+    for entry in app.requests:
+        assert entry["host"] == f"127.0.0.1:{app.port}", entry
+
+
+@needs_chromium
+def test_the_editor_mounts_a_scene_without_an_image(tmp_path: Path) -> None:
+    scene_path = tmp_path / "sample.excalidraw"
+    scene_path.write_text(
+        (PACKAGE / "examples" / "sample.excalidraw").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    store = server.ReviewStore(tmp_path, "scene", None, "px", 1.0, [0.0, 0.0], scene_path.name)
+    app = server.CanvasServer(None, store, TOKEN, port=0, scene_path=scene_path)
+    thread = app.start_background()
+    try:
+        dom = _load(f"http://127.0.0.1:{app.port}/?token={TOKEN}", "en")
+        assert "<canvas" in dom, "the Excalidraw canvas never mounted for scene-only review"
+    finally:
+        app.finish()
+        app.shutdown()
+        thread.join(timeout=10)
+    assert app.errors == [], app.errors
+    paths = [entry["path"] for entry in app.requests]
+    assert "/scene" in paths
+    assert "/image" not in paths
     for entry in app.requests:
         assert entry["host"] == f"127.0.0.1:{app.port}", entry

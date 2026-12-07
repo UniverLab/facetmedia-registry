@@ -132,11 +132,12 @@ def _request(
 
 
 def _piece(tmp_path: Path) -> Path:
-    """A piece dir with the example image and review beside it."""
+    """A piece dir with the example image, scene and review beside it."""
     piece = tmp_path / "piece"
     piece.mkdir(exist_ok=True)
     shutil.copy(PACKAGE / "examples" / "sample.svg", piece / "sample.svg")
     shutil.copy(PACKAGE / "examples" / "sample.review.json", piece / "sample.review.json")
+    shutil.copy(PACKAGE / "examples" / "sample.excalidraw", piece / "sample.excalidraw")
     return piece
 
 
@@ -350,6 +351,246 @@ def test_review_run_announces_serves_and_finishes(tmp_path: Path) -> None:
     assert (out / "sample.review.json").is_file()
 
 
+def test_review_run_refuses_without_inputs(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    done = _call(
+        stub,
+        "run",
+        _request("run", "canvas.review", out, piece, {"name": "sample"}),
+        out,
+    )
+    assert done.returncode != 0
+    assert "an image, a scene, or both" in done.stderr
+
+
+def test_review_run_refuses_bad_scenes(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    base = {"name": "sample"}
+    missing = _call(
+        stub,
+        "run",
+        _request(
+            "run",
+            "canvas.review",
+            out,
+            piece,
+            {**base, "scene": str(piece / "gone.excalidraw")},
+        ),
+        out,
+    )
+    assert missing.returncode != 0
+    assert "no such scene" in missing.stderr
+    odd = piece / "scene.txt"
+    odd.write_text("{}", encoding="utf-8")
+    suffix = _call(
+        stub,
+        "run",
+        _request("run", "canvas.review", out, piece, {**base, "scene": str(odd)}),
+        out,
+    )
+    assert suffix.returncode != 0
+    assert ".excalidraw or .json" in suffix.stderr
+    bare = piece / "bare.excalidraw"
+    bare.write_text("{}", encoding="utf-8")
+    empty = _call(
+        stub,
+        "run",
+        _request("run", "canvas.review", out, piece, {**base, "scene": str(bare)}),
+        out,
+    )
+    assert empty.returncode != 0
+    assert "no elements list" in empty.stderr
+
+
+def _drive_review(stub: Path, out: Path, inputs: dict[str, Any]) -> dict[str, Any]:
+    """Serve one review to ``Done`` through the runner, saving a round."""
+    input_path = out / "request.json"
+    result_path = out / "result.json"
+    piece = Path(inputs.get("image") or inputs.get("scene") or out).parent
+    input_path.write_text(
+        json.dumps(_request("run", "canvas.review", out, piece, inputs)),
+        encoding="utf-8",
+    )
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            str(RUNNER),
+            "run",
+            "--input",
+            str(input_path),
+            "--result",
+            str(result_path),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=_environment(stub),
+        cwd=out,
+    )
+    try:
+        announced = _announced_url(process)
+        base, _, query = announced.partition("?")
+        assert query.startswith("token=")
+        token = query[len("token=") :]
+        _wait_healthy(base)
+        assert _post(base, "/save", token, {"elements": [], "png": PNG}) == {"round": 1}
+        assert _post(base, "/done", token, {}) == {"done": True}
+        assert process.wait(timeout=60) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+    return _result(out)
+
+
+def test_scene_only_review_run_verifies_cleanly(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    scene = str(piece / "sample.excalidraw")
+    result = _drive_review(stub, out, {"scene": scene, "name": "sample"})
+    assert [asset["file"] for asset in result["assets"]] == [
+        "sample.review.json",
+        "sample-1.png",
+    ]
+    assert result["assets"][0]["inputs"] == [scene]
+    assert result["assets"][0]["params"]["scene"] == scene
+    assert "image" not in result["assets"][0]["params"]
+    body = json.loads((out / "sample.review.json").read_text(encoding="utf-8"))
+    assert body["image"] is None
+    assert body["scene"] == "sample.excalidraw"
+    done = _call(
+        stub,
+        "verify",
+        _request(
+            "verify",
+            "canvas.review",
+            out,
+            piece,
+            {},
+            assets=(out / "sample.review.json",),
+        ),
+        out,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    verdicts = {asset["file"]: asset for asset in _result(out)["assets"]}
+    assert verdicts["sample.review.json"]["passed"] is True
+    metrics = verdicts["sample.review.json"]["metrics"]
+    assert metrics == {
+        "rounds": 1,
+        "image": None,
+        "last_round": 1,
+        "scene": "sample.excalidraw",
+    }
+    done = _call(
+        stub,
+        "preview",
+        _request(
+            "preview",
+            "canvas.review",
+            out,
+            piece,
+            {},
+            assets=(out / "sample.review.json",),
+        ),
+        out,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    preview_file = out / "sample.review.json.preview.json"
+    assert preview_file.is_file()
+    preview_doc = json.loads(preview_file.read_text(encoding="utf-8"))
+    assert preview_doc["fields"] == {
+        "image": None,
+        "scene": "sample.excalidraw",
+        "rounds": 1,
+        "last_round": 1,
+        "unit": "px",
+    }
+    assert "sample.excalidraw" in preview_doc["summary"]
+
+
+def test_image_and_scene_review_run_lists_both_inputs(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    result = _drive_review(
+        stub,
+        out,
+        {
+            "image": str(piece / "sample.svg"),
+            "scene": str(piece / "sample.excalidraw"),
+            "name": "sample",
+        },
+    )
+    assert [asset["file"] for asset in result["assets"]] == [
+        "sample.review.json",
+        "sample-1.png",
+    ]
+    assert result["assets"][0]["inputs"] == [
+        str(piece / "sample.svg"),
+        str(piece / "sample.excalidraw"),
+    ]
+    body = json.loads((out / "sample.review.json").read_text(encoding="utf-8"))
+    assert body["image"] == "sample.svg"
+    assert body["scene"] == "sample.excalidraw"
+
+
+def test_marks_reads_a_scene_only_review_round(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    review_path = piece / "scene.review.json"
+    review_path.write_text(
+        json.dumps(
+            {
+                "image": None,
+                "scene": "sample.excalidraw",
+                "rounds": [
+                    {
+                        "round": 1,
+                        "saved_at": "2026-12-04T07:00:00Z",
+                        "unit": "px",
+                        "scale": 1,
+                        "origin": [0, 0],
+                        "elements": [
+                            {"id": "ag-box-1", "type": "rectangle", "x": 1, "y": 2},
+                            {"id": "k1a2b3c4", "type": "text", "x": 3, "y": 4},
+                        ],
+                        "png": "scene-1.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    done = _call(
+        stub,
+        "run",
+        _request(
+            "run",
+            "canvas.marks",
+            out,
+            piece,
+            {"review": str(review_path), "name": "scene"},
+        ),
+        out,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    body = json.loads((out / "scene.marks.json").read_text(encoding="utf-8"))
+    assert [(mark["id"], mark["author"]) for mark in body["marks"]] == [
+        ("ag-box-1", "agent"),
+        ("k1a2b3c4", "person"),
+    ]
+
+
 def test_serve_writes_beside_the_asset(tmp_path: Path) -> None:
     stub = _stub_dir(tmp_path)
     piece = _piece(tmp_path)
@@ -444,10 +685,17 @@ def test_verify_passes_with_zero_saved_rounds(tmp_path: Path) -> None:
     out.mkdir()
     empty = piece / "empty.review.json"
     empty.write_text(json.dumps({"image": "sample.svg", "rounds": []}), encoding="utf-8")
+    empty_scene = piece / "empty-scene.review.json"
+    empty_scene.write_text(
+        json.dumps({"image": None, "scene": "sample.excalidraw", "rounds": []}),
+        encoding="utf-8",
+    )
+    neither = piece / "neither.review.json"
+    neither.write_text(json.dumps({"image": None, "rounds": []}), encoding="utf-8")
     done = _call(
         stub,
         "verify",
-        _request("verify", "canvas.review", out, piece, {}, assets=(empty,)),
+        _request("verify", "canvas.review", out, piece, {}, assets=(empty, empty_scene, neither)),
         out,
     )
     assert done.returncode == 0, done.stdout + done.stderr
@@ -458,6 +706,15 @@ def test_verify_passes_with_zero_saved_rounds(tmp_path: Path) -> None:
         "image": "sample.svg",
         "last_round": None,
     }
+    assert verdicts["empty-scene.review.json"]["passed"] is True
+    assert verdicts["empty-scene.review.json"]["metrics"] == {
+        "rounds": 0,
+        "image": None,
+        "last_round": None,
+        "scene": "sample.excalidraw",
+    }
+    assert verdicts["neither.review.json"]["passed"] is False
+    assert "no image or scene" in verdicts["neither.review.json"]["metrics"]["error"]
 
 
 def test_doctor_checks_vendor_and_serves(tmp_path: Path) -> None:

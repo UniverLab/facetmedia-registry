@@ -18,7 +18,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from server import CanvasServer, ReviewStore, free_port, new_token, serve_forever
+from server import CanvasServer, ReviewStore, free_port, load_scene, new_token, serve_forever
 
 try:
     from facet_runner_sdk import ANNOUNCE_MARKER as SDK_MARKER
@@ -58,30 +58,57 @@ def check_image(path: Path) -> Path:
     return path
 
 
+def check_scene(path: Path) -> Path:
+    """The review scene, resolved and refused unless it loads as a scene."""
+    load_scene(path)
+    return path
+
+
+@dataclasses.dataclass(frozen=True)
+class ReviewOptions:
+    """The review piece's defaulted inputs, as the manifest declares them."""
+
+    unit: str = "px"
+    scale: float = 1.0
+    origin: list[float] = dataclasses.field(default_factory=lambda: [0.0, 0.0])
+    theme: str = "dark"
+
+
 def run_review(
-    image: Path,
+    image: Path | None,
+    scene: Path | None,
     name: str,
-    unit: str,
-    scale: float,
-    origin: list[float],
     out_dir: Path,
-    theme: str = "dark",
+    options: ReviewOptions | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Serve one review, announce it, and return the tool and its assets."""
-    if theme not in ("dark", "light"):
-        raise ValueError(f"theme is {theme!r}: dark or light")
-    real = check_image(image)
+    opts = options or ReviewOptions()
+    if opts.theme not in ("dark", "light"):
+        raise ValueError(f"theme is {opts.theme!r}: dark or light")
+    if image is None and scene is None:
+        raise ValueError("a review needs an image, a scene, or both")
+    real_image = check_image(image) if image is not None else None
+    real_scene = check_scene(scene) if scene is not None else None
     token = new_token()
     session = CanvasServer(
-        real,
-        ReviewStore(out_dir, name, real.name, unit, scale, origin),
+        real_image,
+        ReviewStore(
+            out_dir,
+            name,
+            real_image.name if real_image is not None else None,
+            opts.unit,
+            opts.scale,
+            list(opts.origin),
+            real_scene.name if real_scene is not None else None,
+        ),
         token,
         port=free_port(),
-        theme=theme,
+        theme=opts.theme,
+        scene_path=real_scene,
     )
     announce(session.page_url)
     reason = serve_forever(session)
-    context = _AssetContext(name, real, reason, unit, scale, origin, theme)
+    context = _AssetContext(name, real_image, real_scene, reason, opts)
     return _tool(), _assets(session.store, context)
 
 
@@ -105,12 +132,10 @@ class _AssetContext:
     """What ``_assets`` needs beyond the store: names, units and the theme."""
 
     name: str
-    image: Path
+    image: Path | None
+    scene: Path | None
     reason: str
-    unit: str
-    scale: float
-    origin: list[float]
-    theme: str = "dark"
+    options: ReviewOptions
 
 
 def _tool() -> dict[str, Any]:
@@ -120,25 +145,34 @@ def _tool() -> dict[str, Any]:
 
 def _assets(store: ReviewStore, context: _AssetContext) -> list[dict[str, Any]]:
     """The review file and every kept round PNG as run assets."""
-    params = {
-        "image": str(context.image),
+    params: dict[str, Any] = {
         "name": context.name,
-        "unit": context.unit,
-        "scale": context.scale,
-        "origin": list(context.origin),
-        "theme": context.theme,
+        "unit": context.options.unit,
+        "scale": context.options.scale,
+        "origin": list(context.options.origin),
+        "theme": context.options.theme,
     }
+    inputs: list[str] = []
+    if context.image is not None:
+        params["image"] = str(context.image)
+        inputs.append(str(context.image))
+    if context.scene is not None:
+        params["scene"] = str(context.scene)
+        inputs.append(str(context.scene))
+    properties: dict[str, Any] = {
+        "rounds": len(store.rounds),
+        "stopped": context.reason,
+        "image": context.image.name if context.image is not None else None,
+        "unit": context.options.unit,
+    }
+    if context.scene is not None:
+        properties["scene"] = context.scene.name
     shared: dict[str, Any] = {
         "name": context.name,
         "seed": None,
-        "inputs": [str(context.image)],
+        "inputs": inputs,
         "params": params,
-        "properties": {
-            "rounds": len(store.rounds),
-            "stopped": context.reason,
-            "image": context.image.name,
-            "unit": context.unit,
-        },
+        "properties": properties,
     }
     found = [{**shared, "file": store.review_path.name, "kind": "text", "mime": "application/json"}]
     for entry in store.rounds:

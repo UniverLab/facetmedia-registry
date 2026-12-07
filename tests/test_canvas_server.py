@@ -52,6 +52,31 @@ def session(tmp_path: Path) -> Any:
     thread.join(timeout=10)
 
 
+#: An editable scene with one agent rectangle for the scene-only session.
+SCENE_TEXT = json.dumps(
+    {
+        "elements": [
+            {"id": "ag-box-1", "type": "rectangle", "x": 1, "y": 2, "width": 10, "height": 5}
+        ],
+        "files": {},
+    }
+)
+
+
+@pytest.fixture()
+def scene_session(tmp_path: Path) -> Any:
+    """A live scene-only session: no image, one editable agent rectangle."""
+    scene_path = tmp_path / "loaded.excalidraw"
+    scene_path.write_text(SCENE_TEXT, encoding="utf-8")
+    store = server.ReviewStore(tmp_path, "shot", None, "px", 1.0, [0.0, 0.0], scene_path.name)
+    app = server.CanvasServer(None, store, TOKEN, port=0, scene_path=scene_path)
+    thread = app.start_background()
+    yield app
+    app.finish()
+    app.shutdown()
+    thread.join(timeout=10)
+
+
 def _url(app: server.CanvasServer, path: str) -> str:
     return f"http://127.0.0.1:{app.port}{path}"
 
@@ -281,6 +306,124 @@ def test_the_page_carries_the_light_theme_when_configured(tmp_path: Path) -> Non
         app.finish()
         app.shutdown()
         thread.join(timeout=10)
+
+
+def test_the_scene_endpoint_needs_the_token(scene_session: server.CanvasServer) -> None:
+    assert _fetch(scene_session, "/scene")[0] == HTTPStatus.FORBIDDEN
+    status, raw, _ = _fetch(scene_session, "/scene", VIA_ADDRESS)
+    assert status == HTTPStatus.OK
+    assert json.loads(raw)["elements"] == [
+        {"id": "ag-box-1", "type": "rectangle", "x": 1, "y": 2, "width": 10, "height": 5}
+    ]
+    assert set(json.loads(raw)) == {"elements", "files", "appState"}
+
+
+def test_the_scene_endpoint_reports_no_scene_without_one(
+    session: server.CanvasServer,
+) -> None:
+    status, raw, _ = _fetch(session, "/scene", VIA_ADDRESS)
+    assert status == HTTPStatus.NOT_FOUND
+    assert json.loads(raw) == {"error": "no scene"}
+
+
+def test_the_image_endpoint_reports_no_image_without_one(
+    scene_session: server.CanvasServer,
+) -> None:
+    status, raw, _ = _fetch(scene_session, "/image", VIA_ADDRESS)
+    assert status == HTTPStatus.NOT_FOUND
+    assert json.loads(raw) == {"error": "no image"}
+
+
+def test_the_page_names_which_inputs_it_holds(
+    session: server.CanvasServer, scene_session: server.CanvasServer, tmp_path: Path
+) -> None:
+    _, image_raw, _ = _fetch(session, "/", VIA_ADDRESS)
+    assert b'<meta name="canvas-has-image" content="1" />' in image_raw
+    assert b'<meta name="canvas-has-scene" content="0" />' in image_raw
+    _, scene_raw, _ = _fetch(scene_session, "/", VIA_ADDRESS)
+    assert b'<meta name="canvas-has-image" content="0" />' in scene_raw
+    assert b'<meta name="canvas-has-scene" content="1" />' in scene_raw
+    image = tmp_path / "both.svg"
+    image.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="6"></svg>',
+        encoding="utf-8",
+    )
+    scene = tmp_path / "both.excalidraw"
+    scene.write_text(SCENE_TEXT, encoding="utf-8")
+    store = server.ReviewStore(tmp_path, "both", image.name, "px", 1.0, [0.0, 0.0], scene.name)
+    both = server.CanvasServer(image, store, TOKEN, port=0, scene_path=scene)
+    thread = both.start_background()
+    try:
+        _, both_raw, _ = _fetch(both, "/", VIA_ADDRESS)
+        assert b'<meta name="canvas-has-image" content="1" />' in both_raw
+        assert b'<meta name="canvas-has-scene" content="1" />' in both_raw
+        assert _fetch(both, "/image", VIA_ADDRESS)[0] == HTTPStatus.OK
+        assert _fetch(both, "/scene", VIA_ADDRESS)[0] == HTTPStatus.OK
+    finally:
+        both.finish()
+        both.shutdown()
+        thread.join(timeout=10)
+
+
+def test_load_scene_refuses_bad_files(tmp_path: Path) -> None:
+    missing = tmp_path / "gone.excalidraw"
+    with pytest.raises(ValueError, match="no such scene"):
+        server.load_scene(missing)
+    wrong = tmp_path / "scene.txt"
+    wrong.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match=".excalidraw or .json"):
+        server.load_scene(wrong)
+    broken = tmp_path / "broken.excalidraw"
+    broken.write_text("not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="not a JSON object"):
+        server.load_scene(broken)
+    bare = tmp_path / "bare.json"
+    bare.write_text("[1, 2]", encoding="utf-8")
+    with pytest.raises(ValueError, match="not a JSON object"):
+        server.load_scene(bare)
+    empty = tmp_path / "empty.excalidraw"
+    empty.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="no elements list"):
+        server.load_scene(empty)
+    wild = tmp_path / "wild.excalidraw"
+    wild.write_text('{"elements": [], "files": []}', encoding="utf-8")
+    with pytest.raises(ValueError, match="files is not an object"):
+        server.load_scene(wild)
+
+
+def test_the_server_refuses_neither_input(tmp_path: Path) -> None:
+    store = server.ReviewStore(tmp_path, "shot", None, "px", 1.0, [0.0, 0.0])
+    with pytest.raises(ValueError, match="image, a scene, or both"):
+        server.CanvasServer(None, store, TOKEN)
+
+
+def test_sanitize_keeps_initial_scene_agent_ids() -> None:
+    kept = server._sanitize_element({"id": "ag-box-1"}, frozenset({"ag-box-1"}))
+    assert kept["id"] == "ag-box-1"
+    renamed = server._sanitize_element({"id": "ag-box-1"})
+    assert renamed["id"] == "m-box-1"
+    fresh = server._sanitize_element({"id": "ag-new"}, frozenset({"ag-box-1"}))
+    assert fresh["id"] == "m-new"
+
+
+def test_saving_keeps_initial_scene_agent_ids(
+    scene_session: server.CanvasServer,
+) -> None:
+    status, _ = _save(
+        scene_session,
+        [
+            {"id": "ag-box-1", "type": "rectangle", "x": 1, "y": 2},
+            {"id": "ag-new", "type": "rectangle", "x": 3, "y": 4},
+        ],
+    )
+    assert status == HTTPStatus.OK
+    stored = json.loads((scene_session.store.directory / "shot.review.json").read_text())
+    assert stored["image"] is None
+    assert stored["scene"] == "loaded.excalidraw"
+    assert [element["id"] for element in stored["rounds"][0]["elements"]] == [
+        "ag-box-1",
+        "m-new",
+    ]
 
 
 def test_nothing_names_cors(session: server.CanvasServer) -> None:
