@@ -39,7 +39,7 @@ def key(payload: dict[str, Any]) -> str:
 
 def attempt_key(
     clip: dict[str, Any],
-    seed: int,
+    seed: int | None,
     tool_version: str,
 ) -> str:
     return key(
@@ -51,7 +51,7 @@ def attempt_key(
             "language": clip["language"],
             "num_step": clip.get("num_step"),
             "guidance_scale": clip.get("guidance_scale"),
-            "seed": int(seed),
+            "seed": None if seed is None else int(seed),
         }
     )
 

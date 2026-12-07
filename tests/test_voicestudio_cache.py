@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -48,14 +49,14 @@ def _vs_cache_key(
     language: str,
     num_step: int | None,
     guidance_scale: float | None,
-    seed: int,
+    seed: int | None,
 ) -> str:
     payload = {
         "guidance_scale": guidance_scale,
         "language": language,
         "model": model,
         "num_step": num_step,
-        "seed": int(seed),
+        "seed": None if seed is None else int(seed),
         "text": text,
         "tool_version": "c2ef998",
         "voice": voice,
@@ -170,7 +171,7 @@ def test_run_failed_final_not_cached(tmp_path: Path) -> None:
 
 def test_clone_cache_honored(tmp_path: Path) -> None:
     facet_home = tmp_path / "home"
-    key = _vs_cache_key("cosyvoice", CLONE_ID, TEXT, "es", None, None, SEED)
+    key = _vs_cache_key("cosyvoice", CLONE_ID, TEXT, "es", None, None, None)
     cache_wav = facet_home / "data" / "voicestudio" / "clip-cache" / f"{key}.wav"
     _write_tone_wav(cache_wav, int(RATE_HZ * 2.5))
     done, files = _run_vs(
@@ -190,6 +191,7 @@ def test_clone_cache_honored(tmp_path: Path) -> None:
     asset = result["assets"][0]
     assert asset["properties"]["cached"] is True
     assert asset["properties"]["model"] == "cosyvoice"
+    assert asset["seed"] is None
     assert _read_lines(files["bod"]) == []
 
 
@@ -291,3 +293,22 @@ def test_run_failed_final_cached_hit_keeps_wav(tmp_path: Path) -> None:
     assert len(bodies) == MAX_TRIES - 1
     assert "after 3 attempts" in done.stdout
     assert "keeping seed" in done.stdout
+
+
+def test_attempt_key_with_none_seed_is_deterministic_and_distinct() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "voicestudio_clipcache_unit", PACKAGE / "clipcache.py"
+    )
+    assert spec is not None and spec.loader is not None
+    clipcache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(clipcache)
+    clip = {"model": "cosyvoice", "voice": CLONE_ID, "text": TEXT, "language": "es"}
+    first = clipcache.attempt_key(clip, None, "c2ef998")
+    second = clipcache.attempt_key(clip, None, "c2ef998")
+    assert first == second
+    assert first == _vs_cache_key("cosyvoice", CLONE_ID, TEXT, "es", None, None, None)
+    assert first not in {
+        clipcache.attempt_key(clip, 0, "c2ef998"),
+        clipcache.attempt_key(clip, 1, "c2ef998"),
+        clipcache.attempt_key(clip, SEED, "c2ef998"),
+    }

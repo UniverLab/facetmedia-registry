@@ -87,8 +87,12 @@ The first clip on an engine installs it (about 8 GB for `voxcpm2`, 13 GB for
 `cosyvoice`); `cosyvoice` needs `g++` on the machine to build.
 
 Run a piece with `facet run voicestudio.speak <piece.toml> --out build/`;
-every clip becomes `<name>.wav`. Each clip carries its own `seed` — it is
-required, because the verification loop restarts a failed clip with `seed + 1`.
+every clip becomes `<name>.wav`. Each `voicestudio.speak` clip carries its own
+`seed` — it is required, because the verification loop restarts a failed clip
+with `seed + 1`. `voicestudio.clone` (`cosyvoice`) takes no `seed`: in the
+pinned VoiceStudio backend (`c2ef998`), `cosyvoice` ignores seeds, so clone
+clips perform a single synthesis attempt per clip (adjust text or punctuation to
+vary pronunciation).
 
 The `model` value is the manifest model id, and the core gates the piece on
 it: only `omnivoice` pieces require the licence. The reference piece uses
@@ -123,7 +127,10 @@ their consent.
 
 Approved pieces to follow, by shape: a narrator piece
 (`voice = "narradora"`, `model = "omnivoice"`) and a clone piece
-(`voice = <profile id>`, `model = "cosyvoice"`). No sample bytes and no
+(`voice = <profile id>`, `model = "cosyvoice"`, clips with `name` and `text`
+only — no `seed`, since `cosyvoice` ignores seeds in the pinned backend
+`c2ef998`, runs one attempt per clip, and pronunciation is varied by editing
+text or punctuation). No sample bytes and no
 profile id enter this package.
 
 ## The `omnivoice` licence
@@ -154,7 +161,11 @@ the clip length, and dropouts. A clip over `wer_max = 0.05`, outside
 0.5x-2.0x of its expected duration, or with a run of digital silence
 (all-zero samples) longer than 200 ms between its first and last non-silent
 sample prints `REGENERATE` and is rewritten with `seed + 1` (three tries per
-clip, the last attempt kept). The run record reports the final `seed`, the
+clip, the last attempt kept) on `voicestudio.speak`. On `voicestudio.clone`
+(`cosyvoice`), `cosyvoice` ignores seeds in the pinned backend (`c2ef998`), so
+the runner performs a single synthesis attempt per clip instead of retrying
+(adjust the text or punctuation to vary pronunciation). The run record reports
+the final `seed` (`null` on `cosyvoice`), the
 number of attempts, and `properties.cached`, so a clip that kept its first
 seed passed on first hearing. `verify` reports the longest interior
 digital-silence run as `digital_silence_run_ms` and reports a failing
@@ -174,7 +185,7 @@ its reference speaker, so judge rhythm by ear.
 
 Identical requests reuse a verified clip from
 `<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model
-version, voice, text, generation parameters and seed) instead of
+version, voice, text, generation parameters and seed — `null` for `cosyvoice`) instead of
 synthesizing again. Only clips that passed verification when made are
 cached; verification still runs on every clip, cached or not, and
 `properties.cached` records the origin. The cache is capped at 1 GiB per

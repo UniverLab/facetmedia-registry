@@ -1,5 +1,5 @@
 name = "voicestudio"
-version = "0.2.1"
+version = "0.2.2"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "debpalash (VoiceStudio)"
@@ -193,11 +193,6 @@ description = "Asset base name."
 type = "string"
 required = true
 description = "Narration text."
-
-[capabilities.clone.inputs.clip.items.seed]
-type = "integer"
-required = true
-description = "Synthesis seed; the verification loop regenerates a failed clip with seed + 1."
 
 [capabilities.clone.verify]
 # cps_es copies the pinned backend's services/speech_rate.py per-language table (es 15.5).

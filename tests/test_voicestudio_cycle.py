@@ -608,11 +608,14 @@ def _piece_request(
     piece.mkdir()
     models = {"faster-whisper-small-verify": piece / "faster-whisper-small"}
     models["faster-whisper-small-verify"].mkdir()
+    clip_entry: dict[str, object] = {"name": "intro", "text": TEXT}
+    if capability != "voicestudio.clone":
+        clip_entry["seed"] = SEED
     inputs = {
         "voice": voice,
         "model": model,
         "language": "es",
-        "clip": [{"name": "intro", "text": TEXT, "seed": SEED}],
+        "clip": [clip_entry],
         **(extra_inputs or {}),
     }
     request = _request(out, models, inputs, capability)

@@ -61,7 +61,7 @@ GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 def test_the_engine_is_python_311_with_a_managed_server() -> None:
     assert MANIFEST["name"] == "voicestudio"
     assert MANIFEST["facet"] == "voice"
-    assert MANIFEST["version"] == "0.2.1"
+    assert MANIFEST["version"] == "0.2.2"
     assert MANIFEST["engine"]["type"] == "python-env"
     assert MANIFEST["engine"]["python"] == "3.11"
     assert MANIFEST["engine"]["server"] == {
@@ -530,12 +530,13 @@ def test_the_clone_voice_is_a_local_profile_id() -> None:
 
 
 def test_the_clone_clip_items_are_the_speak_ones() -> None:
-    """The closed item set holds: name, text and the seed the loop retries with."""
+    """The closed clone item set holds name and text only (cosyvoice ignores seed)."""
     items = CLONE_INPUTS["clip"]["items"]
     assert CLONE_INPUTS["clip"]["required"] is True
-    assert set(items) == {"name", "text", "seed"}
-    assert items["seed"]["type"] == "integer"
-    assert items["seed"]["required"] is True
+    assert set(items) == {"name", "text"}
+    assert "seed" not in items
+    assert items["name"]["required"] is True
+    assert items["text"]["required"] is True
 
 
 def test_the_clone_engine_is_apache_licensed_and_not_a_pulled_model() -> None:

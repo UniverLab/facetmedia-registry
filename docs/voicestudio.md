@@ -18,7 +18,7 @@ When a piece does not set `num-step` or `guidance-scale` they are omitted from t
 - Raise `guidance-scale` when the voice drifts from the text.
 - Set `cache` to `false` to bypass the verified-clip cache and force synthesis.
 
-The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`).
+The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`). In the pinned VoiceStudio backend (`c2ef998`), `cosyvoice` also ignores seeds, so `voicestudio.clone` clips take no `seed` (passing `seed` is refused), perform a single synthesis attempt per clip, and text or punctuation should be adjusted to vary pronunciation.
 
 `voicestudio.clone` picks a profile installed in the backend and refuses, before synthesis and before any engine work, a `voice` whose row in `GET /profiles` carries the key `ref_text` present and empty: the profile was saved without its transcript, so recreate it with `voicestudio.profile`. A row without a `ref_text` key is accepted, since not every backend version reports it.
 
@@ -72,7 +72,7 @@ The length gate and a silence check join the existing word-error loop. An attemp
 - duration outside 0.5×–2.0× of the expected duration, or
 - a run of digital silence (all-zero samples) longer than 200 ms between the clip's first and last non-silent sample (a dropout, not a pause).
 
-On failure the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed.
+On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); adjust the text or punctuation to vary pronunciation.
 
 `verify` reports failing duration, word error, or dropout with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind.
 
@@ -80,7 +80,7 @@ On failure the clip is regenerated with `seed + 1`, up to 3 attempts total, usin
 
 The run record keeps, for each clip as produced by the runner:
 
-- the parameters used (including `num-step` and `guidance-scale` as sent, and the effective seed),
+- the parameters used (including `num-step` and `guidance-scale` as sent, and the effective seed, which is `null` for `voicestudio.clone`),
 - the expected and actual durations,
 - the transcript and word error rate,
 - the attempt count, and
@@ -90,6 +90,6 @@ When a piece omits `num-step` or `guidance-scale`, the request omits them so the
 
 ## Clip cache
 
-Identical synthesis attempts reuse a verified clip from `<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model version, voice, text, language, generation parameters, and seed) instead of synthesizing again. Only a clip that passed verification when it was made is cached. Verification still runs on every clip, cached or not.
+Identical synthesis attempts reuse a verified clip from `<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model version, voice, text, language, generation parameters, and seed — `null` for `voicestudio.clone`) instead of synthesizing again. Only a clip that passed verification when it was made is cached. Verification still runs on every clip, cached or not.
 
 The cache is capped at 1 GiB per package, evicting the oldest entries first. Set `cache` to `false` on a `speak` or `clone` piece to bypass it, or delete the cache directory by hand to clear it.

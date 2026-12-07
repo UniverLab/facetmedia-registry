@@ -173,12 +173,16 @@ def _clip(word: dict[str, Any], piece: dict[str, Any]) -> dict[str, Any]:
     one: a mixed-engine piece is unrepresentable by construction (one .toml,
     one engine — two voices go in two files).
     """
-    return {
-        "name": str(word["name"]),
-        "text": str(word["text"]),
-        "seed": int(word["seed"]),
-        **piece,
-    }
+    seed: int | None = None
+    if piece["model"] == CLONE_ENGINE:
+        if word.get("seed") is not None:
+            raise ValueError(
+                "voicestudio.clone: cosyvoice does not support seed (pinned VoiceStudio ignores "
+                "seed on cosyvoice); omit seed and adjust the text or punctuation instead"
+            )
+    else:
+        seed = int(word["seed"])
+    return {"name": str(word["name"]), "text": str(word["text"]), "seed": seed, **piece}
 
 
 def _clips(params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -199,16 +203,17 @@ def _clips(params: dict[str, Any]) -> list[dict[str, Any]]:
     return [_clip(word, piece) for word in params.get("clip", [])]
 
 
-def _speak_body(clip: dict[str, Any], seed: int) -> dict[str, Any]:
-    """The lab ``speak()`` request body, one clip and one seed."""
+def _speak_body(clip: dict[str, Any], seed: int | None) -> dict[str, Any]:
+    """The lab ``speak()`` request body, one clip and optional seed."""
     body: dict[str, Any] = {
         "model": clip["model"],
         "input": clip["text"],
         "voice": clip["voice"],
         "language": clip["language"],
         "response_format": "wav",
-        "seed": seed,
     }
+    if seed is not None:
+        body["seed"] = seed
     if clip.get("num_step") is not None:
         body["num_step"] = clip["num_step"]
     if clip.get("guidance_scale") is not None:
@@ -216,7 +221,7 @@ def _speak_body(clip: dict[str, Any], seed: int) -> dict[str, Any]:
     return body
 
 
-def _params(clip: dict[str, Any], seed: int) -> dict[str, Any]:
+def _params(clip: dict[str, Any], seed: int | None) -> dict[str, Any]:
     """The clip's effective fields, under their manifest names."""
     return {
         "name": clip["name"],
@@ -252,7 +257,7 @@ def _wav_shape(path: Path) -> tuple[float, int]:
 def _asset(
     clip: dict[str, Any],
     path: Path,
-    seed: int,
+    seed: int | None,
     score: float,
     transcript: str,
     tries: int,
@@ -314,9 +319,10 @@ def _fail_kind(score: float, duration_ok: bool, dropout: float) -> str:
 
 
 def _narrate(whisper: Any, base_url: str, clip: dict[str, Any], out_dir: Path) -> dict[str, Any]:
-    """One clip, verified; a failing clip regenerates with seed + 1."""
+    """One clip, verified; speak retries with seed + 1, clone runs once."""
     audio = _audio()
-    seed = clip["seed"]
+    seed: int | None = clip["seed"]
+    max_tries = 1 if seed is None else MAX_TRIES
     path = out_dir / f"{clip['name']}.wav"
     transcript = ""
     score = 1.0
@@ -345,15 +351,22 @@ def _narrate(whisper: Any, base_url: str, clip: dict[str, Any], out_dir: Path) -
             # A cached clip failed verification: drop the stale cache entry.
             with contextlib.suppress(OSError):
                 (clipcache.cache_dir() / f"{digest}.wav").unlink()
-            if tries < MAX_TRIES:
+            if tries < max_tries:
                 with contextlib.suppress(OSError):
                     path.unlink()
-        if tries >= MAX_TRIES:
-            print(
-                f"REGENERATE {clip['name']}: still {fail_kind} "
-                f"after {tries} attempts, keeping seed {seed}",
-                flush=True,
-            )
+        if tries >= max_tries or seed is None:
+            if seed is None:
+                print(
+                    f"VERIFY {clip['name']}: {fail_kind}; "
+                    f"{CLONE_ENGINE} ignores seed, not retrying",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"REGENERATE {clip['name']}: still {fail_kind} "
+                    f"after {tries} attempts, keeping seed {seed}",
+                    flush=True,
+                )
             break
         seed += 1
         print(
@@ -460,12 +473,13 @@ def run(req: Request) -> dict[str, Any]:
     """Connect, wait for readiness, then voice and verify every clip."""
     if req.capability == PROFILE_CAPABILITY:
         return _run_profile(req)
-    clips = _clips(dict(req.inputs))
-    if not clips:
+    params = dict(req.inputs)
+    if not params.get("clip"):
         raise ValueError("the piece has no clips")
     clone = req.capability == CLONE_CAPABILITY
-    if clone:
-        _check_clone_engine(clips)
+    if clone and str(params.get("model", ENGINE)) != CLONE_ENGINE:
+        raise ValueError("one engine per piece: voicestudio.clone speaks with cosyvoice only")
+    clips = _clips(params)
     base_url = _base_url()
     preflight._wait_ready(base_url)
     preflight.forward_licenses(base_url, clips[0]["model"])
@@ -856,12 +870,6 @@ def _profile_rows(base_url: str) -> list[dict[str, Any]]:
     if not isinstance(profiles, list):
         raise ValueError(f"{PROFILES_PATH} answered an unexpected body")
     return [entry for entry in profiles if isinstance(entry, dict)]
-
-
-def _check_clone_engine(clips: list[dict[str, Any]]) -> None:
-    """A clone piece speaks with cosyvoice only: one engine per piece."""
-    if any(clip["model"] != CLONE_ENGINE for clip in clips):
-        raise ValueError("one engine per piece: voicestudio.clone speaks with cosyvoice only")
 
 
 def _check_clone_voice(base_url: str, voice: str) -> None:
