@@ -11,6 +11,7 @@ core polls ``/health`` and hands the address over itself.
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 from typing import Any
@@ -64,8 +65,11 @@ def run_review(
     scale: float,
     origin: list[float],
     out_dir: Path,
+    theme: str = "dark",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Serve one review, announce it, and return the tool and its assets."""
+    if theme not in ("dark", "light"):
+        raise ValueError(f"theme is {theme!r}: dark or light")
     real = check_image(image)
     token = new_token()
     session = CanvasServer(
@@ -73,22 +77,40 @@ def run_review(
         ReviewStore(out_dir, name, real.name, unit, scale, origin),
         token,
         port=free_port(),
+        theme=theme,
     )
     announce(session.page_url)
     reason = serve_forever(session)
-    return _tool(), _assets(session.store, name, real, reason, unit, scale, origin)
+    context = _AssetContext(name, real, reason, unit, scale, origin, theme)
+    return _tool(), _assets(session.store, context)
 
 
-def serve_asset(asset: Path, port: int, token: str) -> str:
+def serve_asset(asset: Path, port: int, token: str, theme: str = "dark") -> str:
     """Serve the gallery tool for one asset; blocks until ``Done``/idle."""
+    if theme not in ("dark", "light"):
+        raise ValueError(f"theme is {theme!r}: dark or light")
     real = check_image(asset)
     session = CanvasServer(
         real,
         ReviewStore(real.parent, real.stem, real.name, "px", 1.0, [0.0, 0.0]),
         token,
         port=port,
+        theme=theme,
     )
     return serve_forever(session)
+
+
+@dataclasses.dataclass(frozen=True)
+class _AssetContext:
+    """What ``_assets`` needs beyond the store: names, units and the theme."""
+
+    name: str
+    image: Path
+    reason: str
+    unit: str
+    scale: float
+    origin: list[float]
+    theme: str = "dark"
 
 
 def _tool() -> dict[str, Any]:
@@ -96,33 +118,26 @@ def _tool() -> dict[str, Any]:
     return {"name": "Excalidraw", "version": "0.18.1"}
 
 
-def _assets(
-    store: ReviewStore,
-    name: str,
-    image: Path,
-    reason: str,
-    unit: str,
-    scale: float,
-    origin: list[float],
-) -> list[dict[str, Any]]:
+def _assets(store: ReviewStore, context: _AssetContext) -> list[dict[str, Any]]:
     """The review file and every kept round PNG as run assets."""
     params = {
-        "image": str(image),
-        "name": name,
-        "unit": unit,
-        "scale": scale,
-        "origin": list(origin),
+        "image": str(context.image),
+        "name": context.name,
+        "unit": context.unit,
+        "scale": context.scale,
+        "origin": list(context.origin),
+        "theme": context.theme,
     }
     shared: dict[str, Any] = {
-        "name": name,
+        "name": context.name,
         "seed": None,
-        "inputs": [str(image)],
+        "inputs": [str(context.image)],
         "params": params,
         "properties": {
             "rounds": len(store.rounds),
-            "stopped": reason,
-            "image": image.name,
-            "unit": unit,
+            "stopped": context.reason,
+            "image": context.image.name,
+            "unit": context.unit,
         },
     }
     found = [{**shared, "file": store.review_path.name, "kind": "text", "mime": "application/json"}]

@@ -23,7 +23,7 @@ function renamePersonIds(elements) {
   return { fixed, changed };
 }
 
-export function mount({ root, imageDataUrl, mimeType, width, height, langCode }) {
+export function mount({ root, imageDataUrl, mimeType, width, height, langCode, theme = "dark" }) {
   const apiRef = { current: null };
   const fileId = "canvas-background-file";
   const background = {
@@ -60,10 +60,15 @@ export function mount({ root, imageDataUrl, mimeType, width, height, langCode })
   }
   createRoot(root).render(
     React.createElement(Excalidraw, {
+      theme,
       initialData: {
         elements: [background],
         files,
-        appState: { viewBackgroundColor: "#ffffff", scrollToContent: true },
+        appState: {
+          theme,
+          scrollToContent: true,
+          ...(theme === "light" ? { viewBackgroundColor: "#ffffff" } : {}),
+        },
       },
       files,
       langCode,

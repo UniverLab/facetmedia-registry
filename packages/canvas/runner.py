@@ -64,7 +64,9 @@ def _manifest() -> dict[str, Any]:
     return tomllib.loads((Path(__file__).parent / "package.toml").read_text(encoding="utf-8"))
 
 
-def _params_review(params: dict[str, Any]) -> tuple[Path, str, str, float, list[float]]:
+def _params_review(
+    params: dict[str, Any],
+) -> tuple[Path, str, str, float, list[float], str]:
     """The review piece's resolved inputs, defaulted as the manifest does."""
     image = Path(str(params["image"]))
     name = str(params["name"])
@@ -75,7 +77,10 @@ def _params_review(params: dict[str, Any]) -> tuple[Path, str, str, float, list[
     if not isinstance(scale, int | float) or number <= 0:
         raise ValueError(f"scale is {scale!r}: pixels per unit, above zero")
     points = _origin(origin)
-    return image, name, unit, number, points
+    theme = str(params.get("theme") or "dark")
+    if theme not in ("dark", "light"):
+        raise ValueError(f"theme is {theme!r}: dark or light")
+    return image, name, unit, number, points, theme
 
 
 def _origin(origin: Any) -> list[float]:
@@ -103,8 +108,8 @@ def run(req: Request) -> dict[str, Any]:
     """Serve the review page or convert one round, by capability."""
     params = dict(req.inputs)
     if req.capability == REVIEW_CAPABILITY:
-        image, name, unit, scale, origin = _params_review(params)
-        tool, assets = review.run_review(image, name, unit, scale, origin, req.out_dir)
+        image, name, unit, scale, origin, theme = _params_review(params)
+        tool, assets = review.run_review(image, name, unit, scale, origin, req.out_dir, theme)
         return {"tool": tool, "assets": assets}
     if req.capability == MARKS_CAPABILITY:
         review_path, wanted, name = _params_marks(params)
@@ -169,6 +174,8 @@ def _verify_review(path: Path) -> dict[str, Any]:
     if problems:
         return _verdict(path.name, False, {"error": "; ".join(problems)})
     rounds = data["rounds"]
+    if not rounds:
+        return _verdict(path.name, True, {"rounds": 0, "image": data["image"], "last_round": None})
     return _verdict(
         path.name,
         True,

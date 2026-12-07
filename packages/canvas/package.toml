@@ -1,5 +1,5 @@
 name = "canvas"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Excalidraw (drawing surface) · UniverLab (review server)"
@@ -71,6 +71,12 @@ description = "The canvas pixel that reads as 0 in the unit, as [x, y]."
 
 [capabilities.review.inputs.origin.items]
 type = "number"
+
+[capabilities.review.inputs.theme]
+type = "enum"
+values = ["dark", "light"]
+default = "dark"
+description = "Canvas colour theme: dark or light."
 
 [capabilities.review.preview]
 viewer = "generic"

@@ -25,6 +25,7 @@ only.
 | `unit` | string | no | `px` | unit the marks are reported in |
 | `scale` | number | no | `1` | canvas pixels per unit, above zero |
 | `origin` | array | no | `[0, 0]` | the `[x, y]` canvas pixel that reads as 0 |
+| `theme` | enum | no | `dark` | canvas colour theme: `dark` or `light` |
 
 The run prints the session address and waits until the person presses
 `Done` or the server has been idle for 30 minutes. Every saved round
@@ -32,7 +33,10 @@ lands in `<name>.review.json` (`image`, `rounds` with `round`,
 `saved_at`, `unit`, `scale`, `origin`, `elements`, `png`), at most the
 newest 20 rounds, plus one `<name>-<round>.png` each. The page offers
 `Save round`, `Done` and `Clear` (which empties only the unsaved marks),
-in English or Spanish after the browser's language.
+in English or Spanish after the browser's language. The page opens in
+the `dark` theme unless `theme = "light"`; `Done` saves any unsaved
+marks first, and pressing `Done` with nothing drawn finishes with
+0 rounds.
 
 `canvas.marks` — read one round back as data:
 
@@ -56,7 +60,8 @@ writes `<asset>.review.json` plus the round PNGs there.
 ## Verification and doctor
 
 `verify` passes a review file when it parses, holds at most 20 rounds and
-names PNGs that sit beside it; a marks file when it holds a unit and a
+names PNGs that sit beside it (an empty `rounds` list passes with
+`rounds: 0, last_round: None`); a marks file when it holds a unit and a
 marks list; a PNG when it starts with the PNG magic. `preview` writes the
 generic preview (`rounds` over which image, how many marks in which unit).
 `doctor` checks the vendored editor at `quick` depth and serves one

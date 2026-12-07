@@ -436,6 +436,30 @@ def test_verify_and_preview_judge_the_assets(tmp_path: Path) -> None:
     assert (out / entry["preview"]).is_file()
 
 
+def test_verify_passes_with_zero_saved_rounds(tmp_path: Path) -> None:
+    """Pressing Done with nothing drawn leaves rounds empty and still passes."""
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    empty = piece / "empty.review.json"
+    empty.write_text(json.dumps({"image": "sample.svg", "rounds": []}), encoding="utf-8")
+    done = _call(
+        stub,
+        "verify",
+        _request("verify", "canvas.review", out, piece, {}, assets=(empty,)),
+        out,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    verdicts = {asset["file"]: asset for asset in _result(out)["assets"]}
+    assert verdicts["empty.review.json"]["passed"] is True
+    assert verdicts["empty.review.json"]["metrics"] == {
+        "rounds": 0,
+        "image": "sample.svg",
+        "last_round": None,
+    }
+
+
 def test_doctor_checks_vendor_and_serves(tmp_path: Path) -> None:
     stub = _stub_dir(tmp_path)
     out = tmp_path / "out"

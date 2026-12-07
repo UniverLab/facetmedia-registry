@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="canvas-theme" content="__CANVAS_THEME__" />
     <title>canvas review</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/vendor/editor.css" />
@@ -11,13 +12,16 @@
       body { display: flex; flex-direction: column; font-family: system-ui, sans-serif; }
       #bar {
         display: flex; gap: 0.5rem; align-items: center;
-        padding: 0.5rem 0.75rem; background: #f4f0ea; color: #1d1510;
-        border-bottom: 1px solid #b9bdb5;
+        padding: 0.5rem 0.75rem; background: #1a1a1d; color: #e8e4dc;
+        border-bottom: 1px solid #33333a;
       }
       #bar h1 { font-size: 1rem; margin: 0 1rem 0 0; }
-      #bar button { font-size: 0.9rem; padding: 0.3rem 0.8rem; }
-      #status { margin-left: auto; font-size: 0.85rem; color: #6b5a43; }
+      #bar button { font-size: 0.9rem; padding: 0.3rem 0.8rem; background: #2a2a30; color: #e8e4dc; }
+      #status { margin-left: auto; font-size: 0.85rem; color: #e8e4dc; }
       #canvas-root { flex: 1; min-height: 0; }
+      html[data-theme="light"] #bar { background: #f4f0ea; color: #1d1510; border-bottom: 1px solid #b9bdb5; }
+      html[data-theme="light"] #bar button { background: #f4f0ea; color: #1d1510; }
+      html[data-theme="light"] #status { color: #6b5a43; }
     </style>
   </head>
   <body>
@@ -36,6 +40,9 @@
       import { mount } from "/vendor/editor.js";
       const TOKEN = new URLSearchParams(location.search).get("token") || "";
       const HEADERS = { "X-Facet-Token": TOKEN, "Content-Type": "application/json" };
+      const META_THEME = (document.querySelector('meta[name="canvas-theme"]') || {}).content;
+      const THEME = META_THEME === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = THEME;
       const STRINGS = {
         es: {
           title: "revisión del lienzo", save: "Guardar ronda", clear: "Limpiar",
@@ -69,6 +76,20 @@
         if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
         return response.json();
       }
+      function unsavedMarks() {
+        const apiHandle = apiRef.current;
+        if (!apiHandle) return [];
+        return apiHandle.getElements().filter((e) => !e.locked && !e.isDeleted && !savedIds.has(e.id));
+      }
+      async function saveRound() {
+        const apiHandle = apiRef.current;
+        const elements = apiHandle.getElements();
+        const png = await apiHandle.exportPng();
+        const answer = await api("/save", { elements, png });
+        savedIds.clear();
+        for (const element of elements) savedIds.add(element.id);
+        return answer;
+      }
       async function start() {
         const image = await (await fetch("/image", { headers: { "X-Facet-Token": TOKEN } })).blob();
         const dataUrl = await new Promise((resolve, reject) => {
@@ -90,17 +111,13 @@
           width: size.width,
           height: size.height,
           langCode: EDITOR_LANG,
+          theme: THEME,
         });
         say(T.ready);
       }
       document.getElementById("save").addEventListener("click", async () => {
         try {
-          const apiHandle = apiRef.current;
-          const elements = apiHandle.getElements();
-          const png = await apiHandle.exportPng();
-          const answer = await api("/save", { elements, png });
-          savedIds.clear();
-          for (const element of elements) savedIds.add(element.id);
+          const answer = await saveRound();
           say(T.saved(answer.round));
         } catch (error) {
           say(T.failed + String((error && error.message) || error));
@@ -115,6 +132,14 @@
       });
       document.getElementById("done").addEventListener("click", async () => {
         try {
+          if (unsavedMarks().length > 0) {
+            try {
+              await saveRound();
+            } catch (error) {
+              say(T.failed + String((error && error.message) || error));
+              return;
+            }
+          }
           await api("/done", {});
           say(T.finished);
         } catch (error) {

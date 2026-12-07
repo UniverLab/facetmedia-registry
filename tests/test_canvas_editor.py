@@ -46,6 +46,20 @@ CHROMIUM = _chromium()
 needs_chromium = pytest.mark.skipif(CHROMIUM is None, reason="no headless Chromium installed")
 
 
+def test_the_page_defaults_to_dark_and_autosaves_on_done() -> None:
+    """The page opens dark by default and saves unsaved marks before done."""
+    page = (PACKAGE / "page.html").read_text(encoding="utf-8")
+    assert '<meta name="canvas-theme" content="__CANVAS_THEME__" />' in page
+    assert 'META_THEME === "light" ? "light" : "dark"' in page
+    assert "document.documentElement.dataset.theme = THEME" in page
+    assert "theme: THEME" in page
+    assert "unsavedMarks" in page
+    assert "await saveRound()" in page
+    entry = (PACKAGE / "scripts" / "editor-entry.jsx").read_text(encoding="utf-8")
+    assert 'theme = "dark"' in entry
+    assert "scrollToContent: true" in entry
+
+
 def _load(url: str, lang: str) -> str:
     """The page DOM as headless Chromium renders it, modules executed."""
     assert CHROMIUM is not None

@@ -260,6 +260,29 @@ def test_idleness_stops_a_server_that_nobody_touches(tmp_path: Path) -> None:
     app.server_close()
 
 
+def test_the_page_carries_the_configured_theme(session: server.CanvasServer) -> None:
+    _, raw, _ = _fetch(session, "/", VIA_ADDRESS)
+    assert b'<meta name="canvas-theme" content="dark" />' in raw
+
+
+def test_the_page_carries_the_light_theme_when_configured(tmp_path: Path) -> None:
+    image = tmp_path / "shot.svg"
+    image.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="6"></svg>',
+        encoding="utf-8",
+    )
+    store = server.ReviewStore(tmp_path, "shot", image.name, "px", 1.0, [0.0, 0.0])
+    app = server.CanvasServer(image, store, TOKEN, port=0, theme="light")
+    thread = app.start_background()
+    try:
+        _, raw, _ = _fetch(app, "/", VIA_ADDRESS)
+        assert b'<meta name="canvas-theme" content="light" />' in raw
+    finally:
+        app.finish()
+        app.shutdown()
+        thread.join(timeout=10)
+
+
 def test_nothing_names_cors(session: server.CanvasServer) -> None:
     for path in ("/health", f"/?token={TOKEN}"):
         _, _, headers = _fetch(session, path)

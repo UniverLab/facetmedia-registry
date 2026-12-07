@@ -304,6 +304,7 @@ class CanvasHandler(BaseHTTPRequestHandler):
         except OSError:
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "no page"})
             return
+        page = page.replace("__CANVAS_THEME__", self._session().theme)
         body = page.encode("utf-8")
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -425,11 +426,15 @@ class CanvasServer(ThreadingHTTPServer):
         store: ReviewStore,
         token: str,
         port: int = 0,
+        theme: str = "dark",
     ) -> None:
+        if theme not in ("dark", "light"):
+            raise ValueError(f"theme is {theme!r}: dark or light")
         super().__init__(("127.0.0.1", port), CanvasHandler)
         self.image_path = image_path
         self.store = store
         self.token = token
+        self.theme = theme
         self.port = int(self.server_address[1])
         self.last_activity = time.monotonic()
         self.done = threading.Event()

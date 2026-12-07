@@ -38,9 +38,12 @@ scale = 1.0
 `name` is the base name of the assets: `sample.review.json` plus one
 `sample-<round>.png` per saved round. `unit` names the measuring unit,
 `scale` says how many canvas pixels one unit holds, and `origin` (default
-`[0, 0]`) names the pixel that reads as 0. The page speaks the browser's
+`[0, 0]`) names the pixel that reads as 0. `theme` (default `dark`,
+or `light`) names the canvas colour theme. The page speaks the browser's
 language (`es` or `en`), offers `Save round`, `Done` and `Clear`, and the
 gallery shows the same server behind a `Mark up` button on image cards.
+`Done` saves any unsaved marks first, so pressing it with nothing drawn
+finishes with 0 rounds.
 
 Read round one of a review back as marks (`examples/marks.toml`):
 
