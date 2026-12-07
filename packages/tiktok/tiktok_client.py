@@ -159,13 +159,54 @@ def _http_error(path_or_url: str, exc: urllib.error.HTTPError) -> TikTokError:
         decoded = json.loads(exc.read().decode("utf-8"))
     except (OSError, ValueError):
         return TikTokError(path_or_url, exc.code, "refused")
-    error = decoded.get("error") if isinstance(decoded, dict) else None
+    if not isinstance(decoded, dict):
+        return TikTokError(path_or_url, exc.code, "refused")
+    error = decoded.get("error")
+    if isinstance(error, str) and error:
+        desc = decoded.get("error_description")
+        detail = f"{error}: {desc}" if isinstance(desc, str) and desc else error
+        return TikTokError(path_or_url, exc.code, detail)
     if not isinstance(error, dict):
         return TikTokError(path_or_url, exc.code, "refused")
     code = error.get("code") or "refused"
     message = error.get("message") or ""
     detail = f"{code}: {message}" if message else str(code)
     return TikTokError(path_or_url, exc.code, detail)
+
+
+def _unwrap_token_reply(decoded: dict[str, Any]) -> dict[str, Any]:
+    """The token endpoint's flat OAuth answer as the token fields map."""
+    error = decoded.get("error")
+    if isinstance(error, str) and error:
+        desc = decoded.get("error_description")
+        detail = f"{error}: {desc}" if isinstance(desc, str) and desc else error
+        raise TikTokError(TOKEN_URL, None, detail)
+    if isinstance(error, dict) and error.get("code") != "ok":
+        detail = f"{error.get('code')}: {error.get('message') or 'refused'}"
+        raise TikTokError(TOKEN_URL, None, detail)
+    data = decoded.get("data")
+    if isinstance(data, dict) and "access_token" in data:
+        return data
+    return decoded
+
+
+def _token_call(form: Mapping[str, str]) -> dict[str, Any]:
+    """One form-encoded token call; flat OAuth errors become TikTokError."""
+    url = API_HOST + TOKEN_URL
+    payload = urllib.parse.urlencode(form).encode("utf-8")
+    request = urllib.request.Request(url, data=payload, method="POST")
+    request.add_header("Content-Type", "application/x-www-form-urlencoded")
+    request.add_header("Cache-Control", "no-cache")
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            decoded = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise _http_error(TOKEN_URL, exc) from exc
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise TikTokError(TOKEN_URL, None, f"the call failed: {exc}") from exc
+    if not isinstance(decoded, dict):
+        raise TikTokError(TOKEN_URL, None, "the answer is not a JSON object")
+    return _unwrap_token_reply(decoded)
 
 
 def make_verifier() -> str:
@@ -203,9 +244,7 @@ def exchange_code(
 ) -> Tokens:
     """Trade the sign-in code for the token pair facet stores."""
     return _tokens(
-        _call(
-            "POST",
-            TOKEN_URL,
+        _token_call(
             {
                 "client_key": client_key,
                 "client_secret": client_secret,
@@ -221,9 +260,7 @@ def exchange_code(
 def refresh_tokens(client_key: str, client_secret: str, refresh_token: str) -> Tokens:
     """Trade an expired pair's refresh token for a fresh pair."""
     return _tokens(
-        _call(
-            "POST",
-            TOKEN_URL,
+        _token_call(
             {
                 "client_key": client_key,
                 "client_secret": client_secret,

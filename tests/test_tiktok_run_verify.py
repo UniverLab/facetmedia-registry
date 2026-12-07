@@ -10,6 +10,7 @@ import os
 import sys
 import types
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -223,7 +224,7 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     files: dict[str, Path], fake: FakeTikTok
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "TikTok", "version": "0.1.5"}
+    assert result["tool"] == {"name": "TikTok", "version": "0.1.6"}
     post = result["post"]
     assert post["network"] == "tiktok"
     assert post["account"] == "@lab"
@@ -462,20 +463,23 @@ def test_pkce_verifier_charset_length_and_hex_sha256_challenge() -> None:
 
 
 def test_exchange_code_sends_code_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: list[dict[str, Any]] = []
+    captured: list[dict[str, list[str]]] = []
+    seen: dict[str, str] = {}
 
     def fake_urlopen(request: urllib.request.Request, timeout: float = 30.0) -> _FakeResponse:
         assert request.data is not None
-        captured.append(json.loads(request.data.decode("utf-8")))
+        headers = {k.lower(): v for k, v in request.header_items()}
+        seen["url"] = request.get_full_url()
+        seen["method"] = request.get_method()
+        seen["content_type"] = headers.get("content-type", "")
+        seen["cache_control"] = headers.get("cache-control", "")
+        captured.append(urllib.parse.parse_qs(request.data.decode("utf-8")))
         return _FakeResponse(
             {
-                "data": {
-                    "access_token": "a1",
-                    "refresh_token": "r1",
-                    "open_id": "o1",
-                    "scope": "user.info.basic,video.upload",
-                },
-                "error": {"code": "ok"},
+                "access_token": "a1",
+                "refresh_token": "r1",
+                "open_id": "o1",
+                "scope": "user.info.basic,video.upload",
             }
         )
 
@@ -484,16 +488,119 @@ def test_exchange_code_sends_code_verifier(monkeypatch: pytest.MonkeyPatch) -> N
         "k1", "s1", "c1", "http://127.0.0.1:8080/callback/", "v1"
     )
     assert tokens.access_token == "a1"
+    assert tokens.refresh_token == "r1"
+    assert tokens.open_id == "o1"
+    assert seen["method"] == "POST"
+    assert seen["url"] == RUNNER.tiktok_client.API_HOST + RUNNER.tiktok_client.TOKEN_URL
+    assert seen["content_type"] == "application/x-www-form-urlencoded"
+    assert seen["cache_control"] == "no-cache"
     assert captured == [
         {
-            "client_key": "k1",
-            "client_secret": "s1",
-            "code": "c1",
-            "grant_type": "authorization_code",
-            "redirect_uri": "http://127.0.0.1:8080/callback/",
-            "code_verifier": "v1",
+            "client_key": ["k1"],
+            "client_secret": ["s1"],
+            "code": ["c1"],
+            "grant_type": ["authorization_code"],
+            "redirect_uri": ["http://127.0.0.1:8080/callback/"],
+            "code_verifier": ["v1"],
         }
     ]
+
+
+def test_refresh_tokens_sends_form_and_parses_flat_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict[str, list[str]]] = []
+    seen: dict[str, str] = {}
+
+    def fake_urlopen(request: urllib.request.Request, timeout: float = 30.0) -> _FakeResponse:
+        assert request.data is not None
+        headers = {k.lower(): v for k, v in request.header_items()}
+        seen["url"] = request.get_full_url()
+        seen["content_type"] = headers.get("content-type", "")
+        seen["cache_control"] = headers.get("cache-control", "")
+        captured.append(urllib.parse.parse_qs(request.data.decode("utf-8")))
+        return _FakeResponse(
+            {
+                "access_token": "a2",
+                "refresh_token": "r2",
+                "open_id": "o2",
+                "scope": "user.info.basic,video.upload",
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    tokens = RUNNER.tiktok_client.refresh_tokens("k1", "s1", "r0")
+    assert tokens.access_token == "a2"
+    assert seen["url"] == RUNNER.tiktok_client.API_HOST + RUNNER.tiktok_client.TOKEN_URL
+    assert seen["content_type"] == "application/x-www-form-urlencoded"
+    assert seen["cache_control"] == "no-cache"
+    assert captured == [
+        {
+            "client_key": ["k1"],
+            "client_secret": ["s1"],
+            "grant_type": ["refresh_token"],
+            "refresh_token": ["r0"],
+        }
+    ]
+
+
+def test_exchange_code_refuses_flat_oauth_error_on_200(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ok(
+        monkeypatch,
+        {"error": "invalid_grant", "error_description": "code expired"},
+    )
+    with pytest.raises(TikTokError) as exc_info:
+        RUNNER.tiktok_client.exchange_code(
+            "k1", "s1", "c1", "http://127.0.0.1:8080/callback/", "v1"
+        )
+    assert "invalid_grant" in str(exc_info.value)
+    assert "code expired" in str(exc_info.value)
+    assert "None: refused" not in str(exc_info.value)
+
+
+def test_exchange_code_refuses_flat_oauth_error_on_400(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = {"error": "invalid_grant", "error_description": "code expired"}
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            _http_error("https://open.tiktokapis.com/v2/oauth/token/", 400, payload)
+        ),
+    )
+    with pytest.raises(TikTokError) as exc_info:
+        RUNNER.tiktok_client.exchange_code(
+            "k1", "s1", "c1", "http://127.0.0.1:8080/callback/", "v1"
+        )
+    assert "invalid_grant" in str(exc_info.value)
+    assert "code expired" in str(exc_info.value)
+    assert "None: refused" not in str(exc_info.value)
+
+
+def test_exchange_code_keeps_legacy_data_access_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ok(
+        monkeypatch,
+        {
+            "data": {
+                "access_token": "a3",
+                "refresh_token": "r3",
+                "open_id": "o3",
+                "scope": "user.info.basic,video.upload",
+            },
+            "error": {"code": "ok"},
+        },
+    )
+    tokens = RUNNER.tiktok_client.exchange_code(
+        "k1", "s1", "c1", "http://127.0.0.1:8080/callback/", "v1"
+    )
+    assert tokens.access_token == "a3"
+    assert tokens.refresh_token == "r3"
+    assert tokens.open_id == "o3"
 
 
 class _FakeResponse:

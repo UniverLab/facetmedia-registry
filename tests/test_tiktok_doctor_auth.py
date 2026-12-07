@@ -226,7 +226,7 @@ def test_authorize_pkce_and_callback_slash_handling(
     port = _free_port()
     redirect_uri = f"http://127.0.0.1:{port}/callback/"
     seen_url: list[str] = []
-    seen_token_body: list[dict[str, Any]] = []
+    seen_token_body: list[dict[str, list[str]]] = []
     ready = threading.Event()
     orig_authorize_url = client.authorize_url
 
@@ -238,16 +238,13 @@ def test_authorize_pkce_and_callback_slash_handling(
 
     def fake_urlopen(request: urllib.request.Request, timeout: float = 30.0) -> _FakeTokenResponse:
         assert request.data is not None
-        seen_token_body.append(json.loads(request.data.decode("utf-8")))
+        seen_token_body.append(urllib.parse.parse_qs(request.data.decode("utf-8")))
         return _FakeTokenResponse(
             {
-                "data": {
-                    "access_token": "a1",
-                    "refresh_token": "r1",
-                    "open_id": "o1",
-                    "scope": "user.info.basic,video.upload",
-                },
-                "error": {"code": "ok"},
+                "access_token": "a1",
+                "refresh_token": "r1",
+                "open_id": "o1",
+                "scope": "user.info.basic,video.upload",
             }
         )
 
@@ -280,7 +277,7 @@ def test_authorize_pkce_and_callback_slash_handling(
     assert redirect_uri in out
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(seen_url[0]).query)
     assert qs["code_challenge_method"] == ["S256"]
-    verifier = seen_token_body[0]["code_verifier"]
+    verifier = seen_token_body[0]["code_verifier"][0]
     assert MIN_VERIFIER_LEN <= len(verifier) <= MAX_VERIFIER_LEN
     assert qs["code_challenge"] == [hashlib.sha256(verifier.encode("ascii")).hexdigest()]
 
@@ -305,13 +302,10 @@ def test_authorize_announces_the_whole_address_once(
     def fake_urlopen(request: urllib.request.Request, timeout: float = 30.0) -> _FakeTokenResponse:
         return _FakeTokenResponse(
             {
-                "data": {
-                    "access_token": "a1",
-                    "refresh_token": "r1",
-                    "open_id": "o1",
-                    "scope": "user.info.basic,video.upload",
-                },
-                "error": {"code": "ok"},
+                "access_token": "a1",
+                "refresh_token": "r1",
+                "open_id": "o1",
+                "scope": "user.info.basic,video.upload",
             }
         )
 
