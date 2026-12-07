@@ -8,7 +8,8 @@ User-facing notes for the `canvas` package: `canvas.review` (marking up an image
 
 | Input | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `image` | path | yes | — | PNG, JPEG, WebP or SVG, resolved relative to the piece file |
+| `image` | path | no | — | PNG, JPEG, WebP or SVG, resolved relative to the piece file; at least one of `image` or `scene` is required |
+| `scene` | path | no | — | editable Excalidraw scene (`.excalidraw` or `.json`: a JSON object with an `elements` list and, when present, a `files` dict) loaded onto the canvas |
 | `name` | string | yes | — | matches `^[a-z0-9][a-z0-9-]*$`; writes `<name>.review.json` and `<name>-<round>.png` |
 | `unit` | string | no | `px` | unit the marks are reported in |
 | `scale` | number | no | `1` | canvas pixels per unit, above zero |
@@ -32,6 +33,23 @@ theme = "light"
 - The gallery `Mark up` tool also opens in `dark` mode by default.
 - The review run records `"theme"` in the asset `params`.
 
+## Editable scenes (`scene`)
+
+Omit `image` for a scene-only review: the person edits the loaded vector elements directly. Pass both `image` and `scene` to resume a prior scene over a locked image background (the scene elements stay editable; the image stays locked).
+
+```toml
+capability = "canvas.review"
+
+[inputs]
+scene = "sample.excalidraw"
+name = "sample"
+```
+
+- A scene file must exist, end in `.excalidraw` or `.json`, and parse as a JSON object with an `elements` list (`files`, when present, must be an object); anything else refuses the review. Running with neither `image` nor `scene` is refused (`a review needs an image, a scene, or both`).
+- The review file records `"image"` (the image filename, or `null` for a scene-only review) and `"scene"` (the scene filename, only when a scene was loaded).
+- `Clear` removes only newly drawn unsaved marks: locked elements, saved rounds, and the loaded scene elements stay.
+- Elements the loaded scene carried keep their ids (including `ag-` ones); only newly drawn `ag-` person ids are renamed to `m-…`, so an `ag-` author in `canvas.marks` still means the agent put it there.
+
 ## `Done`, auto-save, and empty rounds
 
 - **Auto-save on `Done`:** Pressing `Done` checks for any unlocked, non-deleted marks drawn since the last saved round. When unsaved marks exist, `Done` saves a new round (`<name>.review.json` and `<name>-<round>.png`) automatically before closing the session. If saving fails, the status bar shows the error and the session stays open so marks are not lost.
@@ -39,7 +57,7 @@ theme = "light"
 
 ## Verification
 
-`verify` passes `<name>.review.json` when it parses as JSON, holds at most 20 rounds, and names PNGs that sit beside it:
+`verify` passes `<name>.review.json` when it parses as JSON, names at least one of an image or a scene file, holds at most 20 rounds, and names PNGs that sit beside it:
 
 - When `rounds` is empty (`[]`), `verify` passes with `rounds: 0` and `last_round: null` (`None` in Python).
 - When rounds are present, `verify` reports `rounds` and `last_round` as the last saved round number.
