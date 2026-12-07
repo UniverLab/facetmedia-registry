@@ -18,7 +18,7 @@ When a piece does not set `num-step` or `guidance-scale` they are omitted from t
 - Raise `guidance-scale` when the voice drifts from the text.
 - Set `cache` to `false` to bypass the verified-clip cache and force synthesis.
 
-The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`). In the pinned VoiceStudio backend (`c2ef998`), `cosyvoice` also ignores seeds, so `voicestudio.clone` clips take no `seed` (passing `seed` is refused), perform a single synthesis attempt per clip, and text or punctuation should be adjusted to vary pronunciation.
+The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`). In the pinned VoiceStudio backend (`c2ef998`), `cosyvoice` also ignores seeds, so `voicestudio.clone` clips take no `seed` (passing `seed` is refused as `invalid_input` and omitted from backend requests), perform a single synthesis attempt per clip, and text or punctuation should be adjusted to vary pronunciation.
 
 `voicestudio.clone` picks a profile installed in the backend and refuses, before synthesis and before any engine work, a `voice` whose row in `GET /profiles` carries the key `ref_text` present and empty: the profile was saved without its transcript, so recreate it with `voicestudio.profile`. A row without a `ref_text` key is accepted, since not every backend version reports it.
 
@@ -72,7 +72,7 @@ The length gate and a silence check join the existing word-error loop. An attemp
 - duration outside 0.5×–2.0× of the expected duration, or
 - a run of digital silence (all-zero samples) longer than 200 ms between the clip's first and last non-silent sample (a dropout, not a pause).
 
-On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); adjust the text or punctuation to vary pronunciation.
+On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); on failure a `VERIFY` message names which check failed and notes it is not retrying — adjust the text or punctuation to vary pronunciation.
 
 `verify` reports failing duration, word error, or dropout with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind.
 
