@@ -451,6 +451,7 @@ def run_contours(
         x_work, y_work, z_work = _resample_bilinear(x_grid, y_grid, z_work_grid, resample_m)
     else:
         x_work, y_work, z_work = x_grid, y_grid, z_work_grid
+    obj_datum_m = _interp_centre(x_work, y_work, z_work)
     warnings = [APPROX_WARNING]
     if metrics["relief_m"] < min_relief_m:
         warnings.append(
@@ -463,7 +464,7 @@ def run_contours(
     doc = _load_or_new_dxf(params.get("dxf"), piece_dir, archdraw)
     _draw_contours(doc, x_work, y_work, z_work, params)
     doc.saveas(str(stem.with_suffix(".dxf")))
-    v_count, t_count = _write_obj(stem.with_suffix(".obj"), x_work, y_work, z_work - h_centre)
+    v_count, t_count = _write_obj(stem.with_suffix(".obj"), x_work, y_work, z_work - obj_datum_m)
     payload: dict[str, Any] = {
         "centre": {"lat": lat, "lon": lon},
         "crs": crs_code,
@@ -475,6 +476,7 @@ def run_contours(
         "interval_m": interval_m,
         "resample_m": resample_m,
         "height_centre_m": round(h_centre, 4),
+        "obj_datum_m": round(obj_datum_m, 4),
         **metrics,
         "grid_shape": [int(z_work.shape[0]), int(z_work.shape[1])],
         "vertex_count": v_count,
@@ -495,6 +497,6 @@ def run_contours(
         "warnings": warnings,
     }
     return {
-        "tool": {"name": "Copernicus DEM + ezdxf", "version": "0.3.0"},
+        "tool": {"name": "Copernicus DEM + ezdxf", "version": "0.3.1"},
         "assets": _contour_assets(name, props, params),
     }

@@ -85,8 +85,10 @@ points = [
   contours' `(lat, lon)`.
 - Provide exactly one of `points`, `kml`, or `geojson` for `terrain.parcel`;
   supplying zero or more than one fails validation.
-- Heights are metres above the EGM2008 geoid in the DXF and JSON; `<name>.obj`
-  shifts Z relative to `height_centre_m` so the mesh sits near `z = 0`.
+- Heights are metres above the EGM2008 geoid in the DXF and JSON
+  (`height_centre_m` is the raw DEM centre elevation); `<name>.obj` shifts Z
+  relative to the working-grid datum (`obj_datum_m`) so the mesh has `z = 0`
+  at `(0, 0)`.
 - `scale >= 500` raises `C-TOPO-CURVAS` lineweight from `13` to `18` (0.18 mm)
   and sets label height to `2 mm * scale / 1000` metres so contours stay legible
   when plotted.

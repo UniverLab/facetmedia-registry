@@ -122,11 +122,13 @@ RAW_MAX_HEIGHT = 1004.5
 RAW_RELIEF_M = 6.0
 RAW_CENTRE_MIN = 1004.0
 RESAMPLE_CELL_M = 5.0
+DATUM_DIFF_MIN = 0.5
+OBJ_ORIGIN_TOL = 1e-3
 
 
 def test_manifest_and_skill_contract() -> None:
     manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.3.0"
+    assert manifest["version"] == "0.3.1"
     assert manifest["facet"] == "cad"
     assert manifest["uses"] == ["archdraw"]
     assert manifest["requirements"]["gpu"] is False
@@ -768,7 +770,7 @@ def test_optional_epsg_projection_for_parcel_and_contours(tmp_path: Path) -> Non
     assert res["p_9377_meta"]["vertices_m"] == res["exp_verts"]
     assert res["p_9377_meta"]["offset_m"] == res["exp_p_offset"]
     assert all(res["p_verdicts"])
-    assert res["c_9377_ver"] == "0.3.0"
+    assert res["c_9377_ver"] == "0.3.1"
     assert res["c_9377_props"]["crs"] == "EPSG:9377"
     assert res["c_9377_props"]["utm_zone"] == "EPSG:9377"
     assert res["c_9377_meta"]["crs"] == "EPSG:9377"
@@ -918,3 +920,72 @@ def test_contours_bilinear_resample(tmp_path: Path) -> None:
     assert res["files_exist"] is True
     assert all(res["verdicts"].values())
     assert res["linear_max_err"] == pytest.approx(0.0, abs=1e-9)
+
+
+OBJ_DATUM_PROBE = """
+import json, sys
+from pathlib import Path
+from unittest import mock
+import numpy as np
+import archdraw, checks, contours
+
+root = Path(sys.argv[1])
+def make_bump_grid(centre, radius_m):
+    lat, lon = centre
+    _z, fwd, inv = contours._utm_transformer(lat, lon)
+    cx, cy = fwd.transform(lon, lat)
+    xs_m = np.linspace(-radius_m - 30.0, radius_m + 30.0, 11)
+    ys_m = np.linspace(-radius_m - 30.0, radius_m + 30.0, 11)
+    lons, _ = inv.transform(cx + xs_m, np.full_like(xs_m, cy))
+    _, lats = inv.transform(np.full_like(ys_m, cx), cy + ys_m)
+    xg, _yg = np.meshgrid(xs_m, ys_m)
+    z = 1000.0 + 0.02 * xg
+    z[5, 5] += 9.0
+    return np.asarray(lons), np.asarray(lats), z, ["Copernicus_DSM_COG_10_N06_00_W076_00_DEM"]
+
+def run_case(tag, extra):
+    out = root / tag
+    params = {
+        "lat": 6.2442, "lon": -75.5812, "radius-m": 120.0, "interval-m": 1.0,
+        "smooth": True, "min-relief-m": 5.0, "name": tag, **extra,
+    }
+    with mock.patch.object(contours, "_download_window", side_effect=make_bump_grid):
+        contours.run_contours(params, out, out, archdraw)
+    meta = json.loads((out / f"{tag}.json").read_text())
+    verts = [
+        [float(p) for p in ln.split()[1:4]]
+        for ln in (out / f"{tag}.obj").read_text().splitlines()
+        if ln.startswith("v ")
+    ]
+    arr = np.asarray(verts, dtype=np.float64)
+    ny, nx = meta["grid_shape"]
+    vx = arr[:, 0].reshape(ny, nx)
+    vy = arr[:, 1].reshape(ny, nx)
+    vz = arr[:, 2].reshape(ny, nx)
+    verdicts = {
+        ext: checks.verify_asset(params, out / f"{tag}.{ext}", "terrain.contours")["passed"]
+        for ext in ("dxf", "obj", "json")
+    }
+    return {
+        "origin_z": float(contours._interp_centre(vx, vy, vz)),
+        "height_centre_m": meta["height_centre_m"],
+        "obj_datum_m": meta["obj_datum_m"],
+        "verdicts": verdicts,
+    }
+
+print(json.dumps({
+    "plain": run_case("plain", {}),
+    "resampled": run_case("resampled", {"resample-m": 7.0}),
+}))
+"""
+
+
+@requires_terrain_env
+def test_contours_obj_datum_zeroed_at_origin(tmp_path: Path) -> None:
+    res = _run_probe(tmp_path, OBJ_DATUM_PROBE)
+    for case in ("plain", "resampled"):
+        got = res[case]
+        assert abs(got["origin_z"]) < OBJ_ORIGIN_TOL
+        assert abs(got["height_centre_m"] - got["obj_datum_m"]) > DATUM_DIFF_MIN
+        assert got["height_centre_m"] > got["obj_datum_m"]
+        assert all(got["verdicts"].values())
