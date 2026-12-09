@@ -347,9 +347,10 @@ expect-layers = [
 - In `cad.sheets`, never expect the runner to silently rescale or grey out
   layers on its own: by default an overflowing sheet is refused naming the
   widest entity's layer and handle, the mm size needed and the largest fitting
-  scale in `1..2000` (set `fit = true` to rescale); only layers listed in
-  `dim-layers` are greyed; `$INSUNITS` must be set to a known unit (`in`,
-  `ft`, `mm`, `cm`, `m`); and no north arrow is drawn unless `C-NORTE` in the
-  DXF holds one. See `references/sheets.md`.
+  scale in `1..2000` (set `fit = true` to rescale); `color` defaults to `mono`
+  (black, with `grey` or `colour` available at piece or per-sheet level) and
+  only layers listed in `dim-layers` are greyed; `$INSUNITS` must be set to a
+  known unit (`in`, `ft`, `mm`, `cm`, `m`); and no north arrow is drawn unless
+  `C-NORTE` in the DXF holds one. See `references/sheets.md`.
 - Sources for the practices above — one row per source, with what was taken
   from it — are listed in references/sources.md.

@@ -52,11 +52,22 @@ the bounding box.
 
 ## Colours, `dim-layers` and symbols
 
-Layers keep their document colours and lineweights; only layers listed in
-`dim-layers` are forced to 50% grey (`#808080`). No layer is ever greyed based
-on the sheet title. The runner draws no north arrow, scale bar or extra symbol
-of its own — only what the DXF layers contain, plus the bottom title block
-(`project`, `title`, optional `code`, `paper` and `1:<scale>`).
+Print mode is controlled by `color` (`mono`, `grey`, or `colour`; default
+`mono`) at the piece level and optionally overridden per item in `sheets`
+(when omitted on a sheet, it inherits the piece-level `color`):
+
+- `mono` (default): every visible layer is plotted black (`#000000`) with its
+  own lineweight, except layers in `dim-layers` which are forced to 50% grey
+  (`#808080`).
+- `grey`: every visible layer is plotted in greyscale (`MONOCHROME_LIGHT_BG`),
+  with `dim-layers` forced to 50% grey.
+- `colour`: visible layers keep their DXF ACI/document colours, with
+  `dim-layers` forced to 50% grey.
+
+No layer is ever greyed based on the sheet title, and the receipt records each
+sheet's resolved `color`. The runner draws no north arrow, scale bar or extra
+symbol of its own — only what the DXF layers contain, plus the bottom title
+block (`project`, `title`, optional `code`, `paper` and `1:<scale>`).
 
 ## Example (`examples/sheets-demo.toml`)
 

@@ -1,5 +1,5 @@
 name = "cad"
-version = "0.5.0"
+version = "0.6.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -232,11 +232,22 @@ max_items = 4
 items = { type = "number", description = "Window coordinate in drawing units." }
 description = "Optional framing window [x0, y0, x1, y1] in drawing units; overrides entity extents."
 
+[capabilities.sheets.inputs.color]
+type = "enum"
+values = ["mono", "grey", "colour"]
+default = "mono"
+description = "Print mode: mono plots every layer black, grey plots greyscale, colour keeps ACI colours."
+
 [capabilities.sheets.inputs.sheets.items.dim-layers]
 type = "array"
 default = []
 items = { type = "string", description = "Layer name drawn in 50% grey." }
-description = "Layers rendered in 50% grey (#808080); all other visible layers use their own document colour."
+description = "Layers rendered in 50% grey (#808080); all other visible layers follow the sheet's color mode."
+
+[capabilities.sheets.inputs.sheets.items.color]
+type = "enum"
+values = ["mono", "grey", "colour"]
+description = "Per-sheet print mode overriding the piece-level color; inherits piece-level color when omitted."
 
 [capabilities.sheets.inputs.sheets.items.fit]
 type = "boolean"

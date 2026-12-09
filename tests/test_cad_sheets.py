@@ -13,6 +13,7 @@ from typing import Any
 import ezdxf
 import pytest
 from facetmedia import registry, schema
+from facetmedia.contract import FacetError
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "cad"
@@ -35,6 +36,9 @@ GREY_CHANNEL = 128.0 / 255.0
 HIGH_RGB = 0.9
 LOW_RGB = 0.1
 RGB_TOL = 0.02
+BLACK_MAX = 0.05
+CHROMA_SPREAD = 0.05
+MIN_COLOUR_PIXELS = 100
 
 
 def _is_grey(rgb: list[float]) -> bool:
@@ -43,6 +47,14 @@ def _is_grey(rgb: list[float]) -> bool:
 
 def _is_red(rgb: list[float]) -> bool:
     return rgb[0] > HIGH_RGB and rgb[1] < LOW_RGB and rgb[2] < LOW_RGB
+
+
+def _is_black(rgb: list[float]) -> bool:
+    return max(rgb) < BLACK_MAX
+
+
+def _is_chromatic(rgb: list[float]) -> bool:
+    return max(rgb) - min(rgb) > CHROMA_SPREAD
 
 
 requires_cad_env = pytest.mark.skipif(
@@ -191,6 +203,8 @@ def test_manifest_defines_sheets_capability_and_schema_validates_demo() -> None:
     piece = tomllib.loads((EXAMPLES / "sheets-demo.toml").read_text(encoding="utf-8"))
     validated = schema.validate(cap, piece["inputs"], EXAMPLES)
     assert len(validated["sheets"]) == TWO_SHEETS
+    assert validated["color"] == "mono"
+    assert "color" not in validated["sheets"][0]
     assert validated["sheets"][0]["state"] == "architectural"
     assert validated["sheets"][1]["fit"] is True
 
@@ -371,6 +385,7 @@ def inspect_sheet(title, dim_layers):
         "orientation": "landscape",
         "title": title,
         "dim-layers": dim_layers,
+        "color": "colour",
     }}
     spec = sheets._build_sheet_spec(1, raw, d, mm, archdraw.PLAN_STATES)
     fig = sheets.render_sheet_figure(ezdxf.readfile({str(dxf_path)!r}), spec, "Demo", mm)
@@ -406,6 +421,219 @@ print(json.dumps({{"greyed": greyed, "ungreyed": ungreyed}}))
     assert greyed["texts"] == []
     assert "Demo" in greyed["title_texts"]
     assert "1:50" in greyed["title_texts"]
+
+
+def _probe_color_cases(
+    tmp_path: Path, dxf_path: Path, cases: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Render color-mode cases in the cad venv; return spec color and artist rgbs."""
+    result = _run_cad_python(
+        tmp_path,
+        f"""
+import json
+import ezdxf
+import matplotlib.colors as mcolors
+import archdraw
+import sheets
+
+CASES = {cases!r}
+DXF = {str(dxf_path)!r}
+doc_mm = sheets.drawing_mm_per_unit(ezdxf.readfile(DXF))
+out = []
+for case in CASES:
+    doc = ezdxf.readfile(DXF)
+    raw = {{
+        "layers": case["layers"],
+        "scale": 50,
+        "paper": "A3",
+        "orientation": "landscape",
+        "title": "Probe",
+        "dim-layers": case.get("dim_layers", []),
+    }}
+    if "color" in case:
+        raw["color"] = case["color"]
+    spec = sheets._build_sheet_spec(1, raw, doc, doc_mm, archdraw.PLAN_STATES)
+    fig = sheets.render_sheet_figure(ezdxf.readfile(DXF), spec, "Demo", doc_mm)
+    ax = fig.axes[0]
+    rgbs = []
+    for line in ax.get_lines():
+        rgbs.append(list(mcolors.to_rgb(line.get_color())))
+    for patch in ax.patches:
+        rgbs.append(list(mcolors.to_rgb(patch.get_edgecolor())))
+    for col in ax.collections:
+        for arr in (col.get_edgecolor(), col.get_facecolor()):
+            for row in arr:
+                rgbs.append([float(row[0]), float(row[1]), float(row[2])])
+    out.append({{"color": spec.color, "rgbs": rgbs}})
+print(json.dumps(out))
+""",
+    )
+    assert isinstance(result, list)
+    return result
+
+
+@requires_cad_env
+def test_render_color_modes_mono_default_grey_and_override(tmp_path: Path) -> None:
+    """Mono default blacks every layer, grey is greyscale, per-sheet colour overrides."""
+    dxf_path = tmp_path / "modes.dxf"
+    doc = archdraw.new_drawing()
+    msp = doc.modelspace()
+    archdraw.wall_rings(msp, [(0, 0), (5, 0), (5, 4), (0, 4)], 0.15, closed=True)
+    msp.add_line((0, 2), (5, 2), dxfattribs={"layer": "A-EJES"})
+    msp.add_line((0, 0), (5, 4), dxfattribs={"layer": "S-COLUMNAS"})
+    msp.add_line((0, 4), (5, 0), dxfattribs={"layer": "L-VEGETACION"})
+    doc.saveas(dxf_path)
+
+    layers = ["A-EJES", "S-COLUMNAS", "L-VEGETACION", "A-MUROS"]
+    mono = _probe_color_cases(tmp_path, dxf_path, [{"layers": [name]} for name in layers])
+    for case in mono:
+        assert case["color"] == "mono"
+        assert len(case["rgbs"]) > 0
+        assert all(_is_black(rgb) for rgb in case["rgbs"])
+        assert not any(_is_chromatic(rgb) for rgb in case["rgbs"])
+
+    dimmed = _probe_color_cases(
+        tmp_path,
+        dxf_path,
+        [{"layers": ["A-EJES", "A-MUROS", "S-COLUMNAS"], "dim_layers": ["A-EJES"]}],
+    )[0]
+    assert dimmed["color"] == "mono"
+    assert any(_is_grey(rgb) for rgb in dimmed["rgbs"])
+    assert any(_is_black(rgb) for rgb in dimmed["rgbs"])
+    assert not any(_is_chromatic(rgb) for rgb in dimmed["rgbs"])
+
+    grey = _probe_color_cases(tmp_path, dxf_path, [{"layers": layers, "color": "grey"}])[0]
+    assert grey["color"] == "grey"
+    assert len(grey["rgbs"]) > 0
+    assert all(
+        abs(rgb[0] - rgb[1]) < RGB_TOL and abs(rgb[1] - rgb[2]) < RGB_TOL for rgb in grey["rgbs"]
+    )
+    shades = {tuple(round(channel, 2) for channel in rgb) for rgb in grey["rgbs"]}
+    assert len(shades) > 1
+
+    inputs = {
+        "dxf": str(dxf_path),
+        "name": "print-modes",
+        "project": "Demo",
+        "color": "mono",
+        "sheets": [
+            {
+                "layers": ["A-MUROS", "A-EJES"],
+                "scale": 50,
+                "paper": "A3",
+                "title": "Mono sheet",
+            },
+            {
+                "layers": ["A-MUROS", "A-EJES"],
+                "scale": 50,
+                "paper": "A3",
+                "title": "Colour sheet",
+                "color": "colour",
+            },
+        ],
+    }
+    _proc, run_res = _invoke_runner(tmp_path, "run", inputs=inputs)
+    assert run_res is not None
+    receipt_sheets = run_res["assets"][0]["properties"]["sheets"]
+    assert [entry["color"] for entry in receipt_sheets] == ["mono", "colour"]
+    assert run_res["assets"][1]["properties"]["color"] == "mono"
+    assert run_res["assets"][2]["properties"]["color"] == "colour"
+    out_dir = tmp_path / "out"
+    counts = _run_cad_python(
+        tmp_path,
+        f"""
+import json
+import matplotlib.image as mpimg
+
+counts = []
+for name in ["print-modes-1.png", "print-modes-2.png"]:
+    pixels = mpimg.imread({str(out_dir)!r} + "/" + name)[..., :3]
+    spread = pixels.max(axis=2) - pixels.min(axis=2)
+    counts.append(int((spread > 0.05).sum()))
+print(json.dumps(counts))
+""",
+    )
+    assert counts[0] == 0
+    assert counts[1] > MIN_COLOUR_PIXELS
+
+    with pytest.raises(ValueError, match="color"):
+        sheets._build_sheet_spec(
+            1,
+            {"layers": ["A-MUROS"], "scale": 50, "title": "Bad", "color": "sepia"},
+            doc,
+            sheets.drawing_mm_per_unit(doc),
+            archdraw.PLAN_STATES,
+        )
+    proc_bad, _ = _invoke_runner(
+        tmp_path, "run", inputs={**inputs, "color": "sepia"}, expect_ok=False
+    )
+    assert proc_bad.returncode != 0
+    assert "color" in proc_bad.stderr
+
+
+@requires_cad_env
+def test_color_schema_and_runner_default_grey_inheritance(tmp_path: Path) -> None:
+    """Manifest validates color enums; runner defaults omitted color and inherits grey."""
+    dxf_path = tmp_path / "inherit.dxf"
+    doc = archdraw.new_drawing()
+    msp = doc.modelspace()
+    archdraw.wall_rings(msp, [(0, 0), (5, 0), (5, 4), (0, 4)], 0.15, closed=True)
+    msp.add_line((0, 2), (5, 2), dxfattribs={"layer": "A-EJES"})
+    doc.saveas(dxf_path)
+
+    cap = registry.load_registry(ROOT).capability("cad.sheets")
+    base_inputs: dict[str, Any] = {
+        "dxf": str(dxf_path),
+        "name": "inherit",
+        "project": "Demo",
+        "color": "grey",
+        "sheets": [
+            {"layers": ["A-MUROS", "A-EJES"], "scale": 50, "paper": "A3", "title": "Grey"},
+            {
+                "layers": ["A-MUROS", "A-EJES"],
+                "scale": 50,
+                "paper": "A3",
+                "title": "Colour",
+                "color": "colour",
+            },
+        ],
+    }
+    validated = schema.validate(cap, base_inputs, tmp_path)
+    assert validated["color"] == "grey"
+    assert "color" not in validated["sheets"][0]
+    assert validated["sheets"][1]["color"] == "colour"
+
+    with pytest.raises(FacetError) as exc_piece:
+        schema.validate(cap, {**base_inputs, "color": "sepia"}, tmp_path)
+    assert "color" in (exc_piece.value.hint or "")
+    bad_sheet = {**base_inputs["sheets"][0], "color": "sepia"}
+    with pytest.raises(FacetError) as exc_sheet:
+        schema.validate(cap, {**base_inputs, "sheets": [bad_sheet]}, tmp_path)
+    assert "color" in (exc_sheet.value.hint or "")
+
+    _proc, run_res = _invoke_runner(tmp_path, "run", inputs=base_inputs)
+    assert run_res is not None
+    assert [entry["color"] for entry in run_res["assets"][0]["properties"]["sheets"]] == [
+        "grey",
+        "colour",
+    ]
+    out_dir = tmp_path / "out"
+    counts = _run_cad_python(
+        tmp_path,
+        f"""
+import json
+import matplotlib.image as mpimg
+
+counts = []
+for name in ["inherit-1.png", "inherit-2.png"]:
+    pixels = mpimg.imread({str(out_dir)!r} + "/" + name)[..., :3]
+    spread = pixels.max(axis=2) - pixels.min(axis=2)
+    counts.append(int((spread > 0.05).sum()))
+print(json.dumps(counts))
+""",
+    )
+    assert counts[0] == 0
+    assert counts[1] > MIN_COLOUR_PIXELS
 
 
 @requires_cad_env
@@ -548,6 +776,10 @@ def test_bundled_sheets_demo_runs_and_verifies(tmp_path: Path) -> None:
         "sheets-demo.pdf",
         "sheets-demo-1.png",
         "sheets-demo-2.png",
+    ]
+    assert [entry["color"] for entry in run_res["assets"][0]["properties"]["sheets"]] == [
+        "mono",
+        "mono",
     ]
     out_dir = tmp_path / "out"
     assets = [out_dir / item["file"] for item in run_res["assets"]]

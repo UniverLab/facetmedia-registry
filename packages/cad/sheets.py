@@ -65,6 +65,8 @@ MM_PER_INCH = 25.4
 POINTS_PER_INCH = 72.0
 SHEET_DPI = 150
 DIM_GREY = "#808080"
+MONO_BLACK = "#000000"
+VALID_COLORS = ("mono", "grey", "colour")
 PDF_SIZE_TOL_MM = 0.5
 PNG_SIZE_TOL_PX = 2
 FIT_EPS = 1e-6
@@ -116,6 +118,7 @@ class SheetSpec:
     asked_scale: int
     used_scale: int
     frame: tuple[float, float, float, float]
+    color: str = "mono"
 
 
 def _archdraw() -> Any:
@@ -355,6 +358,7 @@ def _build_sheet_spec(
     doc: Any,
     mm_per_unit: float,
     plan_states: Mapping[str, Sequence[str]],
+    default_color: str = "mono",
 ) -> SheetSpec:
     """Resolve and validate one sheet entry against ``doc``."""
     title = str(raw.get("title") or "").strip()
@@ -394,6 +398,9 @@ def _build_sheet_spec(
     used_scale = _select_scale(scale_ctx, asked_scale, fit, frame, boxes)
     dim_raw = raw.get("dim-layers") or []
     dim_layers = {str(name).casefold() for name in dim_raw}
+    color = str(raw.get("color") or default_color)
+    if color not in VALID_COLORS:
+        raise ValueError(f"sheet {index} ({title!r}): unknown color {color!r}")
     return SheetSpec(
         index=index,
         title=title,
@@ -409,6 +416,7 @@ def _build_sheet_spec(
         asked_scale=asked_scale,
         used_scale=used_scale,
         frame=frame,
+        color=color,
     )
 
 
@@ -418,6 +426,7 @@ def _sheet_frontend(
     backend: Any,
     cfg: Any,
     dim_layers: set[str],
+    color_mode: str = "mono",
 ) -> Any:
     """Build an ezdxf Frontend that forces ``DIM_GREY`` on ``dim_layers`` only."""
 
@@ -439,6 +448,8 @@ def _sheet_frontend(
         def override_properties(self, _entity: Any, properties: Any) -> None:
             if self._dim_depth > 0 or properties.layer.casefold() in dim_layers:
                 properties.color = DIM_GREY
+            elif color_mode == "mono":
+                properties.color = MONO_BLACK
 
     return _DimFrontend()
 
@@ -543,14 +554,18 @@ def render_sheet_figure(
         ]
     )
     ax.set_facecolor("white")
+    if spec.color == "grey":
+        color_policy = config.ColorPolicy.MONOCHROME_LIGHT_BG
+    else:
+        color_policy = config.ColorPolicy.COLOR
     cfg = config.Configuration(
         background_policy=config.BackgroundPolicy.WHITE,
-        color_policy=config.ColorPolicy.COLOR,
+        color_policy=color_policy,
         lineweight_policy=config.LineweightPolicy.ABSOLUTE,
     )
     ctx = drawing.RenderContext(doc)
     backend = draw_mpl.MatplotlibBackend(ax, adjust_figure=False)
-    frontend = _sheet_frontend(drawing, ctx, backend, cfg, spec.dim_layers)
+    frontend = _sheet_frontend(drawing, ctx, backend, cfg, spec.dim_layers, spec.color)
     frontend.draw_layout(
         doc.modelspace(),
         finalize=True,
@@ -600,6 +615,7 @@ def _sheet_summary_record(spec: SheetSpec) -> dict[str, Any]:
         "scale_used": spec.used_scale,
         "layers": list(spec.layers),
         "dim_layers": sorted(spec.dim_layers),
+        "color": spec.color,
     }
     if spec.code is not None:
         entry["code"] = spec.code
@@ -630,9 +646,12 @@ def run_sheets(
     doc = ezdxf.readfile(dxf_path)
     mm_per_unit = drawing_mm_per_unit(doc)
     plan_states = _archdraw().PLAN_STATES
+    default_color = str(params.get("color", "mono"))
+    if default_color not in VALID_COLORS:
+        raise ValueError(f"unknown color {default_color!r}")
 
     specs = [
-        _build_sheet_spec(index, item, doc, mm_per_unit, plan_states)
+        _build_sheet_spec(index, item, doc, mm_per_unit, plan_states, default_color)
         for index, item in enumerate(raw_sheets, start=1)
     ]
 
