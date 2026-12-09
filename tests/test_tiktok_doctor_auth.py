@@ -410,9 +410,10 @@ def test_doctor_full_names_a_missing_scope_grant(tmp_path: Path, fake: FakeTikTo
     fake.missing_scope = True
     result = RUNNER.runner._verbs["doctor"](_req("doctor", tmp_path, depth="full"))
     checks = {check["name"]: check for check in result["checks"]}
-    assert checks["session"]["ok"] is False
-    assert "video.upload" in checks["session"]["detail"]
-    assert checks["session"]["fix"]
+    assert checks["session"]["ok"] is True
+    assert "signed in as Laboratorio" in checks["session"]["detail"]
+    assert "inbox upload" in checks["session"]["detail"]
+    assert checks["session"]["fix"] == ""
     assert fake.refreshes == 0
 
 

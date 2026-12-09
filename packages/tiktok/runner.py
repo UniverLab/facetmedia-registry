@@ -220,7 +220,20 @@ def _creator_handle(creator: Mapping[str, Any]) -> str:
 
 def _account() -> tuple[str, str]:
     """The account's handle and a working token, refreshing once on expiry."""
-    creator, access = _with_token(tiktok_client.creator_info)
+    user, access = _with_token(tiktok_client.user_info)
+    try:
+        creator = tiktok_client.creator_info(access)
+    except TikTokError as exc:
+        if tiktok_client.SCOPE_MISSING in exc.error:
+            name = (
+                str(user.get("display_name") or user.get("open_id") or "")
+                if isinstance(user, Mapping)
+                else ""
+            )
+            if not name:
+                raise ValueError("the account read no handle") from exc
+            return name, access
+        raise ValueError(f"TikTok refused: {exc}") from exc
     if not isinstance(creator, dict):
         raise ValueError("the account read no creator")
     return _creator_handle(creator), access
@@ -228,7 +241,9 @@ def _account() -> tuple[str, str]:
 
 def _profile_url(handle: str) -> str:
     """The account's public profile URL: a draft has no URL of its own."""
-    return f"https://www.tiktok.com/{handle}"
+    return (
+        f"https://www.tiktok.com/{handle}" if handle.startswith("@") else "https://www.tiktok.com/"
+    )
 
 
 def _dry_run_video(path: Path) -> tuple[list[str], list[str]]:
@@ -436,11 +451,12 @@ def _doctor_secrets() -> list[dict[str, Any]]:
 
 
 def _doctor_session() -> dict[str, Any]:
-    """Read the account and prove the video.upload grant, refreshing once.
+    """Read the account and creator info when granted, refreshing once.
 
     The refresh rides the store-back mechanism, so a rotated token is
-    kept; the user read names the account and the creator read proves the
-    grant, since TikTok answers it only to a video.upload token.
+    kept; user_info verifies the session while creator_info (which
+    requires video.publish) upgrades the label with the @handle when
+    available.
     """
     try:
         outcome, _ = _with_token(tiktok_client.user_info)
@@ -454,9 +470,8 @@ def _doctor_session() -> dict[str, Any]:
         if tiktok_client.SCOPE_MISSING in str(exc):
             return _check(
                 "session",
-                False,
-                f"signed in as {name}: the video.upload scope was not granted",
-                "approve video.upload for the app, then run facet auth tiktok",
+                True,
+                f"signed in as {name} (inbox upload)",
             )
         return _check("session", False, str(exc), "facet auth tiktok")
     if not isinstance(creator, dict):

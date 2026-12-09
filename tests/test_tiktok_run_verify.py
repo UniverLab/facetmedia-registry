@@ -224,7 +224,7 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     files: dict[str, Path], fake: FakeTikTok
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "TikTok", "version": "0.1.7"}
+    assert result["tool"] == {"name": "TikTok", "version": "0.1.8"}
     post = result["post"]
     assert post["network"] == "tiktok"
     assert post["account"] == "@lab"
@@ -236,6 +236,21 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     assert len(fake.chunks) == 1
     assert fake.chunks[0]["mime"] == "video/mp4"
     assert (fake.chunks[0]["first"], fake.chunks[0]["last"]) == (0, 63)
+
+
+def test_run_video_falls_back_to_user_info_on_scope_miss(
+    files: dict[str, Path], fake: FakeTikTok
+) -> None:
+    fake.info_error = TikTokError(
+        "creator_info", 401, "scope_not_authorized: video.publish required"
+    )
+    result = RUNNER.runner._verbs["run"](_req("run", files))
+    post = result["post"]
+    assert post["network"] == "tiktok"
+    assert post["account"] == "Laboratorio"
+    assert post["state"] == "draft"
+    assert post["posts"] == [{"id": "v_inbox_file~v2.1", "url": "https://www.tiktok.com/"}]
+    assert fake.refreshed == []
 
 
 STREAMED = 25
