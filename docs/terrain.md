@@ -1,6 +1,6 @@
 # terrain
 
-User-facing notes for the `terrain` package: how `terrain.contours` turns Copernicus DEM GLO-30 elevation data around a site centre into contour lines and a terrain mesh, and how `terrain.parcel` turns coordinates, KML or GeoJSON into a parcel boundary. Both project coordinates with `pyproj` to the UTM zone of the centre (or a caller-chosen projected `epsg` such as `9377`) and shift them so the centre (or the chosen `origin`) is `(0, 0)` in metres on the architectural layer standard, so a parcel and its contours overlay in the same DXF drawing.
+User-facing notes for the `terrain` package: how `terrain.contours` turns Copernicus DEM GLO-30 elevation data around a site centre into contour lines and a terrain mesh, and how `terrain.parcel` turns coordinates, KML or GeoJSON into a parcel boundary. Both project coordinates with `pyproj` to the UTM zone of the centre (or a caller-chosen projected `epsg` such as `9377`, or for `terrain.parcel` a projected EPSG declared in a GeoJSON `crs` member) and shift them so the centre (or the chosen `origin`) is `(0, 0)` in metres on the architectural layer standard, so a parcel and its contours overlay in the same DXF drawing.
 
 ## `terrain.contours`
 
@@ -45,9 +45,9 @@ Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` o
 | `dxf` | path | existing DXF to add the boundary to | a new `archdraw` drawing |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
 
-The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` and asset properties hold the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is passed or the GeoJSON declares a projected CRS; an unknown or non-projected `epsg` fails with `ValueError`).
+The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` and asset properties hold the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is passed or the GeoJSON declares a projected CRS with an EPSG code; an unknown or non-projected `epsg` fails with `ValueError`).
 
-To place the parcel on the same drawing as the contours, pass the contours' `<name>.dxf` as `dxf`, set `origin` equal to the contours' `lat` and `lon`, and pass the same `epsg` if used — without `origin` the parcel centres on its own centroid and without matching `epsg` the projections differ, so the two drawings will not line up.
+To place the parcel on the same drawing as the contours, pass the contours' `<name>.dxf` as `dxf`, set `origin` equal to the contours' `lat` and `lon`, and ensure both use the same `epsg` (for example, passing the GeoJSON's declared projected EPSG to `terrain.contours` or overriding `epsg` on `terrain.parcel`) — without `origin` the parcel centres on its own centroid and without matching `epsg` the projections differ, so the two drawings will not line up.
 
 `verify` audits the DXF and checks the `C-LOTE` layer and the json agreement as for `contours`.
 
