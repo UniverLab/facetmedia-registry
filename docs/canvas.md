@@ -70,6 +70,7 @@ By default, canvas Y increases downward from `origin` (`(y - origin[1]) / scale`
 - `canvas.review` records `"y_up"` (`true` or `false`) on every saved round.
 - When `y-up` is omitted on `canvas.marks`, it inherits the picked round's `"y_up"` (or `false` if the round has none). Passing `y-up = true` or `y-up = false` overrides the round value.
 - When effective `y_up` is `true`, Y coordinates are `(origin[1] - y) / scale` rounded to 3 decimals, `bbox` stays ordered `[[min_x, min_y], [max_x, max_y]]`, and `<name>.marks.json` records `"y_up"`.
+- A non-boolean `y-up` on `canvas.marks` is refused (`y-up is <value>: boolean`).
 
 ## Verification
 
