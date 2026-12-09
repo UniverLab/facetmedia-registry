@@ -32,6 +32,9 @@ only.
 | `origin` | array | no | `[0, 0]` | the `[x, y]` canvas pixel that reads as 0 |
 | `theme` | enum | no | `dark` | canvas colour theme: `dark` or `light` |
 | `y-up` | boolean | no | `false` | when `true`, record `y_up = true` on every saved round for Y-up plan coordinates |
+| `grid-x` | array | no | `[]` | vertical grid axes at X coordinates in `unit` (`[{label, at}]`); draws locked dashed axis lines and labels (`ag-grid-*` ids) |
+| `grid-y` | array | no | `[]` | horizontal grid axes at Y coordinates in `unit` (`[{label, at}]`); draws locked dashed axis lines and labels (`ag-grid-*` ids) |
+| `grid-snap` | number | no | `0.5` | distance tolerance in `unit` within which a coordinate is considered on an axis (`>= 0`) |
 
 Omit `image` for a scene-only review: the person edits the vector
 elements directly (`examples/scene-review.toml` loads
@@ -42,7 +45,7 @@ object with an `elements` list (and, when present, a `files` dict).
 The run prints the session address and waits until the person presses
 `Done` or the server has been idle for 30 minutes. Every saved round
 lands in `<name>.review.json` (`image`, `scene` when set, `rounds` with
-`round`, `saved_at`, `unit`, `scale`, `origin`, `y_up`, `elements`, `png`), at
+`round`, `saved_at`, `unit`, `scale`, `origin`, `y_up`, `grid`, `elements`, `png`), at
 most the newest 20 rounds, plus one `<name>-<round>.png` each. The page
 offers `Save round`, `Done` and `Clear` (which empties only the unsaved
 marks: locked elements, saved rounds and the loaded scene elements
@@ -69,6 +72,10 @@ Each mark is `{"id", "kind", "author", "text", "bbox", "points"}` where
 `x` and `y` for arrows, lines and strokes), and every coordinate is
 `(pixel - origin) / scale` rounded to 3 decimals (or `(origin[1] - y) / scale`
 for Y when `y_up` is true; `<name>.marks.json` also records `"y_up"`).
+Injected reference grid overlays (`ag-grid-*` ids) are skipped from
+`marks`; when the round carries a non-empty `grid`, each mark also
+carries `"ref"` (`{"x", "y", "label"}` from its `bbox` midpoint) and
+`<name>.marks.json` includes `"grid"`.
 
 The gallery shows a `Mark up` button on every image card while this
 package is installed: it starts the same server beside the asset and

@@ -30,6 +30,10 @@ SIZE_LIMIT_MB = 6
 PAIR_AXES = 2
 #: Two canvas pixels per unit in the validation piece.
 SCALE = 2
+#: Default snap distance in unit for reference grid axes.
+DEFAULT_GRID_SNAP = 0.5
+#: Custom snap distance used when validating a grid-enabled piece.
+CUSTOM_GRID_SNAP = 0.25
 
 
 def _vendor_bytes() -> int:
@@ -43,7 +47,7 @@ def test_the_registry_lists_canvas() -> None:
 
 def test_the_package_is_a_light_stdlib_python_env() -> None:
     assert MANIFEST["name"] == "canvas"
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.3.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["engine"]["type"] == "python-env"
@@ -73,7 +77,32 @@ def test_review_opens_any_image_for_a_person() -> None:
     assert REVIEW["preview_tool"] == {"label": "Mark up", "accepts": ["image"]}
     assert REVIEW["i18n"]["es"]["summary"]
     inputs = REVIEW["inputs"]
-    assert set(inputs) == {"image", "scene", "name", "unit", "scale", "origin", "theme", "y-up"}
+    assert set(inputs) == {
+        "image",
+        "scene",
+        "name",
+        "unit",
+        "scale",
+        "origin",
+        "theme",
+        "y-up",
+        "grid-x",
+        "grid-y",
+        "grid-snap",
+    }
+    assert inputs["grid-x"]["type"] == "array" and inputs["grid-x"]["default"] == []
+    assert inputs["grid-x"]["items"]["label"]["type"] == "string"
+    assert inputs["grid-x"]["items"]["label"]["required"] is True
+    assert inputs["grid-x"]["items"]["at"]["type"] == "number"
+    assert inputs["grid-x"]["items"]["at"]["required"] is True
+    assert inputs["grid-y"]["type"] == "array" and inputs["grid-y"]["default"] == []
+    assert inputs["grid-y"]["items"]["label"]["type"] == "string"
+    assert inputs["grid-y"]["items"]["label"]["required"] is True
+    assert inputs["grid-y"]["items"]["at"]["type"] == "number"
+    assert inputs["grid-y"]["items"]["at"]["required"] is True
+    assert inputs["grid-snap"]["type"] == "number"
+    assert inputs["grid-snap"]["default"] == DEFAULT_GRID_SNAP
+    assert inputs["grid-snap"]["min"] == 0
     assert inputs["y-up"]["type"] == "boolean" and inputs["y-up"]["default"] is False
     assert inputs["image"]["type"] == "path" and inputs["image"]["required"] is False
     assert inputs["scene"]["type"] == "path" and inputs["scene"]["required"] is False
@@ -138,6 +167,25 @@ def test_a_scene_only_review_piece_validates(tmp_path: Path) -> None:
     values = validate(facet_capability("canvas.review"), piece, tmp_path)
     assert values["scene"].endswith("scene.excalidraw")
     assert values.get("image") is None
+
+
+def test_a_review_piece_with_reference_grid_validates(tmp_path: Path) -> None:
+    """Facet accepts top-level grid-x, grid-y, and grid-snap inputs."""
+    (tmp_path / "plan.svg").write_text("<svg/>", encoding="utf-8")
+    piece = {
+        "image": "plan.svg",
+        "name": "plan",
+        "unit": "m",
+        "scale": 50,
+        "y-up": True,
+        "grid-x": [{"label": "1", "at": 0.0}, {"label": "2", "at": 6.0}],
+        "grid-y": [{"label": "A", "at": 0.0}, {"label": "B", "at": 4.0}],
+        "grid-snap": CUSTOM_GRID_SNAP,
+    }
+    values = validate(facet_capability("canvas.review"), piece, tmp_path)
+    assert values["grid-x"] == [{"label": "1", "at": 0.0}, {"label": "2", "at": 6.0}]
+    assert values["grid-y"] == [{"label": "A", "at": 0.0}, {"label": "B", "at": 4.0}]
+    assert values["grid-snap"] == CUSTOM_GRID_SNAP
 
 
 def test_the_build_pins_every_version() -> None:

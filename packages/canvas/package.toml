@@ -1,5 +1,5 @@
 name = "canvas"
-version = "0.2.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Excalidraw (drawing surface) · UniverLab (review server)"
@@ -87,6 +87,42 @@ description = "Canvas colour theme: dark or light."
 type = "boolean"
 default = false
 description = "When true, record y_up = true on every saved round so canvas.marks flips Y upward for plan coordinates."
+
+[capabilities.review.inputs.grid-x]
+type = "array"
+default = []
+description = "Vertical grid axes at X coordinates in unit; draws locked dashed axis lines and labels (ag-grid-* ids)."
+
+[capabilities.review.inputs.grid-x.items.label]
+type = "string"
+required = true
+description = "Axis label (for example 1)."
+
+[capabilities.review.inputs.grid-x.items.at]
+type = "number"
+required = true
+description = "Axis position in unit."
+
+[capabilities.review.inputs.grid-y]
+type = "array"
+default = []
+description = "Horizontal grid axes at Y coordinates in unit; draws locked dashed axis lines and labels (ag-grid-* ids)."
+
+[capabilities.review.inputs.grid-y.items.label]
+type = "string"
+required = true
+description = "Axis label (for example A)."
+
+[capabilities.review.inputs.grid-y.items.at]
+type = "number"
+required = true
+description = "Axis position in unit."
+
+[capabilities.review.inputs.grid-snap]
+type = "number"
+default = 0.5
+min = 0
+description = "Distance tolerance in unit within which a coordinate is considered on an axis."
 
 [capabilities.review.preview]
 viewer = "generic"

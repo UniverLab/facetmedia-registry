@@ -73,6 +73,7 @@ class ReviewOptions:
     origin: list[float] = dataclasses.field(default_factory=lambda: [0.0, 0.0])
     theme: str = "dark"
     y_up: bool = False
+    grid: dict[str, Any] | None = None
 
 
 def run_review(
@@ -102,6 +103,7 @@ def run_review(
             list(opts.origin),
             real_scene.name if real_scene is not None else None,
             opts.y_up,
+            opts.grid,
         ),
         token,
         port=free_port(),

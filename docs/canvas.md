@@ -16,6 +16,9 @@ User-facing notes for the `canvas` package: `canvas.review` (marking up an image
 | `origin` | array | no | `[0, 0]` | `[x, y]` canvas pixel that reads as `0` |
 | `theme` | enum | no | `dark` | `dark` or `light` |
 | `y-up` | boolean | no | `false` | when `true`, records `y_up = true` on every saved round so `canvas.marks` flips Y upward for plan coordinates |
+| `grid-x` | array | no | `[]` | vertical grid axes at X coordinates in `unit` (`[{label, at}]`); draws locked dashed axis lines and labels (`ag-grid-*` ids) and stores the grid on every saved round |
+| `grid-y` | array | no | `[]` | horizontal grid axes at Y coordinates in `unit` (`[{label, at}]`); draws locked dashed axis lines and labels (`ag-grid-*` ids) and stores the grid on every saved round |
+| `grid-snap` | number | no | `0.5` | distance tolerance in `unit` within which a coordinate is considered on an axis (`>= 0`) |
 
 Example piece with light mode selected:
 
@@ -71,6 +74,42 @@ By default, canvas Y increases downward from `origin` (`(y - origin[1]) / scale`
 - When `y-up` is omitted on `canvas.marks`, it inherits the picked round's `"y_up"` (or `false` if the round has none). Passing `y-up = true` or `y-up = false` overrides the round value.
 - When effective `y_up` is `true`, Y coordinates are `(origin[1] - y) / scale` rounded to 3 decimals, `bbox` stays ordered `[[min_x, min_y], [max_x, max_y]]`, and `<name>.marks.json` records `"y_up"`.
 - A non-boolean `y-up` on `canvas.marks` is refused (`y-up is <value>: boolean`).
+
+## Reference grid (`grid-x`, `grid-y`, `grid-snap`)
+
+For plan sheets with structural axes, pass `grid-x` and/or `grid-y` (lists of `{label, at}` objects in `unit`) and optionally `grid-snap` (default `0.5`) on `canvas.review`:
+
+```toml
+capability = "canvas.review"
+
+[inputs]
+image = "plan.svg"
+name = "plan"
+unit = "m"
+scale = 50.0
+y-up = true
+grid-snap = 0.5
+
+[[inputs.grid-x]]
+label = "1"
+at = 0.0
+
+[[inputs.grid-x]]
+label = "2"
+at = 6.0
+
+[[inputs.grid-y]]
+label = "A"
+at = 0.0
+
+[[inputs.grid-y]]
+label = "B"
+at = 4.0
+```
+
+- Each axis draws one locked dashed line plus a bubble label on the canvas; their ids start with `ag-grid-`, so a save keeps them and `canvas.marks` never reports them as marks. When either `grid-x` or `grid-y` is non-empty, the sorted grid (`{"x", "y", "snap"}`) is recorded as `"grid"` on every saved round.
+- With a grid on the round, each mark in `canvas.marks` carries `"ref"` from its `bbox` midpoint (`cx`, `cy`): `{"x": x_ref, "y": y_ref, "label": human_label}`. Each side is `{"axis", "offset", "between"}`: the nearest axis when within `snap` (`between` is `null`), the bracketing pair when strictly between two axes, or the nearest axis with its offset past the outer axes. Labels read `"on axis 2, on axis A"`, `"axis 2 + 0.30 m, on axis A"`, or `"bay 1-2 / A-B"` when between on both sides.
+- Malformed grid inputs (non-list `grid-x`/`grid-y`, axes without a string `label` and a number `at`, or a negative `grid-snap`) are refused; `grid-snap` defaults to `0.5`. Rounds saved without `grid-x` or `grid-y` record `"grid": null` and keep the old `marks` shape: no `"ref"`, no `"grid"`.
 
 ## Verification
 

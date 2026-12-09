@@ -86,7 +86,46 @@ def _params_review(
     if theme not in ("dark", "light"):
         raise ValueError(f"theme is {theme!r}: dark or light")
     y_up = bool(params.get("y-up", False))
-    return image, scene, name, review.ReviewOptions(unit, number, points, theme, y_up)
+    grid = _params_grid(params.get("grid-x"), params.get("grid-y"), params.get("grid-snap"))
+    return image, scene, name, review.ReviewOptions(unit, number, points, theme, y_up, grid)
+
+
+def _params_grid(raw_x: Any, raw_y: Any, raw_snap: Any) -> dict[str, Any] | None:
+    """The review piece's grid, normalized: sorted axes, defaulted snap."""
+    x_axes = _grid_axes(raw_x, "grid-x")
+    y_axes = _grid_axes(raw_y, "grid-y")
+    snap = _grid_snap(raw_snap)
+    if not x_axes and not y_axes:
+        return None
+    return {"x": x_axes, "y": y_axes, "snap": snap}
+
+
+def _grid_axes(raw: Any, key: str) -> list[dict[str, Any]]:
+    """One grid direction's axes, sorted by position, refused when misshapen."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(f"{key} is {raw!r}: a list of label/at axes")
+    axes: list[dict[str, Any]] = []
+    for item in raw:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("label"), str)
+            or isinstance(item.get("at"), bool)
+            or not isinstance(item.get("at"), int | float)
+        ):
+            raise ValueError(f"{key} holds {item!r}: axes with a string label and a number at")
+        axes.append({"label": str(item["label"]), "at": float(item["at"])})
+    return sorted(axes, key=lambda axis: axis["at"])
+
+
+def _grid_snap(raw: Any) -> float:
+    """The grid's snap tolerance, defaulted to 0.5 and refused when negative."""
+    if raw is None:
+        return 0.5
+    if isinstance(raw, bool) or not isinstance(raw, int | float) or raw < 0:
+        raise ValueError(f"grid-snap is {raw!r}: zero or above")
+    return float(raw)
 
 
 def _origin(origin: Any) -> list[float]:

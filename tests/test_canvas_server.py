@@ -430,3 +430,111 @@ def test_nothing_names_cors(session: server.CanvasServer) -> None:
     for path in ("/health", f"/?token={TOKEN}"):
         _, _, headers = _fetch(session, path)
         assert not [key for key in headers if key.lower().startswith("access-control-")]
+
+
+#: A sorted reference grid: x axes 1/2 at 0/4, y axes A/B at 0/8.
+GRID = {
+    "x": [{"label": "1", "at": 0}, {"label": "2", "at": 4}],
+    "y": [{"label": "A", "at": 0}, {"label": "B", "at": 8}],
+    "snap": 0.5,
+}
+
+
+@pytest.fixture()
+def grid_session(tmp_path: Path) -> Any:
+    """A live image-only session whose store carries the reference grid."""
+    image = tmp_path / "shot.svg"
+    image.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="6"></svg>',
+        encoding="utf-8",
+    )
+    store = server.ReviewStore(
+        tmp_path, "shot", image.name, "m", 1.0, [0.0, 0.0], None, False, dict(GRID)
+    )
+    app = server.CanvasServer(image, store, TOKEN, port=0)
+    thread = app.start_background()
+    yield app
+    app.finish()
+    app.shutdown()
+    thread.join(timeout=10)
+
+
+def _scene_ids(app: server.CanvasServer) -> tuple[int, dict[str, Any]]:
+    """The ``/scene`` payload of one session, decoded as id-keyed elements."""
+    status, raw, _ = _fetch(app, "/scene", VIA_HEADER)
+    assert status == HTTPStatus.OK
+    payload = json.loads(raw)
+    return status, {item["id"]: item for item in payload["elements"]}
+
+
+def test_the_scene_serves_grid_elements_without_a_scene(
+    grid_session: server.CanvasServer,
+) -> None:
+    _, page_raw, _ = _fetch(grid_session, "/", VIA_ADDRESS)
+    assert b'<meta name="canvas-has-scene" content="1" />' in page_raw
+    _, by_id = _scene_ids(grid_session)
+    assert set(by_id) == {
+        "ag-grid-x-1",
+        "ag-grid-x-1-label",
+        "ag-grid-x-2",
+        "ag-grid-x-2-label",
+        "ag-grid-y-A",
+        "ag-grid-y-A-label",
+        "ag-grid-y-B",
+        "ag-grid-y-B-label",
+    }
+    line = by_id["ag-grid-x-2"]
+    assert line["type"] == "line" and line["locked"] is True
+    assert line["strokeStyle"] == "dashed" and line["x"] == GRID["x"][1]["at"]
+    assert by_id["ag-grid-x-2-label"]["text"] == "2"
+    bar = by_id["ag-grid-y-B"]
+    assert bar["type"] == "line" and bar["locked"] is True
+    assert bar["strokeStyle"] == "dashed" and bar["y"] == GRID["y"][1]["at"]
+    assert by_id["ag-grid-y-A-label"]["text"] == "A"
+
+
+def test_the_scene_appends_grid_elements_after_a_loaded_scene(
+    tmp_path: Path,
+) -> None:
+    """A scene file's own elements come first, then the grid overlay."""
+    scene_path = tmp_path / "loaded.excalidraw"
+    scene_path.write_text(SCENE_TEXT, encoding="utf-8")
+    store = server.ReviewStore(
+        tmp_path, "shot", None, "m", 2.0, [10.0, 20.0], scene_path.name, True, dict(GRID)
+    )
+    app = server.CanvasServer(None, store, TOKEN, port=0, scene_path=scene_path)
+    thread = app.start_background()
+    try:
+        _, by_id = _scene_ids(app)
+        assert by_id["ag-box-1"]["type"] == "rectangle"
+        assert by_id["ag-grid-x-2"]["x"] == 10.0 + 4 * 2.0
+        assert by_id["ag-grid-y-B"]["y"] == 20.0 - 8 * 2.0
+    finally:
+        app.finish()
+        app.shutdown()
+        thread.join(timeout=10)
+
+
+def test_saving_keeps_grid_ids_and_records_the_grid(
+    grid_session: server.CanvasServer,
+) -> None:
+    status, _ = _save(
+        grid_session,
+        [
+            {"id": "ag-grid-x-1", "type": "line", "x": 0, "y": 1},
+            {"id": "ag-new", "type": "rectangle", "x": 3, "y": 4},
+        ],
+    )
+    assert status == HTTPStatus.OK
+    stored = json.loads((grid_session.store.directory / "shot.review.json").read_text())
+    assert [element["id"] for element in stored["rounds"][0]["elements"]] == [
+        "ag-grid-x-1",
+        "m-new",
+    ]
+    assert stored["rounds"][0]["grid"] == GRID
+
+
+def test_rounds_without_a_grid_record_a_null_grid(session: server.CanvasServer) -> None:
+    assert _save(session, [])[0] == HTTPStatus.OK
+    stored = json.loads((session.store.directory / "shot.review.json").read_text())
+    assert stored["rounds"][0]["grid"] is None

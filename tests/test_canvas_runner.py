@@ -817,3 +817,128 @@ def test_doctor_checks_vendor_and_serves(tmp_path: Path) -> None:
     )
     assert full.returncode == 0, full.stdout + full.stderr
     assert all(check["ok"] for check in _result(out)["checks"])
+
+
+def _get_scene(base: str, token: str) -> dict[str, Any]:
+    """The ``/scene`` payload of a live review, through the token header."""
+    request = urllib.request.Request(base + "/scene", headers={"X-Facet-Token": token})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read())
+
+
+def test_review_run_with_grid_injects_locked_axes_and_saves_them(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    origin_x, origin_y, scale = 10.0, 20.0, 2.0
+    input_path = out / "request.json"
+    result_path = out / "result.json"
+    input_path.write_text(
+        json.dumps(
+            _request(
+                "run",
+                "canvas.review",
+                out,
+                piece,
+                {
+                    "image": str(piece / "sample.svg"),
+                    "name": "sample",
+                    "origin": [origin_x, origin_y],
+                    "scale": scale,
+                    "y-up": True,
+                    "grid-x": [{"label": "2", "at": 10}, {"label": "1", "at": 0}],
+                    "grid-y": [{"label": "B", "at": 10}, {"label": "A", "at": 0}],
+                    "grid-snap": 0.25,
+                },
+            )
+        ),
+        encoding="utf-8",
+    )
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            str(RUNNER),
+            "run",
+            "--input",
+            str(input_path),
+            "--result",
+            str(result_path),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=_environment(stub),
+        cwd=out,
+    )
+    try:
+        announced = _announced_url(process)
+        base, _, query = announced.partition("?")
+        token = query[len("token=") :]
+        _wait_healthy(base)
+        scene = _get_scene(base, token)
+        by_id = {item["id"]: item for item in scene["elements"]}
+        line = by_id["ag-grid-x-2"]
+        assert line["type"] == "line" and line["locked"] is True
+        assert line["strokeStyle"] == "dashed" and line["x"] == origin_x + 10 * scale
+        assert by_id["ag-grid-x-2-label"]["text"] == "2"
+        bar = by_id["ag-grid-y-B"]
+        assert bar["type"] == "line" and bar["locked"] is True
+        assert bar["strokeStyle"] == "dashed" and bar["y"] == origin_y - 10 * scale
+        person = {"id": "k1", "type": "rectangle", "x": 1, "y": 2, "width": 3, "height": 4}
+        saved = _post(base, "/save", token, {"elements": scene["elements"] + [person], "png": PNG})
+        assert saved == {"round": 1}
+        assert _post(base, "/done", token, {}) == {"done": True}
+        assert process.wait(timeout=60) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+    body = json.loads((out / "sample.review.json").read_text(encoding="utf-8"))
+    assert body["rounds"][-1]["grid"] == {
+        "x": [{"label": "1", "at": 0.0}, {"label": "2", "at": 10.0}],
+        "y": [{"label": "A", "at": 0.0}, {"label": "B", "at": 10.0}],
+        "snap": 0.25,
+    }
+    ids = [element["id"] for element in body["rounds"][-1]["elements"]]
+    assert "ag-grid-x-2" in ids and "k1" in ids
+
+
+def test_review_run_with_empty_grid_arrays_records_null_grid(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    _drive_review(
+        stub,
+        out,
+        {
+            "image": str(piece / "sample.svg"),
+            "name": "sample",
+            "grid-x": [],
+            "grid-y": [],
+            "grid-snap": 0.5,
+        },
+    )
+    body = json.loads((out / "sample.review.json").read_text(encoding="utf-8"))
+    assert body["rounds"][-1]["grid"] is None
+
+
+def test_review_run_refuses_bad_grids(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    base = {"image": str(piece / "sample.svg"), "name": "sample"}
+    for extra, hint in [
+        ({"grid-x": "nope"}, "a list of label/at axes"),
+        ({"grid-y": [{"label": "A"}]}, "a string label and a number at"),
+        ({"grid-x": [{"label": "1", "at": 0}], "grid-snap": -1}, "zero or above"),
+    ]:
+        done = _call(
+            stub,
+            "run",
+            _request("run", "canvas.review", out, piece, {**base, **extra}),
+            out,
+        )
+        assert done.returncode != 0
+        assert hint in done.stderr

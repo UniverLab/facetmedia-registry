@@ -54,6 +54,110 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_ROUNDS = 20
 #: The scene files the review loads: editable Excalidraw scenes.
 SCENE_SUFFIXES = frozenset({".excalidraw", ".json"})
+#: The agent id prefix of injected reference grid elements.
+GRID_PREFIX = "ag-grid-"
+#: Muted line colour of the reference grid, visible on either theme.
+GRID_COLOR = "#868e96"
+#: Reference axis lines run this long in canvas pixels, centred on origin.
+GRID_SPAN_PX = 4000.0
+
+
+def _grid_axes(grid: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """One grid direction's sorted axes, each with a label and a position."""
+    raw = grid.get(key, [])
+    if not isinstance(raw, list):
+        return []
+    axes = [
+        {"label": str(item["label"]), "at": float(item["at"])}
+        for item in raw
+        if isinstance(item, dict)
+        and isinstance(item.get("label"), str)
+        and isinstance(item.get("at"), int | float)
+        and not isinstance(item.get("at"), bool)
+    ]
+    return sorted(axes, key=lambda axis: axis["at"])
+
+
+def grid_elements(
+    grid: dict[str, Any] | None,
+    origin: list[float],
+    scale: float,
+    y_up: bool = False,
+) -> list[dict[str, Any]]:
+    """Locked Excalidraw axis lines and labels for one reference grid.
+
+    Each ``x`` axis draws a vertical dashed line at ``origin[0] + at * scale``
+    and each ``y`` axis a horizontal one at ``origin[1] +/- at * scale``
+    (flipped about the origin when ``y_up`` holds). Every id starts with
+    ``ag-grid-`` so saves keep them and ``marks`` skips them.
+    """
+    if not grid:
+        return []
+    ox = float(origin[0]) if len(origin) > 0 else 0.0
+    oy = float(origin[1]) if len(origin) > 1 else 0.0
+    half = GRID_SPAN_PX / 2
+    elements: list[dict[str, Any]] = []
+    for axis in _grid_axes(grid, "x"):
+        label = str(axis["label"])
+        px = ox + float(axis["at"]) * scale
+        elements.append(
+            {
+                "id": f"{GRID_PREFIX}x-{label}",
+                "type": "line",
+                "x": px,
+                "y": oy - half,
+                "width": 0.0,
+                "height": GRID_SPAN_PX,
+                "points": [[0.0, 0.0], [0.0, GRID_SPAN_PX]],
+                "strokeColor": GRID_COLOR,
+                "strokeStyle": "dashed",
+                "locked": True,
+            }
+        )
+        elements.append(
+            {
+                "id": f"{GRID_PREFIX}x-{label}-label",
+                "type": "text",
+                "x": px + 6.0,
+                "y": oy - half,
+                "text": label,
+                "originalText": label,
+                "fontSize": 20,
+                "strokeColor": GRID_COLOR,
+                "locked": True,
+            }
+        )
+    for axis in _grid_axes(grid, "y"):
+        label = str(axis["label"])
+        py = oy - float(axis["at"]) * scale if y_up else oy + float(axis["at"]) * scale
+        elements.append(
+            {
+                "id": f"{GRID_PREFIX}y-{label}",
+                "type": "line",
+                "x": ox - half,
+                "y": py,
+                "width": GRID_SPAN_PX,
+                "height": 0.0,
+                "points": [[0.0, 0.0], [GRID_SPAN_PX, 0.0]],
+                "strokeColor": GRID_COLOR,
+                "strokeStyle": "dashed",
+                "locked": True,
+            }
+        )
+        elements.append(
+            {
+                "id": f"{GRID_PREFIX}y-{label}-label",
+                "type": "text",
+                "x": ox + half,
+                "y": py + 6.0,
+                "text": label,
+                "originalText": label,
+                "fontSize": 20,
+                "strokeColor": GRID_COLOR,
+                "locked": True,
+            }
+        )
+    return elements
 
 
 def load_scene(path: Path) -> dict[str, Any]:
@@ -122,6 +226,7 @@ class ReviewStore:
     origin: list[float]
     scene_name: str | None = None
     y_up: bool = False
+    grid: dict[str, Any] | None = None
     rounds: list[dict[str, Any]] = dataclasses.field(default_factory=list, init=False)
     saved: int = dataclasses.field(default=0, init=False)
     lock: threading.RLock = dataclasses.field(default_factory=threading.RLock, init=False)
@@ -160,6 +265,7 @@ class ReviewStore:
                 "scale": self.scale,
                 "origin": list(self.origin),
                 "y_up": self.y_up,
+                "grid": self.grid,
                 "elements": fixed,
                 "png": self.png_name(number),
             }
@@ -358,9 +464,8 @@ class CanvasHandler(BaseHTTPRequestHandler):
         page = page.replace(
             "__CANVAS_HAS_IMAGE__", "1" if self._session().image_path is not None else "0"
         )
-        page = page.replace(
-            "__CANVAS_HAS_SCENE__", "1" if self._session().scene_path is not None else "0"
-        )
+        has_scene = self._session().scene_path is not None or bool(self._session().store.grid)
+        page = page.replace("__CANVAS_HAS_SCENE__", "1" if has_scene else "0")
         body = page.encode("utf-8")
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -389,15 +494,25 @@ class CanvasHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _send_scene(self) -> None:
+        store = self._session().store
         scene_path = self._session().scene_path
         if scene_path is None:
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
-            return
-        try:
-            scene = load_scene(scene_path)
-        except ValueError:
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
-            return
+            if not store.grid:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
+                return
+            scene: dict[str, Any] = {"elements": [], "files": {}, "appState": {}}
+        else:
+            try:
+                scene = load_scene(scene_path)
+            except ValueError:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
+                return
+        if store.grid:
+            scene = {
+                **scene,
+                "elements": list(scene["elements"])
+                + grid_elements(store.grid, store.origin, store.scale, store.y_up),
+            }
         self._send_json(HTTPStatus.OK, scene)
 
     def _send_vendor(self, name: str) -> None:
@@ -546,17 +661,29 @@ class CanvasServer(ThreadingHTTPServer):
 
     def _initial_agent_ids(self) -> frozenset[str]:
         """The ``ag-*`` ids the loaded scene already carries, kept as is."""
-        if self.scene_path is None:
-            return frozenset()
+        kept = set(self._scene_agent_ids() if self.scene_path is not None else set())
+        if self.store.grid:
+            kept.update(
+                str(item["id"])
+                for item in grid_elements(
+                    self.store.grid, self.store.origin, self.store.scale, self.store.y_up
+                )
+                if isinstance(item.get("id"), str)
+            )
+        return frozenset(kept)
+
+    def _scene_agent_ids(self) -> set[str]:
+        """The ``ag-*`` ids of the loaded scene file, if it still loads."""
+        assert self.scene_path is not None
         try:
             scene = load_scene(self.scene_path)
         except ValueError:
-            return frozenset()
-        return frozenset(
+            return set()
+        return {
             str(item["id"])
             for item in scene["elements"]
             if isinstance(item.get("id"), str) and str(item["id"]).startswith("ag-")
-        )
+        }
 
     def save_round(
         self, elements: list[dict[str, Any]], png: bytes, saved_at: str

@@ -257,3 +257,119 @@ def test_marks_file_records_y_up(tmp_path: Path) -> None:
     written_down = json.loads(target.read_text(encoding="utf-8"))
     assert written_down["y_up"] is False
     assert written_down["marks"][0]["points"] == [[15.0, 5.0], [75.0, 25.0]]
+
+
+GRID = {
+    "x": [{"label": "1", "at": 0}, {"label": "2", "at": 10}],
+    "y": [{"label": "A", "at": 0}, {"label": "B", "at": 10}],
+    "snap": 0.5,
+}
+
+
+def _grid_round(number: int, elements: list[dict[str, Any]]) -> dict[str, Any]:
+    """One round carrying the reference grid beside its elements."""
+    entry = _round(number, elements)
+    entry["grid"] = {"x": list(GRID["x"]), "y": list(GRID["y"]), "snap": GRID["snap"]}
+    return entry
+
+
+def _unit_rect(ident: str, cx: float, cy: float) -> dict[str, Any]:
+    """A 4x4-pixel rectangle centred on the unit point (cx, cy)."""
+    return _element(
+        "rectangle",
+        ident,
+        x=ORIGIN[0] + cx * SCALE - 2,
+        y=ORIGIN[1] + cy * SCALE - 2,
+        width=4,
+        height=4,
+    )
+
+
+def test_grid_overlay_elements_are_not_marks() -> None:
+    line = _element("line", "ag-grid-x-1", points=[[0, 0], [0, 10]])
+    label = _element("text", "ag-grid-x-1-label", text="1")
+    assert marks.mark_of(line, SCALE, ORIGIN) is None
+    assert marks.mark_of(label, SCALE, ORIGIN) is None
+    body = marks.round_marks(_review([_grid_round(1, [_arrow(), line, label])]))
+    assert [mark["id"] for mark in body["marks"]] == ["k1a2b3c4"]
+    assert body["grid"] == GRID
+
+
+def test_ref_names_a_mark_on_both_axes() -> None:
+    body = marks.round_marks(_review([_grid_round(1, [_unit_rect("on-mark", 10, 0)])]))
+    ref = body["marks"][0]["ref"]
+    assert ref["x"] == {"axis": "2", "offset": 0.0, "between": None}
+    assert ref["y"] == {"axis": "A", "offset": 0.0, "between": None}
+    assert ref["label"] == "on axis 2, on axis A"
+
+
+def test_ref_names_an_offset_mark_within_snap() -> None:
+    body = marks.round_marks(_review([_grid_round(1, [_unit_rect("off-mark", 10.3, 0)])]))
+    ref = body["marks"][0]["ref"]
+    assert ref["x"] == {"axis": "2", "offset": 0.3, "between": None}
+    assert ref["y"] == {"axis": "A", "offset": 0.0, "between": None}
+    assert ref["label"] == "axis 2 + 0.30 cm, on axis A"
+
+
+def test_ref_names_a_bay_mark_between_axes() -> None:
+    body = marks.round_marks(_review([_grid_round(1, [_unit_rect("bay-mark", 5, 5)])]))
+    ref = body["marks"][0]["ref"]
+    assert ref["x"] == {"axis": "1", "offset": 5.0, "between": ["1", "2"]}
+    assert ref["y"] == {"axis": "A", "offset": 5.0, "between": ["A", "B"]}
+    assert ref["label"] == "bay 1-2 / A-B"
+
+
+def test_ref_names_a_mark_outside_the_outer_axes() -> None:
+    body = marks.round_marks(_review([_grid_round(1, [_unit_rect("out-mark", 12, 0)])]))
+    ref = body["marks"][0]["ref"]
+    assert ref["x"] == {"axis": "2", "offset": 2.0, "between": None}
+    assert ref["label"] == "axis 2 + 2.00 cm, on axis A"
+
+
+def test_rounds_without_a_grid_have_no_ref() -> None:
+    body = marks.round_marks(_review([_round(1, [_arrow()])]))
+    assert "ref" not in body["marks"][0]
+    assert "grid" not in body
+
+
+def test_ref_names_on_axis_and_between_and_negative_offset() -> None:
+    mixed = _unit_rect("mixed", 10, 5)
+    neg = _unit_rect("neg", 9.7, 0)
+    body = marks.round_marks(_review([_grid_round(1, [mixed, neg])]))
+    assert body["marks"][0]["ref"]["label"] == "on axis 2, between A and B"
+    assert body["marks"][1]["ref"]["x"] == {"axis": "2", "offset": -0.3, "between": None}
+    assert body["marks"][1]["ref"]["label"] == "axis 2 - 0.30 cm, on axis A"
+
+
+def test_ref_handles_single_direction_grid_and_y_up() -> None:
+    x_only_round = _round(1, [_unit_rect("x-only", 10, 5)])
+    x_only_round["grid"] = {"x": list(GRID["x"]), "y": [], "snap": 0.5}
+    x_only = marks.round_marks(_review([x_only_round]))
+    assert x_only["marks"][0]["ref"] == {
+        "x": {"axis": "2", "offset": 0.0, "between": None},
+        "y": None,
+        "label": "on axis 2",
+    }
+    up_rect = _element(
+        "rectangle",
+        "up-mark",
+        x=ORIGIN[0] + 10 * SCALE - 2,
+        y=ORIGIN[1] - 10 * SCALE - 2,
+        width=4,
+        height=4,
+    )
+    up_round = _grid_round(1, [up_rect])
+    up_round["y_up"] = True
+    up_body = marks.round_marks(_review([up_round]))
+    assert up_body["marks"][0]["ref"]["label"] == "on axis 2, on axis B"
+
+
+def test_ref_snap_boundary_handles_float_representation() -> None:
+    entry = _round(1, [_unit_rect("snap-edge", 0.8, 0.0)])
+    entry["grid"] = {
+        "x": [{"label": "1", "at": 0.3}, {"label": "2", "at": 5.0}],
+        "y": [],
+        "snap": 0.5,
+    }
+    body = marks.round_marks(_review([entry]))
+    assert body["marks"][0]["ref"]["x"] == {"axis": "1", "offset": 0.5, "between": None}

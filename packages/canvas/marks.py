@@ -18,6 +18,8 @@ SHAPE_TYPES = frozenset({"rectangle", "ellipse", "diamond"})
 POINT_SIZED = frozenset({"arrow", "line", "freedraw"})
 #: The agent's id prefix: such marks are the agent's, the rest a person's.
 AGENT_PREFIX = "ag-"
+#: Injected reference grid overlays: never marks, only the axes they name.
+GRID_PREFIX = "ag-grid-"
 #: Points and origins are [x, y] pairs.
 PAIR_AXES = 2
 
@@ -123,6 +125,9 @@ def mark_of(
     element: dict[str, Any], scale: float, origin: list[float], y_up: bool = False
 ) -> dict[str, Any] | None:
     """One Excalidraw element as a mark, or ``None`` when it is none."""
+    ident = element.get("id")
+    if isinstance(ident, str) and ident.startswith(GRID_PREFIX):
+        return None
     kind = kind_of(element)
     if kind is None:
         return None
@@ -138,6 +143,102 @@ def mark_of(
         "bbox": bbox_of(element, scale, origin, y_up=y_up),
         "points": points,
     }
+
+
+def _axis_ref(value: float, axes: list[dict[str, Any]], snap: float) -> dict[str, Any]:
+    """The nearest axis to ``value``: on it, between two, or past the edge.
+
+    Returns ``axis`` with its signed ``offset`` and, when strictly between
+    two consecutive axes, the ``between`` pair; ``between`` is ``None``
+    both on an axis and outside the outer axes.
+    """
+    ordered = sorted(axes, key=lambda axis: float(axis["at"]))
+    spots = [(abs(value - float(axis["at"])), axis) for axis in ordered]
+    nearest = min(spots, key=lambda spot: spot[0])[1]
+    delta = round(value - float(nearest["at"]), 3)
+    if delta == 0:
+        delta = 0.0
+    if round(abs(value - float(nearest["at"])), 9) <= snap:
+        return {"axis": str(nearest["label"]), "offset": delta, "between": None}
+    for index in range(len(ordered) - 1):
+        low, high = ordered[index], ordered[index + 1]
+        if float(low["at"]) < value < float(high["at"]):
+            near = low if abs(value - float(low["at"])) <= abs(value - float(high["at"])) else high
+            near_delta = round(value - float(near["at"]), 3)
+            if near_delta == 0:
+                near_delta = 0.0
+            return {
+                "axis": str(near["label"]),
+                "offset": near_delta,
+                "between": [str(low["label"]), str(high["label"])],
+            }
+    return {"axis": str(nearest["label"]), "offset": delta, "between": None}
+
+
+def _axis_phrase(ref: dict[str, Any], unit: str) -> str:
+    """One direction's human placement: on an axis, offset, or between."""
+    between = ref["between"]
+    if isinstance(between, list) and len(between) == PAIR_AXES:
+        return f"between {between[0]} and {between[1]}"
+    if ref["offset"] == 0:
+        return f"on axis {ref['axis']}"
+    sign = "+" if float(ref["offset"]) >= 0 else "-"
+    return f"axis {ref['axis']} {sign} {abs(float(ref['offset'])):.2f} {unit}"
+
+
+def _ref_label(x_ref: dict[str, Any] | None, y_ref: dict[str, Any] | None, unit: str) -> str:
+    """The mark's human placement: bay when between both, else each side."""
+    if x_ref is not None and y_ref is not None:
+        x_between = x_ref["between"]
+        y_between = y_ref["between"]
+        if isinstance(x_between, list) and isinstance(y_between, list):
+            return f"bay {x_between[0]}-{x_between[1]} / {y_between[0]}-{y_between[1]}"
+        return f"{_axis_phrase(x_ref, unit)}, {_axis_phrase(y_ref, unit)}"
+    present = x_ref if x_ref is not None else y_ref
+    assert present is not None
+    return _axis_phrase(present, unit)
+
+
+def _axis_list(raw: Any) -> list[dict[str, Any]]:
+    """Valid ``{label, at}`` axis dicts from a raw grid direction list."""
+    if not isinstance(raw, list):
+        return []
+    return [
+        axis
+        for axis in raw
+        if isinstance(axis, dict)
+        and isinstance(axis.get("label"), str)
+        and not isinstance(axis.get("at"), bool)
+        and isinstance(axis.get("at"), int | float)
+    ]
+
+
+def _grid_of(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """The round's grid when it names at least one axis, else ``None``."""
+    grid = entry.get("grid")
+    if not isinstance(grid, dict):
+        return None
+    if not _axis_list(grid.get("x")) and not _axis_list(grid.get("y")):
+        return None
+    return grid
+
+
+def _mark_ref(mark: dict[str, Any], grid: dict[str, Any], unit: str) -> dict[str, Any]:
+    """The mark's grid reference from its bbox midpoint, in the unit."""
+    box = mark["bbox"]
+    cx = (float(box[0][0]) + float(box[1][0])) / 2
+    cy = (float(box[0][1]) + float(box[1][1])) / 2
+    raw_snap = grid.get("snap", 0.5)
+    snap = (
+        float(raw_snap)
+        if not isinstance(raw_snap, bool) and isinstance(raw_snap, int | float)
+        else 0.5
+    )
+    x_axes = _axis_list(grid.get("x"))
+    y_axes = _axis_list(grid.get("y"))
+    x_ref = _axis_ref(cx, x_axes, snap) if x_axes else None
+    y_ref = _axis_ref(cy, y_axes, snap) if y_axes else None
+    return {"x": x_ref, "y": y_ref, "label": _ref_label(x_ref, y_ref, unit)}
 
 
 def round_marks(
@@ -163,7 +264,13 @@ def round_marks(
         mark = mark_of(element, scale, origin, y_up=effective_y_up)
         if mark is not None:
             marks.append(mark)
-    return {"round": number, "unit": unit, "marks": marks, "y_up": effective_y_up}
+    body: dict[str, Any] = {"round": number, "unit": unit, "marks": marks, "y_up": effective_y_up}
+    grid = _grid_of(picked)
+    if grid is not None:
+        for mark in marks:
+            mark["ref"] = _mark_ref(mark, grid, unit)
+        body["grid"] = grid
+    return body
 
 
 def _pick_round(rounds: list[Any], wanted: int | None) -> dict[str, Any]:
