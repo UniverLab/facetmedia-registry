@@ -107,9 +107,9 @@ label = "B"
 at = 4.0
 ```
 
-- Each axis draws one locked dashed line plus a bubble label on the canvas; their ids start with `ag-grid-`, so a save keeps them and `canvas.marks` never reports them as marks. When either `grid-x` or `grid-y` is non-empty, the sorted grid (`{"x", "y", "snap"}`) is recorded as `"grid"` on every saved round.
-- With a grid on the round, each mark in `canvas.marks` carries `"ref"` from its `bbox` midpoint (`cx`, `cy`): `{"x": x_ref, "y": y_ref, "label": human_label}`. Each side is `{"axis", "offset", "between"}`: the nearest axis when within `snap` (`between` is `null`), the bracketing pair when strictly between two axes, or the nearest axis with its offset past the outer axes. Labels read `"on axis 2, on axis A"`, `"axis 2 + 0.30 m, on axis A"`, or `"bay 1-2 / A-B"` when between on both sides.
-- Malformed grid inputs (non-list `grid-x`/`grid-y`, axes without a string `label` and a number `at`, or a negative `grid-snap`) are refused; `grid-snap` defaults to `0.5`. Rounds saved without `grid-x` or `grid-y` record `"grid": null` and keep the old `marks` shape: no `"ref"`, no `"grid"`.
+- Each axis draws one locked dashed line plus a text label on the canvas; their ids start with `ag-grid-`, so a save keeps them and `canvas.marks` never reports them as marks. When either `grid-x` or `grid-y` is non-empty, the sorted grid (`{"x", "y", "snap"}`) is recorded as `"grid"` on every saved round.
+- With a grid on the round, each mark in `canvas.marks` carries `"ref"` from its `bbox` midpoint (`cx`, `cy`): `{"x": x_ref, "y": y_ref, "label": human_label}` (with `x` or `y` as `null` when that direction has no axes), and `<name>.marks.json` includes `"grid"`. Each non-null side is `{"axis", "offset", "between"}`: the nearest axis when within `snap` (`between` is `null`), the bracketing pair when strictly between two axes, or the nearest axis with its offset past the outer axes. Labels read `"on axis 2, on axis A"`, `"axis 2 + 0.30 m, on axis A"`, or `"bay 1-2 / A-B"` when between on both sides.
+- Malformed grid inputs (non-list `grid-x`/`grid-y`, axes without a string `label` and a number `at`, or a non-number or negative `grid-snap`) are refused; `grid-snap` defaults to `0.5`. Rounds saved without `grid-x` or `grid-y` record `"grid": null` and keep the old `marks` shape: no `"ref"`, no `"grid"`.
 
 ## Verification
 
