@@ -91,7 +91,7 @@ The bundled example `packages/cad/examples/plan-layers.py` with `packages/cad/ex
 When a `cad.drawing` piece reads upstream files (such as a parcel DXF or auxiliary data), declare optional `dxf` (path) and/or `inputs` (list of paths, default `[]`):
 
 - `dxf` is resolved relative to the piece directory, passed to the script as `sys.argv[2]` and `FACET_BASE_DXF`, and recorded in `provenance.inputs`.
-- Each path in `inputs` is resolved relative to the piece directory, passed via `FACET_INPUTS` (`os.pathsep`-separated when non-empty), and recorded in `provenance.inputs` so `facet check` detects upstream changes.
+- Each path in `inputs` is resolved relative to the piece directory, passed via `FACET_INPUTS` (`os.pathsep`-separated when non-empty), and recorded in `provenance.inputs` so `facet check` detects upstream changes. A declared `dxf` or `inputs` path that does not exist fails the run before the script starts.
 
 ## Plan sheets (`cad.sheets`)
 
