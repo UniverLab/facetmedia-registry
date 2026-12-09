@@ -26,7 +26,7 @@ Outputs: `<name>.dxf`, `<name>.obj` and `<name>.json`.
 
 - Contours come from `contourpy` at multiples of `interval-m`. Every `index-every`-th contour goes on `C-TOPO-MAESTRAS`, the rest on `C-TOPO-CURVAS`; elevation texts sit on `C-TOPO-COTAS` at `2 mm * scale / 1000` metres high, on master contours only unless `label-intermediates` is set. At `scale` 500 or more the intermediate contours' lineweight rises from 13 to 18 hundredths of a millimetre so they stay legible on the printed sheet.
 - `<name>.obj` is a mesh with one vertex per grid cell inside the circle's bounding square, heights relative to the height at the centre, two triangles per cell, outward normals.
-- `<name>.json` records the centre, CRS (`crs`), UTM zone label (`utm_zone`) and offset, the tile names and access date, radius, interval, the height at the centre, min/max height, relief, mean and maximum slope in percent, the `attribution` text and the warnings.
+- `<name>.json` and asset properties record the centre, CRS (`crs`, such as `EPSG:32618` or `EPSG:9377`), UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is set) and offset, the tile names and access date, radius, interval, the height at the centre, min/max height, relief, mean and maximum slope in percent, the `attribution` text and the warnings; an unknown or non-projected `epsg` fails with `ValueError`.
 - Warnings, always in the receipt and the json: the data is a 30 m-cell surface model with absolute vertical accuracy below 4 m at 90% confidence — approximate, and a project going to construction needs a topographic survey; and, when the relief inside `radius-m` is below `min-relief-m`, a nearly-flat warning giving the relief, the radius and the mean slope.
 - Cite the data on the first sheet (on `G-ROTULO` or `A-TEXTOS`) with the attribution text from the json: `produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.`
 
@@ -34,7 +34,7 @@ Outputs: `<name>.dxf`, `<name>.obj` and `<name>.json`.
 
 ## `terrain.parcel`
 
-Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` or `geojson` defines the boundary; a KML or GeoJSON file contributes its first polygon's outer ring. GeoJSON files declaring a top-level named `crs` member (for example `urn:ogc:def:crs:EPSG::9377`) are reprojected to WGS 84 with `pyproj`; coordinates without a `crs` member must be WGS 84 degrees.
+Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` or `geojson` defines the boundary; a KML or GeoJSON file contributes its first polygon's outer ring. GeoJSON files declaring a top-level named `crs` member (for example `urn:ogc:def:crs:EPSG::9377`) are reprojected to WGS 84 with `pyproj` (a malformed or unrecognized `crs` fails with `ValueError` naming the file). All coordinates — from `points`, `kml`, `geojson` without a `crs` member, and `origin` — must be finite WGS 84 degrees (`-90`..`90` lat, `-180`..`180` lon); out-of-range coordinates such as projected metres without a GeoJSON `crs` member fail with `ValueError` instead of being treated as degrees.
 
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
@@ -44,9 +44,9 @@ Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` o
 | `dxf` | path | existing DXF to add the boundary to | a new `archdraw` drawing |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
 
-The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` holds the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`).
+The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` and asset properties hold the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is set; an unknown or non-projected `epsg` fails with `ValueError`).
 
-To place the parcel on the same drawing as the contours, pass the contours' `<name>.dxf` as `dxf` and set `origin` equal to the contours' `lat` and `lon` — without it the parcel centres on its own centroid and the two drawings will not line up.
+To place the parcel on the same drawing as the contours, pass the contours' `<name>.dxf` as `dxf`, set `origin` equal to the contours' `lat` and `lon`, and pass the same `epsg` if used — without `origin` the parcel centres on its own centroid and without matching `epsg` the projections differ, so the two drawings will not line up.
 
 `verify` audits the DXF and checks the `C-LOTE` layer and the json agreement as for `contours`.
 
