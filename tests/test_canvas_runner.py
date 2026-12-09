@@ -717,6 +717,92 @@ def test_verify_passes_with_zero_saved_rounds(tmp_path: Path) -> None:
     assert "no image or scene" in verdicts["neither.review.json"]["metrics"]["error"]
 
 
+def test_review_run_records_y_up_on_the_round(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out_default = tmp_path / "out-default"
+    out_default.mkdir()
+    _drive_review(stub, out_default, {"image": str(piece / "sample.svg"), "name": "sample"})
+    default_body = json.loads((out_default / "sample.review.json").read_text(encoding="utf-8"))
+    assert default_body["rounds"][-1]["y_up"] is False
+    out = tmp_path / "out-up"
+    out.mkdir()
+    _drive_review(stub, out, {"image": str(piece / "sample.svg"), "name": "sample", "y-up": True})
+    body = json.loads((out / "sample.review.json").read_text(encoding="utf-8"))
+    assert body["rounds"][-1]["y_up"] is True
+
+
+def test_marks_run_inherits_overrides_and_rejects_y_up(tmp_path: Path) -> None:
+    stub = _stub_dir(tmp_path)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    review_arg = str(piece / "sample.review.json")
+    inherited = _call(
+        stub,
+        "run",
+        _request("run", "canvas.marks", out, piece, {"review": review_arg, "name": "sample"}),
+        out,
+    )
+    assert inherited.returncode == 0, inherited.stdout + inherited.stderr
+    inherited_doc = json.loads((out / "sample.marks.json").read_text(encoding="utf-8"))
+    assert inherited_doc["y_up"] is False
+    assert inherited_doc["marks"][0]["points"] == [[50.0, 150.0], [60.0, 160.0], [80.0, 155.0]]
+    assert inherited_doc["marks"][1]["bbox"] == [[180.0, 140.0], [280.0, 220.0]]
+    forced = _call(
+        stub,
+        "run",
+        _request(
+            "run",
+            "canvas.marks",
+            out,
+            piece,
+            {"review": review_arg, "name": "sample", "y-up": True},
+        ),
+        out,
+    )
+    assert forced.returncode == 0, forced.stdout + forced.stderr
+    written = json.loads((out / "sample.marks.json").read_text(encoding="utf-8"))
+    assert written["y_up"] is True
+    assert written["round"] == LAST_ROUND
+    assert written["marks"][0]["points"] == [[50.0, -150.0], [60.0, -160.0], [80.0, -155.0]]
+    assert written["marks"][1]["bbox"] == [[180.0, -220.0], [280.0, -140.0]]
+    up_review = dict(json.loads((piece / "sample.review.json").read_text(encoding="utf-8")))
+    up_review["rounds"] = [dict(entry, y_up=True) for entry in up_review["rounds"]]
+    custom = tmp_path / "up.review.json"
+    custom.write_text(json.dumps(up_review), encoding="utf-8")
+    cleared = _call(
+        stub,
+        "run",
+        _request(
+            "run",
+            "canvas.marks",
+            out,
+            piece,
+            {"review": str(custom), "name": "up", "y-up": False},
+        ),
+        out,
+    )
+    assert cleared.returncode == 0, cleared.stdout + cleared.stderr
+    cleared_doc = json.loads((out / "up.marks.json").read_text(encoding="utf-8"))
+    assert cleared_doc["y_up"] is False
+    assert cleared_doc["marks"][0]["points"] == [[50.0, 150.0], [60.0, 160.0], [80.0, 155.0]]
+    bad = _call(
+        stub,
+        "run",
+        _request(
+            "run",
+            "canvas.marks",
+            out,
+            piece,
+            {"review": review_arg, "name": "sample", "y-up": "yes"},
+        ),
+        out,
+    )
+    assert bad.returncode != 0
+    assert "y-up" in bad.stderr
+
+
 def test_doctor_checks_vendor_and_serves(tmp_path: Path) -> None:
     stub = _stub_dir(tmp_path)
     out = tmp_path / "out"

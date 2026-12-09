@@ -1,5 +1,5 @@
 name = "canvas"
-version = "0.1.2"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Excalidraw (drawing surface) · UniverLab (review server)"
@@ -83,6 +83,11 @@ values = ["dark", "light"]
 default = "dark"
 description = "Canvas colour theme: dark or light."
 
+[capabilities.review.inputs.y-up]
+type = "boolean"
+default = false
+description = "When true, record y_up = true on every saved round so canvas.marks flips Y upward for plan coordinates."
+
 [capabilities.review.preview]
 viewer = "generic"
 
@@ -112,6 +117,10 @@ type = "string"
 required = true
 pattern = "^[a-z0-9][a-z0-9-]*$"
 description = "Asset base name: writes <name>.marks.json."
+
+[capabilities.marks.inputs.y-up]
+type = "boolean"
+description = "Optional override for Y-axis direction; when true, Y increases upward from origin; defaults to the round's recorded y_up value."
 
 [capabilities.marks.preview]
 viewer = "generic"

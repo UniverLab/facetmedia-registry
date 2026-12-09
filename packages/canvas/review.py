@@ -72,6 +72,7 @@ class ReviewOptions:
     scale: float = 1.0
     origin: list[float] = dataclasses.field(default_factory=lambda: [0.0, 0.0])
     theme: str = "dark"
+    y_up: bool = False
 
 
 def run_review(
@@ -100,6 +101,7 @@ def run_review(
             opts.scale,
             list(opts.origin),
             real_scene.name if real_scene is not None else None,
+            opts.y_up,
         ),
         token,
         port=free_port(),

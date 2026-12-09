@@ -39,7 +39,9 @@ scale = 1.0
 `sample-<round>.png` per saved round. `unit` names the measuring unit,
 `scale` says how many canvas pixels one unit holds, and `origin` (default
 `[0, 0]`) names the pixel that reads as 0. `theme` (default `dark`,
-or `light`) names the canvas colour theme. `image` is optional when a
+or `light`) names the canvas colour theme, and `y-up` (default `false`)
+records `y_up = true` on every saved round so `canvas.marks` flips Y
+upward for plan coordinates. `image` is optional when a
 `scene` is given: pass an editable Excalidraw scene (`.excalidraw` or
 `.json`, a JSON object with an `elements` list) on its own so the person
 edits the vector elements directly (`examples/scene-review.toml`), or
@@ -62,11 +64,13 @@ round = 1
 name = "sample"
 ```
 
-Drop `round` to read the last round. Every mark is `{"id", "kind",
-"author", "text", "bbox", "points"}`: `kind` is `arrow`, `line`,
-`text`, `stroke` or `shape`; `author` is `agent` when the id starts with
-`ag-` and `person` otherwise; `bbox` is `[[x0, y0], [x1, y1]]`; every
-coordinate is `(pixel - origin) / scale` rounded to 3 decimals.
+Drop `round` to read the last round. Pass `y-up` (`true` or `false`) to
+override the round's recorded `y_up` value when needed. Every mark is
+`{"id", "kind", "author", "text", "bbox", "points"}`: `kind` is `arrow`,
+`line`, `text`, `stroke` or `shape`; `author` is `agent` when the id
+starts with `ag-` and `person` otherwise; `bbox` is `[[min_x, min_y],
+[max_x, max_y]]`; every coordinate is `(pixel - origin) / scale` rounded
+to 3 decimals (or `(origin[1] - y) / scale` for Y when `y_up` is true).
 
 ## Judging the result
 

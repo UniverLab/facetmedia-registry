@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import json
 import mimetypes
 import os
@@ -109,29 +110,21 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+@dataclasses.dataclass
 class ReviewStore:
     """The rounds one session saved, with their atomic asset writers."""
 
-    def __init__(
-        self,
-        directory: Path,
-        name: str,
-        image_name: str | None,
-        unit: str,
-        scale: float,
-        origin: list[float],
-        scene_name: str | None = None,
-    ) -> None:
-        self.directory = directory
-        self.name = name
-        self.image_name = image_name
-        self.unit = unit
-        self.scale = scale
-        self.origin = origin
-        self.scene_name = scene_name
-        self.rounds: list[dict[str, Any]] = []
-        self.saved = 0
-        self.lock = threading.RLock()
+    directory: Path
+    name: str
+    image_name: str | None
+    unit: str
+    scale: float
+    origin: list[float]
+    scene_name: str | None = None
+    y_up: bool = False
+    rounds: list[dict[str, Any]] = dataclasses.field(default_factory=list, init=False)
+    saved: int = dataclasses.field(default=0, init=False)
+    lock: threading.RLock = dataclasses.field(default_factory=threading.RLock, init=False)
 
     @property
     def review_path(self) -> Path:
@@ -166,6 +159,7 @@ class ReviewStore:
                 "unit": self.unit,
                 "scale": self.scale,
                 "origin": list(self.origin),
+                "y_up": self.y_up,
                 "elements": fixed,
                 "png": self.png_name(number),
             }

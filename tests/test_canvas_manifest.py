@@ -43,7 +43,7 @@ def test_the_registry_lists_canvas() -> None:
 
 def test_the_package_is_a_light_stdlib_python_env() -> None:
     assert MANIFEST["name"] == "canvas"
-    assert MANIFEST["version"] == "0.1.2"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["engine"]["type"] == "python-env"
@@ -73,7 +73,8 @@ def test_review_opens_any_image_for_a_person() -> None:
     assert REVIEW["preview_tool"] == {"label": "Mark up", "accepts": ["image"]}
     assert REVIEW["i18n"]["es"]["summary"]
     inputs = REVIEW["inputs"]
-    assert set(inputs) == {"image", "scene", "name", "unit", "scale", "origin", "theme"}
+    assert set(inputs) == {"image", "scene", "name", "unit", "scale", "origin", "theme", "y-up"}
+    assert inputs["y-up"]["type"] == "boolean" and inputs["y-up"]["default"] is False
     assert inputs["image"]["type"] == "path" and inputs["image"]["required"] is False
     assert inputs["scene"]["type"] == "path" and inputs["scene"]["required"] is False
     assert "at least one of image or scene" in inputs["scene"]["description"]
@@ -99,7 +100,8 @@ def test_marks_reads_a_round_back_as_data() -> None:
     assert "preview_tool" not in MARKS
     assert MARKS["i18n"]["es"]["summary"]
     inputs = MARKS["inputs"]
-    assert set(inputs) == {"review", "round", "name"}
+    assert set(inputs) == {"review", "round", "name", "y-up"}
+    assert inputs["y-up"]["type"] == "boolean" and "default" not in inputs["y-up"]
     assert inputs["review"]["type"] == "path" and inputs["review"]["required"] is True
     assert inputs["round"]["type"] == "integer" and inputs["round"]["min"] == 1
     assert "default" not in inputs["round"]

@@ -31,6 +31,7 @@ only.
 | `scale` | number | no | `1` | canvas pixels per unit, above zero |
 | `origin` | array | no | `[0, 0]` | the `[x, y]` canvas pixel that reads as 0 |
 | `theme` | enum | no | `dark` | canvas colour theme: `dark` or `light` |
+| `y-up` | boolean | no | `false` | when `true`, record `y_up = true` on every saved round for Y-up plan coordinates |
 
 Omit `image` for a scene-only review: the person edits the vector
 elements directly (`examples/scene-review.toml` loads
@@ -41,7 +42,7 @@ object with an `elements` list (and, when present, a `files` dict).
 The run prints the session address and waits until the person presses
 `Done` or the server has been idle for 30 minutes. Every saved round
 lands in `<name>.review.json` (`image`, `scene` when set, `rounds` with
-`round`, `saved_at`, `unit`, `scale`, `origin`, `elements`, `png`), at
+`round`, `saved_at`, `unit`, `scale`, `origin`, `y_up`, `elements`, `png`), at
 most the newest 20 rounds, plus one `<name>-<round>.png` each. The page
 offers `Save round`, `Done` and `Clear` (which empties only the unsaved
 marks: locked elements, saved rounds and the loaded scene elements
@@ -59,13 +60,15 @@ with 0 rounds. Elements the loaded scene carried keep their ids
 | `review` | path | yes | — | a `canvas.review` `<name>.review.json` |
 | `round` | integer | no | the last | 1-based round to read |
 | `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; writes `<name>.marks.json` |
+| `y-up` | boolean | no | round's `y_up` | optional override; when `true`, Y increases upward from `origin` |
 
 Each mark is `{"id", "kind", "author", "text", "bbox", "points"}` where
 `kind` is `arrow`, `line`, `text`, `stroke` or `shape`, `author` is
 `agent` when the id starts with `ag-` and `person` otherwise, `bbox` is
-`[[x0, y0], [x1, y1]]` from the element's box (or its points offset by
+`[[min_x, min_y], [max_x, max_y]]` from the element's box (or its points offset by
 `x` and `y` for arrows, lines and strokes), and every coordinate is
-`(pixel - origin) / scale` rounded to 3 decimals.
+`(pixel - origin) / scale` rounded to 3 decimals (or `(origin[1] - y) / scale`
+for Y when `y_up` is true; `<name>.marks.json` also records `"y_up"`).
 
 The gallery shows a `Mark up` button on every image card while this
 package is installed: it starts the same server beside the asset and

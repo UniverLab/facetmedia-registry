@@ -15,6 +15,7 @@ User-facing notes for the `canvas` package: `canvas.review` (marking up an image
 | `scale` | number | no | `1` | canvas pixels per unit, above zero |
 | `origin` | array | no | `[0, 0]` | `[x, y]` canvas pixel that reads as `0` |
 | `theme` | enum | no | `dark` | `dark` or `light` |
+| `y-up` | boolean | no | `false` | when `true`, records `y_up = true` on every saved round so `canvas.marks` flips Y upward for plan coordinates |
 
 Example piece with light mode selected:
 
@@ -54,6 +55,21 @@ name = "sample"
 
 - **Auto-save on `Done`:** Pressing `Done` checks for any unlocked, non-deleted marks drawn since the last saved round. When unsaved marks exist, `Done` saves a new round (`<name>.review.json` and `<name>-<round>.png`) automatically before closing the session. If saving fails, the status bar shows the error and the session stays open so marks are not lost.
 - **Empty rounds:** Pressing `Done` with nothing drawn (and no saved rounds) finishes the session with `rounds: []` in `<name>.review.json`.
+
+## Y-up plan coordinates (`y-up`)
+
+By default, canvas Y increases downward from `origin` (`(y - origin[1]) / scale`). For plan sheets whose coordinate space has Y increasing upward, set `y-up = true` on `canvas.review` or override it on `canvas.marks`:
+
+| `canvas.marks` input | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `review` | path | yes | — | review file from `canvas.review` (`<name>.review.json`) |
+| `round` | integer | no | last round | 1-based round to read |
+| `name` | string | yes | — | matches `^[a-z0-9][a-z0-9-]*$`; writes `<name>.marks.json` |
+| `y-up` | boolean | no | round's `y_up` | when `true`, Y increases upward from `origin`; overrides the round's `y_up` when provided |
+
+- `canvas.review` records `"y_up"` (`true` or `false`) on every saved round.
+- When `y-up` is omitted on `canvas.marks`, it inherits the picked round's `"y_up"` (or `false` if the round has none). Passing `y-up = true` or `y-up = false` overrides the round value.
+- When effective `y_up` is `true`, Y coordinates are `(origin[1] - y) / scale` rounded to 3 decimals, `bbox` stays ordered `[[min_x, min_y], [max_x, max_y]]`, and `<name>.marks.json` records `"y_up"`.
 
 ## Verification
 

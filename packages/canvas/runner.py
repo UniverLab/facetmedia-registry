@@ -85,7 +85,8 @@ def _params_review(
     theme = str(params.get("theme") or "dark")
     if theme not in ("dark", "light"):
         raise ValueError(f"theme is {theme!r}: dark or light")
-    return image, scene, name, review.ReviewOptions(unit, number, points, theme)
+    y_up = bool(params.get("y-up", False))
+    return image, scene, name, review.ReviewOptions(unit, number, points, theme, y_up)
 
 
 def _origin(origin: Any) -> list[float]:
@@ -99,13 +100,16 @@ def _origin(origin: Any) -> list[float]:
     return [float(origin[0]), float(origin[1])]
 
 
-def _params_marks(params: dict[str, Any]) -> tuple[Path, int | None, str]:
+def _params_marks(params: dict[str, Any]) -> tuple[Path, int | None, str, bool | None]:
     """The marks piece's resolved inputs: review file, round, asset name."""
     review_path = Path(str(params["review"]))
     wanted = params.get("round")
     if wanted is not None and (not isinstance(wanted, int) or wanted < 1):
         raise ValueError(f"round is {wanted!r}: 1-based, the last round by default")
-    return review_path, wanted, str(params["name"])
+    raw = params.get("y-up")
+    if raw is not None and not isinstance(raw, bool):
+        raise ValueError(f"y-up is {raw!r}: boolean")
+    return review_path, wanted, str(params["name"]), raw
 
 
 @runner.verb("run")
@@ -117,8 +121,8 @@ def run(req: Request) -> dict[str, Any]:
         tool, assets = review.run_review(image, scene, name, req.out_dir, options)
         return {"tool": tool, "assets": assets}
     if req.capability == MARKS_CAPABILITY:
-        review_path, wanted, name = _params_marks(params)
-        target, body = marks.marks_file(review_path, wanted, name, req.out_dir)
+        review_path, wanted, name, y_up = _params_marks(params)
+        target, body = marks.marks_file(review_path, wanted, name, req.out_dir, y_up=y_up)
         return {
             "tool": {"name": "Excalidraw", "version": EDITOR_VERSION},
             "assets": [

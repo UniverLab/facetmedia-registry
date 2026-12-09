@@ -28,11 +28,14 @@ def convert_pixel(pixel: float, scale: float, origin: list[float]) -> float:
     return round((float(pixel) - ox) / scale, 3)
 
 
-def convert_point(x: float, y: float, scale: float, origin: list[float]) -> list[float]:
+def convert_point(
+    x: float, y: float, scale: float, origin: list[float], y_up: bool = False
+) -> list[float]:
     """One canvas point as unit coordinates, rounded to 3 decimals."""
     ox = float(origin[0]) if len(origin) > 0 else 0.0
     oy = float(origin[1]) if len(origin) > 1 else 0.0
-    return [round((float(x) - ox) / scale, 3), round((float(y) - oy) / scale, 3)]
+    dy = (oy - float(y)) if y_up else (float(y) - oy)
+    return [round((float(x) - ox) / scale, 3), round(dy / scale, 3)]
 
 
 def kind_of(element: dict[str, Any]) -> str | None:
@@ -59,30 +62,35 @@ def author_of(element: dict[str, Any]) -> str:
     return "person"
 
 
-def bbox_of(element: dict[str, Any], scale: float, origin: list[float]) -> list[list[float]]:
+def bbox_of(
+    element: dict[str, Any], scale: float, origin: list[float], y_up: bool = False
+) -> list[list[float]]:
     """The mark's box in the unit, from its size or its offset points."""
     if str(element.get("type") or "") in POINT_SIZED and isinstance(element.get("points"), list):
-        box = _points_box(element, scale, origin)
+        box = _points_box(element, scale, origin, y_up=y_up)
         if box is not None:
             return box
-    x0 = convert_point(float(element.get("x") or 0), float(element.get("y") or 0), scale, origin)
+    x0 = convert_point(
+        float(element.get("x") or 0), float(element.get("y") or 0), scale, origin, y_up=y_up
+    )
     x1 = convert_point(
         float(element.get("x") or 0) + float(element.get("width") or 0),
         float(element.get("y") or 0) + float(element.get("height") or 0),
         scale,
         origin,
+        y_up=y_up,
     )
     return [[min(x0[0], x1[0]), min(x0[1], x1[1])], [max(x0[0], x1[0]), max(x0[1], x1[1])]]
 
 
 def _points_box(
-    element: dict[str, Any], scale: float, origin: list[float]
+    element: dict[str, Any], scale: float, origin: list[float], y_up: bool = False
 ) -> list[list[float]] | None:
     """The box around an element's points, offset by its ``x`` and ``y``."""
     raw = element.get("points")
     if not isinstance(raw, list):
         return None
-    moved = _moved_points(element, scale, origin)
+    moved = _moved_points(element, scale, origin, y_up=y_up)
     if not moved:
         return None
     xs = [point[0] for point in moved]
@@ -90,7 +98,9 @@ def _points_box(
     return [[min(xs), min(ys)], [max(xs), max(ys)]]
 
 
-def _moved_points(element: dict[str, Any], scale: float, origin: list[float]) -> list[list[float]]:
+def _moved_points(
+    element: dict[str, Any], scale: float, origin: list[float], y_up: bool = False
+) -> list[list[float]]:
     """The element's points offset by its ``x`` and ``y``, in the unit."""
     raw = element.get("points")
     if not isinstance(raw, list):
@@ -102,31 +112,37 @@ def _moved_points(element: dict[str, Any], scale: float, origin: list[float]) ->
         if not isinstance(point, list) or len(point) < PAIR_AXES:
             continue
         moved.append(
-            convert_point(base_x + float(point[0]), base_y + float(point[1]), scale, origin)
+            convert_point(
+                base_x + float(point[0]), base_y + float(point[1]), scale, origin, y_up=y_up
+            )
         )
     return moved
 
 
-def mark_of(element: dict[str, Any], scale: float, origin: list[float]) -> dict[str, Any] | None:
+def mark_of(
+    element: dict[str, Any], scale: float, origin: list[float], y_up: bool = False
+) -> dict[str, Any] | None:
     """One Excalidraw element as a mark, or ``None`` when it is none."""
     kind = kind_of(element)
     if kind is None:
         return None
     points: list[list[float]] = []
     if kind in ("arrow", "line", "stroke"):
-        points = _moved_points(element, scale, origin)
+        points = _moved_points(element, scale, origin, y_up=y_up)
     text = element.get("text")
     return {
         "id": element.get("id"),
         "kind": kind,
         "author": author_of(element),
         "text": str(text) if isinstance(text, str) else "",
-        "bbox": bbox_of(element, scale, origin),
+        "bbox": bbox_of(element, scale, origin, y_up=y_up),
         "points": points,
     }
 
 
-def round_marks(review: dict[str, Any], wanted: int | None = None) -> dict[str, Any]:
+def round_marks(
+    review: dict[str, Any], wanted: int | None = None, y_up: bool | None = None
+) -> dict[str, Any]:
     """The wanted round (the last by default) as ``unit`` plus ``marks``."""
     rounds = review.get("rounds")
     if not isinstance(rounds, list) or not rounds:
@@ -136,6 +152,7 @@ def round_marks(review: dict[str, Any], wanted: int | None = None) -> dict[str, 
     scale = _scale_of(picked, number)
     origin = _origin_of(picked, number)
     unit = str(picked.get("unit") or "px")
+    effective_y_up = bool(picked.get("y_up", False)) if y_up is None else bool(y_up)
     elements = picked.get("elements")
     if not isinstance(elements, list):
         raise ValueError(f"round {number} holds no elements")
@@ -143,10 +160,10 @@ def round_marks(review: dict[str, Any], wanted: int | None = None) -> dict[str, 
     for element in elements:
         if not isinstance(element, dict):
             continue
-        mark = mark_of(element, scale, origin)
+        mark = mark_of(element, scale, origin, y_up=effective_y_up)
         if mark is not None:
             marks.append(mark)
-    return {"round": number, "unit": unit, "marks": marks}
+    return {"round": number, "unit": unit, "marks": marks, "y_up": effective_y_up}
 
 
 def _pick_round(rounds: list[Any], wanted: int | None) -> dict[str, Any]:
@@ -181,13 +198,17 @@ def _origin_of(entry: dict[str, Any], number: int) -> list[float]:
 
 
 def marks_file(
-    review_path: Path, wanted: int | None, name: str, out_dir: Path
+    review_path: Path,
+    wanted: int | None,
+    name: str,
+    out_dir: Path,
+    y_up: bool | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Write ``<name>.marks.json`` for one round; returns its path and body."""
     review = json.loads(review_path.read_text(encoding="utf-8"))
     if not isinstance(review, dict):
         raise ValueError(f"{review_path.name} is not a review object")
-    body = round_marks(review, wanted)
+    body = round_marks(review, wanted, y_up=y_up)
     text = json.dumps(body, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     target = out_dir / f"{name}.marks.json"
     tmp = out_dir / f".{name}.marks.json.tmp"

@@ -198,3 +198,62 @@ def test_marks_file_writes_the_asset_atomically(tmp_path: Path) -> None:
         ("k1a2b3c4", "arrow"),
         ("ag-note-1", "text"),
     ]
+
+
+def test_default_y_up_false_keeps_screen_down_y() -> None:
+    mark = marks.mark_of(_arrow(), SCALE, ORIGIN)
+    assert mark is not None
+    assert mark["points"] == [[15.0, 5.0], [75.0, 25.0]]
+    body = marks.round_marks(_review([_round(1, [_arrow()])]))
+    assert body["y_up"] is False
+
+
+def test_y_up_true_flips_a_point_above_origin_positive() -> None:
+    element = _element("text", "t1", x=10, y=10, width=20, height=10, text="n")
+    mark = marks.mark_of(element, SCALE, ORIGIN, y_up=True)
+    assert mark is not None
+    assert mark["bbox"] == [[0.0, 0.0], [10.0, 5.0]]
+    assert mark["bbox"][0][1] <= mark["bbox"][1][1]
+    flipped = marks.mark_of(_arrow(), SCALE, ORIGIN, y_up=True)
+    assert flipped is not None
+    assert flipped["points"] == [[15.0, -5.0], [75.0, -25.0]]
+    assert flipped["bbox"] == [[15.0, -25.0], [75.0, -5.0]]
+
+
+def test_round_marks_inherits_and_overrides_y_up() -> None:
+    flat = _round(1, [_arrow()])
+    flat["y_up"] = False
+    up = _round(1, [_arrow()])
+    up["y_up"] = True
+    inherited_flat = marks.round_marks(_review([flat]))
+    assert inherited_flat["y_up"] is False
+    assert inherited_flat["marks"][0]["points"] == [[15.0, 5.0], [75.0, 25.0]]
+    inherited_up = marks.round_marks(_review([up]))
+    assert inherited_up["y_up"] is True
+    assert inherited_up["marks"][0]["points"] == [[15.0, -5.0], [75.0, -25.0]]
+    assert inherited_up["marks"][0]["bbox"] == [[15.0, -25.0], [75.0, -5.0]]
+    forced_up = marks.round_marks(_review([flat]), y_up=True)
+    assert forced_up["y_up"] is True
+    assert forced_up["marks"][0]["points"] == [[15.0, -5.0], [75.0, -25.0]]
+    forced_down = marks.round_marks(_review([up]), y_up=False)
+    assert forced_down["y_up"] is False
+    assert forced_down["marks"][0]["points"] == [[15.0, 5.0], [75.0, 25.0]]
+
+
+def test_marks_file_records_y_up(tmp_path: Path) -> None:
+    up = _round(1, [_arrow()])
+    up["y_up"] = True
+    review_path = tmp_path / "plan.review.json"
+    review_path.write_text(json.dumps(_review([up])))
+    target, body = marks.marks_file(review_path, None, "plan", tmp_path)
+    assert body["y_up"] is True
+    assert body["marks"][0]["points"] == [[15.0, -5.0], [75.0, -25.0]]
+    written_up = json.loads(target.read_text(encoding="utf-8"))
+    assert written_up["y_up"] is True
+    assert written_up["marks"][0]["points"] == [[15.0, -5.0], [75.0, -25.0]]
+    _, forced = marks.marks_file(review_path, None, "plan", tmp_path, y_up=False)
+    assert forced["y_up"] is False
+    assert forced["marks"][0]["points"] == [[15.0, 5.0], [75.0, 25.0]]
+    written_down = json.loads(target.read_text(encoding="utf-8"))
+    assert written_down["y_up"] is False
+    assert written_down["marks"][0]["points"] == [[15.0, 5.0], [75.0, 25.0]]
