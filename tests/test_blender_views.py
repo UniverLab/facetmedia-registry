@@ -724,6 +724,8 @@ def test_each_camera_type_renders_from_its_own_geometry(
         "casa-street.png",
         "casa-iso.png",
         "casa-kitchen.png",
+        "casa.blend",
+        "casa.views.json",
     ]
     trail = _trail(tmp_path)
     assert len(trail["renders"]) == len(_four_views())
@@ -757,7 +759,7 @@ def test_each_camera_type_renders_from_its_own_geometry(
 
     iso = trail["renders"][2]["camera"]
     assert iso["type"] == "ORTHO" and iso["lens"] == LENS
-    assert iso["ortho_scale"] == pytest.approx(2.2 * radius)
+    assert iso["ortho_scale"] == pytest.approx(2.2 * radius * (WIDTH / HEIGHT))
     rise = [iso["location"][axis] - centre[axis] for axis in range(3)]
     span = math.sqrt(sum(part * part for part in rise))
     assert math.degrees(math.asin(rise[2] / span)) == pytest.approx(35.264)
@@ -770,6 +772,26 @@ def test_each_camera_type_renders_from_its_own_geometry(
         forward = _forward(shot["camera"]["rotation"])
         want = _unit([target[axis] - shot["camera"]["location"][axis] for axis in range(3)])
         assert math.dist(forward, want) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_axo_ortho_scale_scales_by_aspect_ratio(tmp_path: Path, runner, monkeypatch) -> None:
+    """Landscape and portrait axo renders fit the short side to 2.2 radii."""
+    model = _write_box(tmp_path / "model.obj")
+    radius = _radius()
+    for width, height in ((1280, 800), (800, 1280)):
+        request = _request(
+            tmp_path,
+            "run",
+            model=model.name,
+            name="casa",
+            views=[{"name": "iso", "type": "axo"}],
+            width=width,
+            height=height,
+        )
+        _call(runner, tmp_path, "run", request, monkeypatch)
+        (shot,) = _trail(tmp_path)["renders"]
+        assert shot["camera"]["type"] == "ORTHO"
+        assert shot["camera"]["ortho_scale"] == pytest.approx(2.2 * radius * (1280.0 / 800.0))
 
 
 def test_import_keeps_z_up_axes_and_frames_the_model_centre(
@@ -787,7 +809,7 @@ def test_import_keeps_z_up_axes_and_frames_the_model_centre(
     result = _call(runner, tmp_path, "run", request, monkeypatch)
     (entry,) = _trail(tmp_path)["imports"]
     assert entry["op"] == "obj"
-    assert (entry["forward_axis"], entry["up_axis"]) == ("NEGATIVE_Y", "Z")
+    assert (entry["forward_axis"], entry["up_axis"]) == ("Y", "Z")
     assert result["assets"][0]["properties"]["camera"]["target"] == pytest.approx(_centre())
 
 
@@ -968,7 +990,8 @@ def test_obstruction_warning_names_the_layer_but_still_renders(
         views=[{"name": "street", "type": "pedestrian"}, {"name": "aerial", "type": "aerial"}],
     )
     result = _call(runner, tmp_path, "run", request, monkeypatch)
-    warnings = [asset["properties"]["warnings"] for asset in result["assets"]]
+    images = [asset for asset in result["assets"] if asset["kind"] == "image"]
+    warnings = [asset["properties"]["warnings"] for asset in images]
     assert warnings[0] == ['view "street": layer A-MUROS is 0.8 m in front of the camera']
     assert warnings[1] == []
     trail = _trail(tmp_path)
@@ -1006,7 +1029,8 @@ def test_outputs_cover_every_view_plus_blend_and_receipt(
     receipt = json.loads((out / "casa.views.json").read_text(encoding="utf-8"))
     assert receipt["name"] == "casa" and receipt["mode"] == "clay"
     assert [entry["name"] for entry in receipt["views"]] == ["aerial", "street", "iso", "kitchen"]
-    for entry, asset in zip(receipt["views"], result["assets"], strict=True):
+    images = [asset for asset in result["assets"] if asset["kind"] == "image"]
+    for entry, asset in zip(receipt["views"], images, strict=True):
         camera = asset["properties"]["camera"]
         assert entry["position"] == pytest.approx(camera["position"])
         assert entry["target"] == pytest.approx(camera["target"])
@@ -1014,6 +1038,21 @@ def test_outputs_cover_every_view_plus_blend_and_receipt(
         assert entry["file"] == asset["file"]
         assert (entry["width"], entry["height"]) == (SMALL_WIDTH, SMALL_HEIGHT)
         assert asset["properties"]["width"] == SMALL_WIDTH
+    view_names = ["aerial", "street", "iso", "kitchen"]
+    blend, recorded = result["assets"][-2], result["assets"][-1]
+    assert blend["file"] == "casa.blend" and blend["kind"] == "cad"
+    assert blend["mime"] == "application/x-blender" and blend["name"] == "casa"
+    assert blend["properties"]["views"] == view_names
+    assert blend["properties"]["mode"] == "clay" and blend["properties"]["script_sha256"]
+    assert blend["seed"] == 0 and blend["inputs"] == [model.name]
+    assert blend["params"]["name"] == "casa"
+    assert recorded["file"] == "casa.views.json" and recorded["kind"] == "text"
+    assert recorded["mime"] == "application/json" and recorded["name"] == "casa"
+    assert recorded["properties"]["views"] == view_names
+    assert recorded["properties"]["warnings"] == receipt["warnings"]
+    assert recorded["properties"]["mode"] == "clay" and recorded["properties"]["script_sha256"]
+    assert recorded["seed"] == 0 and recorded["inputs"] == [model.name]
+    assert recorded["params"]["name"] == "casa"
     assert result["tool"]["name"] == "blender"
     assert result["assets"][0]["properties"]["script_sha256"]
     assert result["assets"][0]["inputs"] == [model.name]
@@ -1041,7 +1080,34 @@ def test_verify_passes_then_catches_size_and_missing_view(
     )
     done = _call(runner, tmp_path, "verify", verify_request, monkeypatch)
     assert all(entry["passed"] for entry in done["assets"])
-    assert done["assets"][-1]["verifier"] == "views-json"
+    assert len(done["assets"]) == len(_four_views()) + 2
+    assert [entry["verifier"] for entry in done["assets"]] == ["png"] * 4 + [
+        "blend",
+        "views-json",
+    ]
+    png_only = _request(
+        tmp_path,
+        "verify",
+        assets[:4],
+        model=model.name,
+        name="casa",
+        views=_four_views(),
+        width=320,
+        height=200,
+    )
+    fallback = _call(runner, tmp_path, "verify", png_only, monkeypatch)
+    assert [entry["verifier"] for entry in fallback["assets"]] == ["png"] * 4 + ["views-json"]
+    assert all(entry["passed"] for entry in fallback["assets"])
+
+    blend_path = tmp_path / "out" / "casa.blend"
+    blend_path.write_bytes(b"")
+    empty = _call(runner, tmp_path, "verify", verify_request, monkeypatch)
+    assert empty["assets"][4]["passed"] is False
+    assert empty["assets"][4]["verifier"] == "blend"
+    blend_path.unlink()
+    gone_blend = _call(runner, tmp_path, "verify", verify_request, monkeypatch)
+    assert gone_blend["assets"][4]["passed"] is False
+    blend_path.write_bytes(b"stub-blend")
 
     small = PIL.Image.new("RGB", (64, 64), (0, 0, 0))
     small.save(assets[0])
@@ -1090,14 +1156,41 @@ def test_preview_writes_the_image_kind_beside_each_view(
     )
     done = _call(runner, tmp_path, "preview", preview_request, monkeypatch)
     assert done["assets"] == [
-        {"file": "casa-aerial.png", "preview": "casa-aerial.png.preview.json", "images": []}
+        {"file": "casa-aerial.png", "preview": "casa-aerial.png.preview.json", "images": []},
+        {"file": "casa.blend", "preview": "casa.blend.preview.json", "images": []},
+        {
+            "file": "casa.views.json",
+            "preview": "casa.views.json.preview.json",
+            "images": [],
+        },
     ]
-    preview = json.loads(
-        (tmp_path / "out" / "casa-aerial.png.preview.json").read_text(encoding="utf-8")
-    )
+    previews = {
+        entry["file"]: json.loads((tmp_path / "out" / entry["preview"]).read_text(encoding="utf-8"))
+        for entry in done["assets"]
+    }
+    assert {name: item["kind"] for name, item in previews.items()} == {
+        "casa-aerial.png": "image",
+        "casa.blend": "cad",
+        "casa.views.json": "text",
+    }
+    preview = previews["casa-aerial.png"]
     assert preview["kind"] == "image" and preview["seed"] == 0
     assert preview["name"] == "casa-aerial"
     assert (preview["width"], preview["height"]) == (320, 200)
+
+    cad_schema = json.loads((ROOT / "schemas" / "preview" / "cad.schema.json").read_text())
+    cad_preview = previews["casa.blend"]
+    assert set(cad_schema["required"]) <= set(cad_preview)
+    assert set(cad_preview) <= set(cad_schema["properties"])
+    assert "casa.blend" in cad_preview["summary"] and "clay" in cad_preview["summary"]
+    assert cad_preview["views"] == [{"file": "casa-aerial.png", "label": "aerial"}]
+
+    generic_schema = json.loads((ROOT / "schemas" / "preview" / "generic.schema.json").read_text())
+    text_preview = previews["casa.views.json"]
+    assert set(generic_schema["required"]) <= set(text_preview)
+    assert set(text_preview) <= set(generic_schema["properties"])
+    assert "casa.views.json" in text_preview["summary"] and "1 views" in text_preview["summary"]
+    assert text_preview["fields"] == {"mode": "clay", "count": 1, "views": "aerial"}
 
 
 @pytest.mark.parametrize(

@@ -29,269 +29,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import posixpath
-import re
 import tempfile
 from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import scene_script
+from views_plan import MODEL_SUFFIXES, NAME_RE, Plan, plan
 
 #: The one capability this module serves, with the kind it writes.
 CAPABILITIES = {"blender.views": "image"}
 #: The preview's one-line summary cap, from the image schema.
 SUMMARY_MAX = 160
-#: Asset and view names, shared with the other capabilities.
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-#: A ``#rrggbb`` colour, as the manifest declares it.
-COLOUR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-#: The model inputs this capability opens: an OBJ or a GLB.
-MODEL_SUFFIXES = (".obj", ".glb")
-#: The four view types the piece may ask for.
-VIEW_TYPES = ("aerial", "pedestrian", "axo", "camera")
-#: The render size facet owns, exactly as for ``scene``.
-WIDTH = 1920
-HEIGHT = 1080
-PIXEL_MIN = 64
-PIXEL_MAX = 4096
-#: The lens the framing views share with an explicit camera's default.
-LENS = 28.0
-LENS_MIN = 8.0
-LENS_MAX = 200.0
-#: True isometric elevation, ``atan(1/sqrt(2))`` in degrees.
-AXO_ELEVATION = 35.264
-#: The compass and height the framing views assume when the piece is silent.
-AERIAL_AZIMUTH = 35.0
-AERIAL_ELEVATION = 35.0
-AXO_AZIMUTH = 45.0
-EYE_HEIGHT = 1.6
-#: A pedestrian stands back twice the largest horizontal extent.
-PEDESTRIAN_FACTOR = 2.0
-#: Every framing view leaves a 10 percent margin around the model.
-MARGIN = 1.1
-#: A ``[x, y, z]`` triple everywhere a position or target is asked for.
-TRIPLET_SIZE = 3
-#: Aerial heights below a rooftop or above a near-nadir view frame nothing.
-ELEVATION_MIN = 5.0
-ELEVATION_MAX = 85.0
-
-
-@dataclass(frozen=True)
-class Plan:
-    """One run's named cameras: the model, its dressing and every view."""
-
-    name: str
-    model: str
-    terrain: str | None
-    extra: list[str]
-    mode: str
-    materials: list[dict[str, Any]]
-    lights: list[dict[str, Any]]
-    width: int
-    height: int
-    views: list[dict[str, Any]]
-
-
-def plan(params: dict[str, Any]) -> Plan:
-    """The piece's named cameras, validated and defaulted; files unchecked."""
-    name = str(params.get("name") or "")
-    if not NAME_RE.fullmatch(name):
-        raise ValueError(f"name {name!r}: must match {NAME_RE.pattern}")
-    mode = str(params.get("mode") or "clay")
-    if mode not in ("clay", "colour"):
-        raise ValueError(f"mode {mode!r}: must be clay or colour")
-    terrain = params.get("terrain")
-    return Plan(
-        name=name,
-        model=str(params.get("model") or ""),
-        terrain=str(terrain) if terrain else None,
-        extra=[str(entry.get("model") or "") for entry in _entries(params, "extra")],
-        mode=mode,
-        materials=_materials(params.get("materials") or []),
-        lights=_lights(params.get("lights") or []),
-        width=_pixels(params.get("width", WIDTH), "width"),
-        height=_pixels(params.get("height", HEIGHT), "height"),
-        views=_views(params.get("views")),
-    )
-
-
-def _entries(params: dict[str, Any], field: str) -> list[dict[str, Any]]:
-    """The object list of one array input; anything else is refused."""
-    raw = params.get(field)
-    if raw is None:
-        return []
-    if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
-        raise ValueError(f"{field}: must be a list of objects")
-    return [dict(item) for item in raw]
-
-
-def _pixels(value: Any, field: str) -> int:
-    """One render size inside the scene's own limits."""
-    try:
-        size = int(str(value) if isinstance(value, bool) else value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        raise ValueError(f"{field} {value!r}: must be an integer") from None
-    if isinstance(value, bool) or not PIXEL_MIN <= size <= PIXEL_MAX:
-        raise ValueError(f"{field} {value!r}: must be {PIXEL_MIN}..{PIXEL_MAX}")
-    return size
-
-
-def _materials(raw: Any) -> list[dict[str, Any]]:
-    """The colour entries, each with its layer, colour and finish."""
-    entries = raw if isinstance(raw, list) else None
-    if entries is None or any(not isinstance(item, dict) for item in entries):
-        raise ValueError("materials: must be a list of objects")
-    dressed = []
-    for index, item in enumerate(entries):
-        layer = str(item.get("layer") or "")
-        if not layer:
-            raise ValueError(f"materials[{index}]: a layer is required")
-        kind = str(item.get("kind") or "matte")
-        if kind not in ("matte", "glass", "metal"):
-            raise ValueError(f"materials[{index}]: kind {kind!r} must be matte, glass or metal")
-        dressed.append({"layer": layer, "colour": _colour(item.get("colour"), index), "kind": kind})
-    return dressed
-
-
-def _colour(value: Any, index: int) -> str:
-    """One ``#rrggbb`` layer colour."""
-    text = str(value or "")
-    if not COLOUR_RE.fullmatch(text):
-        raise ValueError(f"materials[{index}]: colour {value!r} must be #rrggbb")
-    return text
-
-
-def _lights(raw: Any) -> list[dict[str, Any]]:
-    """The point lamps, each with a position, watts and colour."""
-    entries = raw if isinstance(raw, list) else None
-    if entries is None or any(not isinstance(item, dict) for item in entries):
-        raise ValueError("lights: must be a list of objects")
-    lamps = []
-    for index, item in enumerate(entries):
-        try:
-            watts = float(item.get("watts"))  # type: ignore[arg-type]
-        except (TypeError, ValueError):
-            raise ValueError(
-                f"lights[{index}]: watts {item.get('watts')!r} must be a number"
-            ) from None
-        if not math.isfinite(watts):
-            raise ValueError(f"lights[{index}]: watts must be finite")
-        colour = str(item.get("colour") or "#ffffff")
-        if not COLOUR_RE.fullmatch(colour):
-            raise ValueError(f"lights[{index}]: colour {colour!r} must be #rrggbb")
-        lamps.append(
-            {
-                "position": _triplet(item.get("position"), f"lights[{index}].position"),
-                "watts": watts,
-                "colour": colour,
-            }
-        )
-    return lamps
-
-
-def _triplet(value: Any, field: str) -> list[float]:
-    """Three finite metres ``[x, y, z]``."""
-    if not isinstance(value, (list, tuple)) or len(value) != TRIPLET_SIZE:
-        raise ValueError(f"{field}: must be three numbers [x, y, z]")
-    try:
-        point = [float(part) for part in value]  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        raise ValueError(f"{field}: must be three numbers [x, y, z]") from None
-    if any(isinstance(part, bool) for part in value):
-        raise ValueError(f"{field}: must be three finite numbers [x, y, z]")
-    if any(not math.isfinite(number) for number in point):
-        raise ValueError(f"{field}: must be three finite numbers [x, y, z]")
-    return point
-
-
-def _views(raw: Any) -> list[dict[str, Any]]:
-    """At least one named view with a unique name and its type's fields."""
-    if not isinstance(raw, list) or not raw:
-        raise ValueError("views: at least one view is required")
-    if any(not isinstance(item, dict) for item in raw):
-        raise ValueError("views: every view must be an object")
-    seen: set[str] = set()
-    views = []
-    for index, item in enumerate(raw):
-        view = _view(dict(item), index)
-        if view["name"] in seen:
-            raise ValueError(f"views[{index}]: view {view['name']!r} is repeated")
-        seen.add(view["name"])
-        views.append(view)
-    return views
-
-
-def _view(item: dict[str, Any], index: int) -> dict[str, Any]:
-    """One view with every default applied: angles, eye height and lens."""
-    name = str(item.get("name") or "")
-    if not NAME_RE.fullmatch(name):
-        raise ValueError(f"views[{index}]: name {name!r} must match {NAME_RE.pattern}")
-    kind = str(item.get("type") or "")
-    if kind not in VIEW_TYPES:
-        raise ValueError(f"views[{index}]: type {kind!r} must be one of {', '.join(VIEW_TYPES)}")
-    view: dict[str, Any] = {
-        "name": name,
-        "type": kind,
-        "azimuth": _angle(
-            item.get("azimuth"), AXO_AZIMUTH if kind == "axo" else AERIAL_AZIMUTH, index, "azimuth"
-        ),
-        "elevation": _angle(item.get("elevation"), AERIAL_ELEVATION, index, "elevation"),
-        "eye_height": _height(item.get("eye-height", item.get("eye_height"))),
-        "position": None,
-        "target": None,
-        "lens": _lens(item.get("lens"), index),
-    }
-    if not ELEVATION_MIN <= view["elevation"] <= ELEVATION_MAX:
-        raise ValueError(f"views[{index}]: elevation must be {ELEVATION_MIN}..{ELEVATION_MAX}")
-    if kind == "camera":
-        if item.get("position") is None or item.get("target") is None:
-            raise ValueError(f"views[{index}]: a camera view needs a position and a target")
-        view["position"] = _triplet(item.get("position"), f"views[{index}].position")
-        view["target"] = _triplet(item.get("target"), f"views[{index}].target")
-    return view
-
-
-def _angle(value: Any, default: float, index: int, field: str) -> float:
-    """One compass angle in degrees, defaulted when the piece is silent."""
-    if value is None:
-        return default
-    try:
-        angle = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        raise ValueError(f"views[{index}]: {field} {value!r} must be a number") from None
-    if isinstance(value, bool) or not math.isfinite(angle):
-        raise ValueError(f"views[{index}]: {field} must be a finite number")
-    return angle
-
-
-def _height(value: Any) -> float:
-    """The pedestrian eye height in metres, 1.6 when omitted."""
-    if value is None:
-        return EYE_HEIGHT
-    try:
-        height = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        raise ValueError(f"eye-height {value!r}: must be a number") from None
-    if isinstance(value, bool) or not math.isfinite(height) or height <= 0:
-        raise ValueError(f"eye-height {value!r}: must be a positive number")
-    return height
-
-
-def _lens(value: Any, index: int) -> float:
-    """The camera lens in millimetres, 28 when omitted."""
-    if value is None:
-        return LENS
-    try:
-        lens = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        raise ValueError(f"views[{index}]: lens {value!r} must be a number") from None
-    if isinstance(value, bool) or not LENS_MIN <= lens <= LENS_MAX:
-        raise ValueError(f"views[{index}]: lens must be {LENS_MIN:g}..{LENS_MAX:g}")
-    return lens
 
 
 def verbs(capability: str, host: scene_script.Host) -> dict[str, Any]:
@@ -368,12 +119,65 @@ def _run(bpy: Any, request: dict[str, Any], host: scene_script.Host) -> dict[str
         with suppress(OSError):
             os.remove(script_path)
     digest = _digest(spec)
+    views = [v["name"] for v in spec["views"]]
+    assets = [
+        _asset(drawing, params, spec, view, frame, digest)
+        for view, frame in zip(spec["views"], frames, strict=True)
+    ]
+    assets.append(_blend_asset(drawing, params, digest, views))
+    assets.append(_receipt_asset(drawing, params, receipt, digest, views))
     return {
         "tool": {"name": "blender", "version": scene_script._version(bpy)},
-        "assets": [
-            _asset(drawing, params, spec, view, frame, digest)
-            for view, frame in zip(spec["views"], frames, strict=True)
-        ],
+        "assets": assets,
+    }
+
+
+def _inputs(drawing: Plan) -> list[str]:
+    """Every model the run renders: the model, the terrain and the extras."""
+    return [drawing.model, *([drawing.terrain] if drawing.terrain else []), *drawing.extra]
+
+
+def _blend_asset(
+    drawing: Plan,
+    params: dict[str, Any],
+    digest: str,
+    views: list[str],
+) -> dict[str, Any]:
+    """The saved last scene beside the renders: ``<name>.blend``."""
+    return {
+        "file": f"{drawing.name}.blend",
+        "name": drawing.name,
+        "kind": "cad",
+        "mime": "application/x-blender",
+        "properties": {"mode": drawing.mode, "views": views, "script_sha256": digest},
+        "params": dict(params),
+        "seed": 0,
+        "inputs": _inputs(drawing),
+    }
+
+
+def _receipt_asset(
+    drawing: Plan,
+    params: dict[str, Any],
+    receipt: dict[str, Any],
+    digest: str,
+    views: list[str],
+) -> dict[str, Any]:
+    """The run's receipt beside the renders: ``<name>.views.json``."""
+    return {
+        "file": f"{drawing.name}.views.json",
+        "name": drawing.name,
+        "kind": "text",
+        "mime": "application/json",
+        "properties": {
+            "mode": drawing.mode,
+            "views": views,
+            "warnings": list(receipt.get("warnings") or []),
+            "script_sha256": digest,
+        },
+        "params": dict(params),
+        "seed": 0,
+        "inputs": _inputs(drawing),
     }
 
 
@@ -495,10 +299,7 @@ def _asset(
     """One view's asset: the PNG, its camera and its warnings."""
     sidecar = frame["sidecar"]
     stem = f"{drawing.name}-{view['name']}"
-    inputs = [drawing.model]
-    if drawing.terrain:
-        inputs.append(drawing.terrain)
-    inputs.extend(drawing.extra)
+    inputs = _inputs(drawing)
     return {
         "file": f"{stem}.png",
         "name": stem,
@@ -530,14 +331,38 @@ def _asset(
 
 
 def _verify(bpy: Any, request: dict[str, Any], host: scene_script.Host) -> dict[str, Any]:
-    """Each PNG's header against the piece's size, and every view in the json."""
+    """Each asset in kind: PNG headers, the receipt's views and the blend file."""
     drawing = plan(dict(request.get("inputs") or {}))
     paths = [str(item) for item in request.get("assets") or []]
-    verdicts = [_png_verdict(path, drawing, host) for path in paths]
-    folder = posixpath.dirname(paths[0]) if paths else str(request.get("out_dir") or "")
-    target = f"{folder}/{drawing.name}.views.json" if folder else receipt_path("", drawing.name)
-    verdicts.append(_json_verdict(target, drawing))
+    verdicts = [_dispatch_verdict(path, drawing, host) for path in paths]
+    if not any(path.endswith(".views.json") for path in paths):
+        folder = posixpath.dirname(paths[0]) if paths else str(request.get("out_dir") or "")
+        target = f"{folder}/{drawing.name}.views.json" if folder else receipt_path("", drawing.name)
+        verdicts.append(_json_verdict(host.path(target), drawing))
     return {"assets": verdicts}
+
+
+def _dispatch_verdict(path: str, drawing: Plan, host: scene_script.Host) -> dict[str, Any]:
+    """One asset's verdict by suffix: blend, receipt json or PNG header."""
+    if path.endswith(".views.json"):
+        return _json_verdict(host.path(path), drawing)
+    if path.endswith(".blend"):
+        return _blend_verdict(path, host)
+    return _png_verdict(path, drawing, host)
+
+
+def _blend_verdict(path: str, host: scene_script.Host) -> dict[str, Any]:
+    """The saved scene exists and is non-empty."""
+    try:
+        resolved = Path(host.path(path))
+        passed = resolved.is_file() and resolved.stat().st_size > 0
+    except OSError as exc:
+        return _verdict(path, False, {"error": str(exc)}, verifier="blend")
+    if not passed:
+        return _verdict(
+            path, False, {"error": f"{path}: the blend file is missing or empty"}, verifier="blend"
+        )
+    return _verdict(path, True, {"file": posixpath.basename(path)}, verifier="blend")
 
 
 def _png_verdict(path: str, drawing: Plan, host: scene_script.Host) -> dict[str, Any]:
@@ -570,44 +395,90 @@ def _verdict(
     passed: bool,
     metrics: dict[str, Any],
     expected: list[str] | None = None,
+    verifier: str | None = None,
 ) -> dict[str, Any]:
     thresholds: dict[str, Any] = {"views": expected} if expected is not None else {}
+    resolved = verifier or ("views-json" if expected is not None else "png")
     return {
         "file": posixpath.basename(path),
         "passed": passed,
         "metrics": metrics,
         "thresholds": thresholds,
-        "verifier": "views-json" if expected is not None else "png",
+        "verifier": resolved,
     }
 
 
 def _preview(bpy: Any, request: dict[str, Any], host: scene_script.Host) -> dict[str, Any]:
-    """The image kind's preview file beside each rendered view."""
+    """Each asset's preview beside it: the view images, the blend scene, the receipt."""
     drawing = plan(dict(request.get("inputs") or {}))
     entries = []
     for item in request.get("assets") or []:
         path = str(item)
         file_name = posixpath.basename(path)
-        width, height = host.png_size(path)
-        stem = file_name[:-4] if file_name.lower().endswith(".png") else file_name
-        if not NAME_RE.fullmatch(stem):
-            stem = drawing.name
-        data = {
-            "preview": 1,
-            "kind": "image",
-            "summary": f"{stem} · {width}×{height} · {drawing.mode}"[:SUMMARY_MAX],
-            "name": stem,
-            "prompt": f"{stem} · {drawing.mode} view over {posixpath.basename(drawing.model)}",
-            "seed": 0,
-            "width": width,
-            "height": height,
-        }
+        if path.endswith(".blend"):
+            data = _blend_preview(drawing, file_name)
+        elif path.endswith(".views.json"):
+            data = _receipt_preview(drawing, file_name, host, path)
+        else:
+            data = _image_preview(drawing, file_name, host, path)
         preview_name = f"{file_name}.preview.json"
-        preview_path = host.path(f"{posixpath.dirname(path)}/{preview_name}")
+        directory = posixpath.dirname(path)
+        target = f"{directory}/{preview_name}" if directory else preview_name
+        preview_path = host.path(target)
         with open(preview_path, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n")
         entries.append({"file": file_name, "preview": preview_name, "images": []})
     return {"assets": entries}
+
+
+def _image_preview(
+    drawing: Plan, file_name: str, host: scene_script.Host, path: str
+) -> dict[str, Any]:
+    """One rendered view's image preview, with its size and mode."""
+    width, height = host.png_size(path)
+    stem = file_name[:-4] if file_name.lower().endswith(".png") else file_name
+    if not NAME_RE.fullmatch(stem):
+        stem = drawing.name
+    return {
+        "preview": 1,
+        "kind": "image",
+        "summary": f"{stem} · {width}×{height} · {drawing.mode}"[:SUMMARY_MAX],
+        "name": stem,
+        "prompt": f"{stem} · {drawing.mode} view over {posixpath.basename(drawing.model)}",
+        "seed": 0,
+        "width": width,
+        "height": height,
+    }
+
+
+def _blend_preview(drawing: Plan, file_name: str) -> dict[str, Any]:
+    """The saved scene's cad preview: its file, mode and rendered views."""
+    return {
+        "preview": 1,
+        "kind": "cad",
+        "summary": f"{file_name} · {drawing.mode} scene"[:SUMMARY_MAX],
+        "views": [
+            {"file": f"{drawing.name}-{view['name']}.png", "label": view["name"]}
+            for view in drawing.views
+        ],
+    }
+
+
+def _receipt_preview(
+    drawing: Plan, file_name: str, host: scene_script.Host, path: str
+) -> dict[str, Any]:
+    """The receipt's text preview: its file, view count and mode."""
+    try:
+        document = json.loads(Path(host.path(path)).read_text(encoding="utf-8"))
+        views = [str(entry.get("name") or "") for entry in document.get("views") or []]
+    except (OSError, ValueError, AttributeError):
+        views = [view["name"] for view in drawing.views]
+    return {
+        "preview": 1,
+        "kind": "text",
+        "summary": f"{file_name} · {len(views)} views · {drawing.mode}"[:SUMMARY_MAX],
+        "fields": {"mode": drawing.mode, "count": len(views), "views": ", ".join(views)},
+    }
 
 
 def _doctor(bpy: Any, request: dict[str, Any]) -> dict[str, Any]:
@@ -665,7 +536,7 @@ def _import_many(paths):
     names = {item.name for item in bpy.data.objects}
     for path in paths:
         if path.lower().endswith(".obj"):
-            bpy.ops.wm.obj_import(filepath=path, forward_axis="NEGATIVE_Y", up_axis="Z")
+            bpy.ops.wm.obj_import(filepath=path, forward_axis="Y", up_axis="Z")
         else:
             bpy.ops.import_scene.gltf(filepath=path)
     return [item for item in bpy.data.objects if item.type == "MESH" and item.name not in names]
@@ -842,13 +713,14 @@ def _look_at(position, target):
     return (pitch, 0.0, yaw)
 
 
-def _camera(name, position, target, lens, orthographic, radius):
+def _camera(name, position, target, lens, orthographic, radius, width, height):
     """Create the view's camera, aim it and make it the scene's own."""
     data = bpy.data.cameras.new("FacetCamera_" + name)
     data.lens = lens
     if orthographic:
         data.type = "ORTHO"
-        data.ortho_scale = 2.2 * radius
+        ratio = max(float(width) / float(height), float(height) / float(width))
+        data.ortho_scale = 2.2 * radius * ratio
     camera = bpy.data.objects.new("FacetCamera_" + name, data)
     camera.location = list(position)
     camera.rotation_euler = _look_at(position, target)
@@ -905,7 +777,9 @@ def main():
     size = [high[axis] - low[axis] for axis in range(3)]
     radius = math.sqrt(sum(side * side for side in size)) / 2.0
     position, target, lens, orthographic = _frame(view, low, high)
-    _camera(view["name"], position, target, lens, orthographic, radius)
+    _camera(
+        view["name"], position, target, lens, orthographic, radius, spec["width"], spec["height"]
+    )
     if view["type"] in ("camera", "pedestrian"):
         warnings = _obstruction(view["name"], position, target, carried)
     else:
