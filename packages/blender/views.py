@@ -757,7 +757,8 @@ def _world():
     scene.world = world
     settings = getattr(world, "light_settings", None)
     if settings is not None:
-        settings.use_ambient_occlusion = True
+        if hasattr(settings, "use_ambient_occlusion"):
+            settings.use_ambient_occlusion = True
         if hasattr(settings, "ao_factor"):
             settings.ao_factor = 0.5
     eevee = getattr(scene, "eevee", None)

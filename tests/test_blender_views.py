@@ -138,12 +138,19 @@ class Light:
         self.color = (1.0, 1.0, 1.0)
 
 
+class WorldLighting52:
+    __slots__ = ()
+
+
 class World:
     def __init__(self, name):
         self.name = name
         self.use_nodes = False
         self.node_tree = NodeTree()
-        self.light_settings = SimpleNamespace(use_ambient_occlusion=False, ao_factor=0.0)
+        if os.environ.get("STUB_WORLD_52") == "1":
+            self.light_settings = WorldLighting52()
+        else:
+            self.light_settings = SimpleNamespace(use_ambient_occlusion=False, ao_factor=0.0)
 
 
 class Image:
@@ -468,7 +475,7 @@ def _backdrop(scene):
     return {
         "background": list(inputs["Color"].default_value),
         "strength": inputs["Strength"].default_value,
-        "ao": scene.world.light_settings.use_ambient_occlusion,
+        "ao": getattr(scene.world.light_settings, "use_ambient_occlusion", False),
         "gtao": scene.eevee.use_gtao,
     }
 
@@ -1198,3 +1205,23 @@ def test_the_views_example_validates_and_shows_two_layers() -> None:
             heights.append(float(parts[3]))
     assert objects == layers == {"A-PISO", "A-MUROS", "A-TECHO"}
     assert min(heights) >= 0.0 and max(heights) == pytest.approx(3.0)
+
+
+def test_clay_succeeds_without_world_light_settings_ao(tmp_path: Path, runner, monkeypatch) -> None:
+    """Blender 5.2 removed WorldLighting AO knobs; clay still renders cleanly."""
+    monkeypatch.setenv("STUB_WORLD_52", "1")
+    model = _write_box(tmp_path / "model.obj")
+    request = _request(
+        tmp_path,
+        "run",
+        model=model.name,
+        name="casa",
+        mode="clay",
+        views=[{"name": "aerial", "type": "aerial"}],
+    )
+    result = _call(runner, tmp_path, "run", request, monkeypatch)
+    assert result["assets"][0]["file"] == "casa-aerial.png"
+    assert (tmp_path / "out" / "casa-aerial.png").is_file()
+    (shot,) = _trail(tmp_path)["renders"]
+    assert shot["world"]["ao"] is False
+    assert shot["world"]["gtao"] is True
