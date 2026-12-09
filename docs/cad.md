@@ -88,6 +88,11 @@ doc.saveas(out.with_suffix(".dxf"))
 
 The bundled example `packages/cad/examples/plan-layers.py` with `packages/cad/examples/plan-layers.toml` draws a small plan on `A-MUROS`, `A-PUERTAS`, `A-VENTANAS`, `A-COTAS` and `A-TEXTOS` and declares `units = "m"` plus `expect-layers` for those layers.
 
+When a `cad.drawing` piece reads upstream files (such as a parcel DXF or auxiliary data), declare optional `dxf` (path) and/or `inputs` (list of paths, default `[]`):
+
+- `dxf` is resolved relative to the piece directory, passed to the script as `sys.argv[2]` and `FACET_BASE_DXF`, and recorded in `provenance.inputs`.
+- Each path in `inputs` is resolved relative to the piece directory, passed via `FACET_INPUTS` (`os.pathsep`-separated when non-empty), and recorded in `provenance.inputs` so `facet check` detects upstream changes.
+
 ## Plan sheets (`cad.sheets`)
 
 `cad.sheets` turns one layered DXF (`dxf`) into `<name>.pdf` and `<name>-<n>.png` (150 dpi, one per sheet in order), with `kind = "document"` and `viewer = "document"`.

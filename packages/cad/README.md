@@ -45,6 +45,8 @@ views:
 | `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; the asset base name |
 | `expect-layers` | array | no | — | layers the DXF must define; each item is `{ layer = "..." }` |
 | `units` | string | no | — | one of `mm`, `cm`, `m`, `in`, `ft`; when given, verify checks `$INSUNITS` and `$MEASUREMENT` match it |
+| `dxf` | path | no | — | optional base DXF file passed as `argv[2]` and `FACET_BASE_DXF`, and recorded in provenance `inputs` |
+| `inputs` | array | no | `[]` | additional input paths passed in `FACET_INPUTS` (`os.pathsep`-separated) and recorded in provenance `inputs` |
 
 `cad.extrude` — 3D model from the closed polylines of a layered DXF (no
 script; the DXF is the input):
@@ -64,10 +66,12 @@ the piece spells the expectations `expect-volume-mm3`, `expect-bbox-mm` and
 
 The lab's existing convention, which both example scripts already follow:
 
-- The script is run as `<env python> -I <script> <out_dir>/<name>`, with its
-  own directory as the working directory. It writes its files to that stem
-  plus an extension: `sys.argv[1]` is the stem, and `Path(sys.argv[1]
-  ).with_suffix(".step")` is the file.
+- The script is run as `<env python> -I <script> <out_dir>/<name>` (plus
+  `<dxf>` as `argv[2]` and `FACET_BASE_DXF` when `cad.drawing` declares `dxf`,
+  and `FACET_INPUTS` joined by `os.pathsep` when `cad.drawing` declares
+  non-empty `inputs`), with its own directory as the working directory. It
+  writes its files to that stem plus an extension: `sys.argv[1]` is the stem,
+  and `Path(sys.argv[1]).with_suffix(".step")` is the file.
 - For `cad.solid` it must write `<name>.step` and may write `<name>.stl`,
   `<name>.svg` and the optional `<name>.glb`. For `cad.drawing` it must
   write `<name>.dxf` and may write `<name>.svg` and `<name>.png`.
@@ -102,7 +106,8 @@ One `cad.solid` run writes three assets, four when the script writes a
 
 One `cad.drawing` run writes `<name>.dxf` (`image/vnd.dxf`), `<name>.svg`
 and `<name>.png` (`image/png`), sharing the DXF's properties: `entities`,
-`layers` (the defined layer names) and `units`.
+`layers` (the defined layer names) and `units`, and recording
+`inputs = [script, *(dxf if set), *inputs]` for provenance hashing.
 
 One `cad.extrude` run writes `<name>.obj` (`model/obj`, one `o` object and one
 `usemtl <layer>` per layer), `<name>.mtl`, `<name>.json` (units `m`, total

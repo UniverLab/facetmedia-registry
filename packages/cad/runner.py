@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -94,19 +95,25 @@ def run(req: Request) -> dict[str, Any]:
     raise ValueError(f"unknown capability: {req.capability}")
 
 
-def _execute(script: Path, stem: Path) -> subprocess.CompletedProcess[str]:
+def _execute(
+    script: Path,
+    stem: Path,
+    extra_args: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run the caller's script unchanged: env interpreter, isolated, own group.
 
     The script's prints go to the log; a non-zero exit is a runner error
     carrying the script's stderr tail.
     """
     done = subprocess.run(
-        [sys.executable, "-I", str(script), str(stem)],
+        [sys.executable, "-I", str(script), str(stem), *extra_args],
         cwd=script.parent,
         capture_output=True,
         text=True,
         start_new_session=True,
         check=False,
+        env={**os.environ, **extra_env} if extra_env is not None else None,
     )
     if done.stdout:
         print(done.stdout, end="")
@@ -157,14 +164,41 @@ def _run_solid(req: Request, params: dict[str, Any]) -> dict[str, Any]:
         for extension, mime in SOLID_FILES.items()
     ]
     files += _optional_files(stem)
-    return {"tool": _tool(req.capability), "assets": _assets(params, files, properties, script)}
+    return {
+        "tool": _tool(req.capability),
+        "assets": _assets(params, files, properties, [str(script)]),
+    }
+
+
+def _resolve_input_path(raw: Any, piece_dir: Path, field: str) -> Path:
+    """A declared input file, resolved against the piece dir; missing is an error."""
+    if not isinstance(raw, str) or not raw:
+        raise ValueError(f"{field} must be a non-empty path string")
+    path = Path(raw)
+    if not path.is_absolute():
+        path = piece_dir / path
+    if not path.is_file():
+        raise ValueError(f"{field} not found: {raw}")
+    return path
 
 
 def _run_drawing(req: Request, params: dict[str, Any]) -> dict[str, Any]:
     """The script's DXF, then the SVG and PNG views it left out."""
     script = Path(str(params["script"]))
     stem = req.out_dir / str(params["name"])
-    done = _execute(script, stem)
+    raw_dxf = params.get("dxf")
+    base_dxf = _resolve_input_path(raw_dxf, req.piece_dir, "dxf") if raw_dxf is not None else None
+    raw_inputs = params.get("inputs") or []
+    if isinstance(raw_inputs, str | bytes) or not isinstance(raw_inputs, Sequence):
+        raise ValueError("inputs must be a list of path strings")
+    extra_inputs = [_resolve_input_path(item, req.piece_dir, "inputs") for item in raw_inputs]
+    extra_args = [str(base_dxf)] if base_dxf is not None else []
+    extra_env: dict[str, str] = {}
+    if base_dxf is not None:
+        extra_env["FACET_BASE_DXF"] = str(base_dxf)
+    if extra_inputs:
+        extra_env["FACET_INPUTS"] = os.pathsep.join(str(path) for path in extra_inputs)
+    done = _execute(script, stem, extra_args, extra_env or None)
     dxf = _require(stem, "dxf", done)
     document = occlab.read_dxf(dxf)
     svg = stem.with_suffix(".svg")
@@ -178,23 +212,27 @@ def _run_drawing(req: Request, params: dict[str, Any]) -> dict[str, Any]:
         (extension, stem.with_suffix(f".{extension}"), mime)
         for extension, mime in DRAWING_FILES.items()
     ]
-    return {"tool": _tool(req.capability), "assets": _assets(params, files, properties, script)}
+    all_inputs = [str(script)]
+    if base_dxf is not None:
+        all_inputs.append(str(base_dxf))
+    all_inputs.extend(str(path) for path in extra_inputs)
+    return {"tool": _tool(req.capability), "assets": _assets(params, files, properties, all_inputs)}
 
 
 def _assets(
     params: Mapping[str, Any],
     files: Sequence[tuple[str, Path, str]],
     properties: Mapping[str, Any],
-    script: Path,
+    inputs: Sequence[str],
 ) -> list[dict[str, Any]]:
-    """One record per file: kind cad, the script as the hashed input."""
+    """One record per file: kind cad, every declared input as a hashed input."""
     base = {
         "name": str(params["name"]),
         "kind": "cad",
         "properties": dict(properties),
         "params": dict(params),
         "seed": None,
-        "inputs": [str(script)],
+        "inputs": list(inputs),
     }
     return [{**base, "file": path.name, "mime": mime} for _extension, path, mime in files]
 

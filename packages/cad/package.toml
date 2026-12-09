@@ -1,5 +1,5 @@
 name = "cad"
-version = "0.7.0"
+version = "0.8.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -155,6 +155,16 @@ description = "Layer name the plan must draw on."
 type = "enum"
 values = ["mm", "cm", "m", "in", "ft"]
 description = "Drawing units the DXF header must declare; verify checks $INSUNITS and $MEASUREMENT."
+
+[capabilities.drawing.inputs.dxf]
+type = "path"
+description = "Optional base DXF file passed to the script as argv[2] and FACET_BASE_DXF, and recorded in provenance inputs."
+
+[capabilities.drawing.inputs.inputs]
+type = "array"
+default = []
+items = { type = "path", description = "Additional input file read by the script and recorded in provenance inputs." }
+description = "Additional input files read by the script and recorded in provenance inputs."
 
 [capabilities.drawing.preview]
 viewer = "cad"

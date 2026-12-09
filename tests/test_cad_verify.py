@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import os
 import sys
 import types
 import xml.etree.ElementTree as ET
@@ -21,6 +22,8 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from facet_registry import facet_capability
+from facetmedia.schema import validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -502,3 +505,114 @@ def test_verify_dxf_fails_on_undefined_layer_and_names_it(tmp_path: Path) -> Non
     assert verdict["passed"] is False
     assert verdict["metrics"]["undefined_refs"]["layers"] == ["ghost"]
     assert "undefined layer ghost" in verdict["metrics"]["error"]
+
+
+def _run_drawing_with_capture(tmp_path: Path, params: dict) -> tuple[list[dict], dict]:
+    """Run the drawing runner with a stub script capturing argv and env."""
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(exist_ok=True)
+    script = tmp_path / "draw.py"
+    script.write_text(
+        "import os\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "out = Path(sys.argv[1])\n"
+        'out.with_suffix(".dxf").write_bytes(b"x")\n'
+        '(out.parent / "argv.txt").write_text("\\n".join(sys.argv[1:]))\n'
+        '(out.parent / "base.txt").write_text(os.environ.get("FACET_BASE_DXF", ""))\n'
+        '(out.parent / "inputs.txt").write_text(os.environ.get("FACET_INPUTS", ""))\n'
+    )
+    full_params = {"script": str(script), "name": "plano", **params}
+    req = types.SimpleNamespace(
+        out_dir=out_dir,
+        piece_dir=tmp_path,
+        capability="cad.drawing",
+        inputs=full_params,
+    )
+    with (
+        mock.patch.object(occlab, "read_dxf", return_value=object()),
+        mock.patch.object(occlab, "audit_dxf", return_value={"errors": 0, "fixes": 0}),
+        mock.patch.object(occlab, "dxf_data", return_value={"entities": 0}),
+        mock.patch.object(
+            occlab,
+            "render_dxf_svg",
+            side_effect=lambda _doc, path: Path(path).write_bytes(b"x"),
+        ),
+        mock.patch.object(
+            occlab,
+            "render_dxf_png",
+            side_effect=lambda _doc, path: Path(path).write_bytes(b"x"),
+        ),
+    ):
+        assets = runner._run_drawing(req, dict(full_params))["assets"]
+    captured = {
+        "argv": (out_dir / "argv.txt").read_text().split("\n"),
+        "base": (out_dir / "base.txt").read_text(),
+        "inputs": (out_dir / "inputs.txt").read_text(),
+    }
+    return assets, captured
+
+
+def test_drawing_passes_dxf_and_inputs_and_records_provenance(tmp_path: Path) -> None:
+    """dxf reaches argv[2]/FACET_BASE_DXF, inputs reach FACET_INPUTS, all recorded."""
+    base = tmp_path / "lote.dxf"
+    base.write_bytes(b"fake-dxf")
+    first = tmp_path / "levels.csv"
+    first.write_text("a,b\n")
+    second = tmp_path / "notes.txt"
+    second.write_text("hi\n")
+    assets, captured = _run_drawing_with_capture(
+        tmp_path, {"dxf": "lote.dxf", "inputs": ["levels.csv", "notes.txt"]}
+    )
+    expected = [str(base), str(first), str(second)]
+    assert captured["argv"][1] == str(base)
+    assert captured["base"] == str(base)
+    assert captured["inputs"] == os.pathsep.join([str(first), str(second)])
+    assert assets
+    for asset in assets:
+        assert asset["inputs"] == [str(tmp_path / "draw.py"), *expected]
+
+
+def test_drawing_without_dxf_or_inputs_keeps_stem_only(tmp_path: Path) -> None:
+    """Omitting dxf and inputs passes only stem and records only [script]."""
+    assets, captured = _run_drawing_with_capture(tmp_path, {})
+    assert captured["argv"] == [str(tmp_path / "out" / "plano")]
+    assert captured["base"] == ""
+    assert captured["inputs"] == ""
+    assert [asset["file"] for asset in assets] == ["plano.dxf", "plano.svg", "plano.png"]
+    for asset in assets:
+        assert asset["inputs"] == [str(tmp_path / "draw.py")]
+
+
+def test_drawing_raises_when_declared_dxf_or_input_missing(tmp_path: Path) -> None:
+    """A declared dxf or inputs file that does not exist fails before the script runs."""
+    with pytest.raises(ValueError, match="dxf"):
+        _run_drawing_with_capture(tmp_path, {"dxf": "missing.dxf"})
+    present = tmp_path / "levels.csv"
+    present.write_text("a,b\n")
+    with pytest.raises(ValueError, match="inputs"):
+        _run_drawing_with_capture(tmp_path, {"inputs": ["levels.csv", "gone.txt"]})
+    with pytest.raises(ValueError, match="inputs"):
+        _run_drawing_with_capture(tmp_path, {"inputs": "levels.csv"})
+
+
+def test_drawing_manifest_validates_optional_dxf_and_inputs(tmp_path: Path) -> None:
+    """cad.drawing's manifest resolves dxf/inputs paths and defaults inputs to []."""
+    cap = facet_capability("cad.drawing")
+    script = tmp_path / "draw.py"
+    script.write_text("pass\n")
+    minimal = validate(cap, {"script": "draw.py", "name": "plano"}, tmp_path)
+    assert minimal["inputs"] == []
+    assert "dxf" not in minimal
+
+    base = tmp_path / "lote.dxf"
+    base.write_bytes(b"fake")
+    aux = tmp_path / "levels.csv"
+    aux.write_text("a,b\n")
+    full = validate(
+        cap,
+        {"script": "draw.py", "name": "plano", "dxf": "lote.dxf", "inputs": ["levels.csv"]},
+        tmp_path,
+    )
+    assert full["dxf"] == str(base.resolve())
+    assert full["inputs"] == [str(aux.resolve())]

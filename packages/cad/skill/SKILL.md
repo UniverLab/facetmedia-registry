@@ -21,7 +21,10 @@ or openings, within 0.1 % of area × height. CPU only.
 
 The script is the input and the source of truth: facet runs it unchanged, as
 `<env python> -I <script> <out_dir>/<name>`, and the script writes its files
-to `sys.argv[1]` plus the extension. Nothing is passed in beyond that stem.
+to `sys.argv[1]` plus the extension. In `cad.drawing`, optional `dxf` is
+also passed as `sys.argv[2]` and `FACET_BASE_DXF`, and optional `inputs` are
+passed in `FACET_INPUTS` (`os.pathsep`-separated); both are recorded in
+`provenance.inputs`.
 
 ## When to use
 
@@ -306,8 +309,9 @@ piece; it never generates one itself.
 - The first `facet pull cad` downloads about 560 MB (cadquery-ocp and VTK
   are the bulk; unpacked the environment is about 5 GB); later runs are
   offline.
-- Keep the script beside the piece: `inputs = [script]` hashes it into every
-  record, so the record names exactly the code that made the part.
+- Keep the script beside the piece: `inputs = [script]` (plus any declared
+  `dxf` and `inputs` in `cad.drawing`) hashes it into every record, so the
+  record names every file that made the part or plan.
 - Where facet differs from common public advice: broad-fillet-last is the
   popular rule, but facet rounds primitives first because wide selectors
   after booleans are the top crash source. `verify` requires exactly
