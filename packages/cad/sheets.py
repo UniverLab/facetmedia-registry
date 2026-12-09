@@ -14,8 +14,11 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import sheets_overlay
 
 #: ISO 216 paper sizes in millimetres as (short_side, long_side).
 PAPER_MM: dict[str, tuple[float, float]] = {
@@ -56,6 +59,7 @@ FIT_SERIES: tuple[int, ...] = (
     200,
     250,
     500,
+    750,
     1000,
     2000,
 )
@@ -101,6 +105,15 @@ class _ScaleContext:
 
 
 @dataclass(frozen=True)
+class _SheetDefaults:
+    """Piece-level defaults passed into ``_build_sheet_spec``."""
+
+    color: str = "mono"
+    total_sheets: int = 1
+    date: str = ""
+
+
+@dataclass(frozen=True)
 class SheetSpec:
     """Validated parameters and resolved scale/framing for one sheet."""
 
@@ -119,6 +132,10 @@ class SheetSpec:
     used_scale: int
     frame: tuple[float, float, float, float]
     color: str = "mono"
+    north: bool = False
+    scale_bar: bool = False
+    total_sheets: int = 1
+    date: str = ""
 
 
 def _archdraw() -> Any:
@@ -358,9 +375,14 @@ def _build_sheet_spec(
     doc: Any,
     mm_per_unit: float,
     plan_states: Mapping[str, Sequence[str]],
-    default_color: str = "mono",
+    defaults: _SheetDefaults | str | None = None,
 ) -> SheetSpec:
     """Resolve and validate one sheet entry against ``doc``."""
+    opts = (
+        _SheetDefaults(color=defaults)
+        if isinstance(defaults, str)
+        else (defaults or _SheetDefaults())
+    )
     title = str(raw.get("title") or "").strip()
     if not title:
         raise ValueError(f"sheet {index}: title is required")
@@ -398,7 +420,7 @@ def _build_sheet_spec(
     used_scale = _select_scale(scale_ctx, asked_scale, fit, frame, boxes)
     dim_raw = raw.get("dim-layers") or []
     dim_layers = {str(name).casefold() for name in dim_raw}
-    color = str(raw.get("color") or default_color)
+    color = str(raw.get("color") or opts.color)
     if color not in VALID_COLORS:
         raise ValueError(f"sheet {index} ({title!r}): unknown color {color!r}")
     return SheetSpec(
@@ -417,6 +439,10 @@ def _build_sheet_spec(
         used_scale=used_scale,
         frame=frame,
         color=color,
+        north=bool(raw.get("north", False)),
+        scale_bar=bool(raw.get("scale-bar", False)),
+        total_sheets=opts.total_sheets,
+        date=opts.date,
     )
 
 
@@ -452,76 +478,6 @@ def _sheet_frontend(
                 properties.color = MONO_BLACK
 
     return _DimFrontend()
-
-
-def _draw_title_block(fig: Any, patches_mod: Any, spec: SheetSpec, project: str) -> None:
-    """Draw the sheet border and bottom 20 mm title block in Matplotlib's Latin font."""
-    total_h_mm = spec.paper_h_mm - 2.0 * MARGIN_MM
-    ax = fig.add_axes(
-        [
-            MARGIN_MM / spec.paper_w_mm,
-            MARGIN_MM / spec.paper_h_mm,
-            spec.printable_w_mm / spec.paper_w_mm,
-            total_h_mm / spec.paper_h_mm,
-        ],
-        zorder=10,
-    )
-    ax.set_xlim(0.0, spec.printable_w_mm)
-    ax.set_ylim(0.0, total_h_mm)
-    ax.set_axis_off()
-    ax.patch.set_alpha(0.0)
-    w = spec.printable_w_mm
-    strip = patches_mod.Rectangle(
-        (0.0, 0.0), w, TITLE_STRIP_MM, facecolor="white", edgecolor="#222222", linewidth=0.8
-    )
-    outer = patches_mod.Rectangle(
-        (0.0, 0.0), w, total_h_mm, facecolor="none", edgecolor="#222222", linewidth=0.8
-    )
-    ax.add_patch(strip)
-    ax.add_patch(outer)
-    font = "DejaVu Sans"
-    ax.text(4.0, 14.0, project, fontsize=8.5, color="#555555", fontfamily=font, va="center")
-    ax.text(
-        4.0,
-        6.5,
-        spec.title,
-        fontsize=11.0,
-        fontweight="bold",
-        color="#111111",
-        fontfamily=font,
-        va="center",
-    )
-    if spec.code:
-        x_code = w * 0.62
-        x_scale = w * 0.80
-        ax.plot([x_code, x_code], [0.0, TITLE_STRIP_MM], color="#222222", linewidth=0.6)
-        ax.text(
-            (x_code + x_scale) / 2.0,
-            10.0,
-            spec.code,
-            fontsize=10.5,
-            fontweight="bold",
-            color="#111111",
-            fontfamily=font,
-            ha="center",
-            va="center",
-        )
-    else:
-        x_scale = w * 0.78
-    ax.plot([x_scale, x_scale], [0.0, TITLE_STRIP_MM], color="#222222", linewidth=0.6)
-    ax.text(
-        x_scale + 4.0, 14.0, spec.paper, fontsize=8.5, color="#555555", fontfamily=font, va="center"
-    )
-    ax.text(
-        x_scale + 4.0,
-        6.5,
-        f"1:{spec.used_scale}",
-        fontsize=10.5,
-        fontweight="bold",
-        color="#111111",
-        fontfamily=font,
-        va="center",
-    )
 
 
 def render_sheet_figure(
@@ -580,7 +536,11 @@ def render_sheet_figure(
     ax.set_xlim(cx - span_x / 2.0, cx + span_x / 2.0)
     ax.set_ylim(cy - span_y / 2.0, cy + span_y / 2.0)
 
-    _draw_title_block(fig, patches, spec, project)
+    overlay_ax = sheets_overlay.draw_title_block(fig, patches, spec, project)
+    if spec.north:
+        sheets_overlay.draw_north_arrow(overlay_ax, patches, spec)
+    if spec.scale_bar:
+        sheets_overlay.draw_scale_bar(overlay_ax, patches, spec)
     return fig
 
 
@@ -616,6 +576,9 @@ def _sheet_summary_record(spec: SheetSpec) -> dict[str, Any]:
         "layers": list(spec.layers),
         "dim_layers": sorted(spec.dim_layers),
         "color": spec.color,
+        "north": spec.north,
+        "scale_bar": spec.scale_bar,
+        "date": spec.date,
     }
     if spec.code is not None:
         entry["code"] = spec.code
@@ -650,8 +613,15 @@ def run_sheets(
     if default_color not in VALID_COLORS:
         raise ValueError(f"unknown color {default_color!r}")
 
+    raw_date = params.get("date")
+    resolved_date = str(raw_date or "").strip() or datetime.now(UTC).date().isoformat()
+    defaults = _SheetDefaults(
+        color=default_color,
+        total_sheets=len(raw_sheets),
+        date=resolved_date,
+    )
     specs = [
-        _build_sheet_spec(index, item, doc, mm_per_unit, plan_states, default_color)
+        _build_sheet_spec(index, item, doc, mm_per_unit, plan_states, defaults)
         for index, item in enumerate(raw_sheets, start=1)
     ]
 

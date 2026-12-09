@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +27,18 @@ sys.path.insert(0, str(PACKAGE))
 
 import archdraw  # noqa: E402
 import sheets  # noqa: E402
+import sheets_overlay  # noqa: E402
 
 TWO_SHEETS = 2
 ASKED_SCALE = 50
 FIT_SCALE = 500
+SCALE_750 = 750
+SCALE_1000 = 1000
+BAR_MIN_MM = 25.0
+BAR_MAX_MM = 60.0
+M_TO_MM = 1000.0
+BASE_OVERLAY_PATCHES = 2
+NORTH_BAR_OVERLAY_PATCHES = 6
 EXPECTED_WALL_PATCHES = 2
 EXPECTED_EJES_COLLECTIONS = 2
 GREY_CHANNEL = 128.0 / 255.0
@@ -65,6 +74,7 @@ requires_cad_env = pytest.mark.skipif(
 STUB_SDK = """
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -786,3 +796,219 @@ def test_bundled_sheets_demo_runs_and_verifies(tmp_path: Path) -> None:
     _vproc, ver_res = _invoke_runner(tmp_path, "verify", inputs=inputs, assets=assets)
     assert ver_res is not None
     assert all(item["passed"] for item in ver_res["assets"])
+
+
+def test_fit_selects_750(tmp_path: Path) -> None:
+    """750 sits between 500 and 1000 in FIT_SERIES and fit=True picks 1:750 when 1:500 overflows."""
+    assert SCALE_750 in sheets.FIT_SERIES
+    idx_500 = sheets.FIT_SERIES.index(FIT_SCALE)
+    idx_750 = sheets.FIT_SERIES.index(SCALE_750)
+    idx_1000 = sheets.FIT_SERIES.index(SCALE_1000)
+    assert idx_500 < idx_750 < idx_1000
+
+    dxf_path = tmp_path / "site.dxf"
+    doc = archdraw.new_drawing()
+    doc.modelspace().add_lwpolyline(
+        [(0.0, 0.0), (350.0, 0.0), (350.0, 200.0), (0.0, 200.0)],
+        close=True,
+        dxfattribs={"layer": "A-MUROS"},
+    )
+    doc.saveas(dxf_path)
+
+    loaded = ezdxf.readfile(dxf_path)
+    mm_per_unit = sheets.drawing_mm_per_unit(loaded)
+    base_sheet = {
+        "layers": ["A-MUROS"],
+        "scale": FIT_SCALE,
+        "paper": "A2",
+        "orientation": "landscape",
+        "title": "Site 750",
+    }
+    with pytest.raises(ValueError, match="1:750"):
+        sheets._build_sheet_spec(1, base_sheet, loaded, mm_per_unit, archdraw.PLAN_STATES)
+
+    spec = sheets._build_sheet_spec(
+        1, {**base_sheet, "fit": True}, loaded, mm_per_unit, archdraw.PLAN_STATES
+    )
+    assert spec.asked_scale == FIT_SCALE
+    assert spec.used_scale == SCALE_750
+
+
+@requires_cad_env
+def test_title_numbering_date(tmp_path: Path) -> None:
+    """Title block displays 1/2, 2/2 and date; omitted date defaults to today UTC ISO date."""
+    dxf_path = tmp_path / "plan.dxf"
+    _sample_room_dxf(dxf_path)
+    today_iso = datetime.now(UTC).date().isoformat()
+    custom_date = "2026-05-01"
+
+    base_inputs = {
+        "dxf": str(dxf_path),
+        "name": "dated-set",
+        "project": "Proyecto Fecha",
+        "sheets": [
+            {"layers": ["A-MUROS"], "scale": 50, "paper": "A3", "title": "Hoja uno"},
+            {"layers": ["A-MUROS"], "scale": 50, "paper": "A3", "title": "Hoja dos"},
+        ],
+    }
+    _p1, res_default = _invoke_runner(tmp_path, "run", inputs=base_inputs)
+    assert res_default is not None
+    default_sheets = res_default["assets"][0]["properties"]["sheets"]
+    assert [entry["date"] for entry in default_sheets] == [today_iso, today_iso]
+
+    _p2, res_custom = _invoke_runner(
+        tmp_path, "run", inputs={**base_inputs, "date": f"  {custom_date}  "}
+    )
+    assert res_custom is not None
+    custom_sheets = res_custom["assets"][0]["properties"]["sheets"]
+    assert [entry["date"] for entry in custom_sheets] == [custom_date, custom_date]
+
+    probe = _run_cad_python(
+        tmp_path,
+        f"""
+import json
+import ezdxf
+import archdraw
+import sheets
+
+doc = ezdxf.readfile({str(dxf_path)!r})
+mm = sheets.drawing_mm_per_unit(doc)
+defaults = sheets._SheetDefaults(color="mono", total_sheets=2, date={custom_date!r})
+texts = []
+for idx in (1, 2):
+    spec = sheets._build_sheet_spec(
+        idx,
+        {{"layers": ["A-MUROS"], "scale": 50, "paper": "A3", "title": f"Sheet {{idx}}"}},
+        doc,
+        mm,
+        archdraw.PLAN_STATES,
+        defaults,
+    )
+    fig = sheets.render_sheet_figure(ezdxf.readfile({str(dxf_path)!r}), spec, "Demo", mm)
+    texts.append([t.get_text() for t in fig.axes[1].texts])
+print(json.dumps(texts))
+""",
+    )
+    assert "1/2" in probe[0]
+    assert custom_date in probe[0]
+    assert "2/2" in probe[1]
+    assert custom_date in probe[1]
+
+
+def _probe_overlay_cases(tmp_path: Path, dxf_path: Path) -> dict[str, Any]:
+    """Render overlay test cases in the cad venv and return overlay texts/patches/bar width."""
+    return _run_cad_python(
+        tmp_path,
+        f"""
+import json
+import ezdxf
+import matplotlib.patches as mpatches
+import archdraw
+import sheets
+
+def inspect(north, scale_bar, scale):
+    doc = ezdxf.readfile({str(dxf_path)!r})
+    mm = sheets.drawing_mm_per_unit(doc)
+    raw = {{
+        "layers": ["A-MUROS"],
+        "scale": scale,
+        "paper": "A2",
+        "title": "Plan",
+        "north": north,
+        "scale-bar": scale_bar,
+    }}
+    spec = sheets._build_sheet_spec(1, raw, doc, mm, archdraw.PLAN_STATES)
+    fig = sheets.render_sheet_figure(ezdxf.readfile({str(dxf_path)!r}), spec, "Demo", mm)
+    overlay_ax = fig.axes[1]
+    rect_widths = [
+        float(p.get_width())
+        for p in overlay_ax.patches
+        if isinstance(p, mpatches.Rectangle) and abs(float(p.get_height()) - 2.4) < 1e-6
+    ]
+    return {{
+        "texts": [t.get_text() for t in overlay_ax.texts],
+        "patches": len(overlay_ax.patches),
+        "bar_mm": sum(rect_widths),
+        "used_scale": spec.used_scale,
+    }}
+
+print(json.dumps({{
+    "off": inspect(False, False, 50),
+    "on_50": inspect(True, True, 50),
+    "on_750": inspect(True, True, 750),
+}}))
+""",
+    )
+
+
+@requires_cad_env
+def test_north_scale_bar(tmp_path: Path) -> None:
+    """north=true adds 'N'+patches and scale-bar=true adds '0', 'm' calibrated to used_scale."""
+    for scale in sheets.FIT_SERIES:
+        length_m = sheets_overlay.scale_bar_length_m(scale)
+        paper_mm = length_m * M_TO_MM / scale
+        assert BAR_MIN_MM - 1e-6 <= paper_mm <= BAR_MAX_MM + 1e-6
+
+    dxf_path = tmp_path / "overlay.dxf"
+    _sample_room_dxf(dxf_path)
+
+    cap = registry.load_registry(ROOT).capability("cad.sheets")
+    validated = schema.validate(
+        cap,
+        {
+            "dxf": str(dxf_path),
+            "name": "overlay-set",
+            "project": "Demo",
+            "date": "2026-06-15",
+            "sheets": [
+                {
+                    "layers": ["A-MUROS"],
+                    "scale": 50,
+                    "paper": "A3",
+                    "title": "Overlay",
+                    "north": True,
+                    "scale-bar": True,
+                }
+            ],
+        },
+        tmp_path,
+    )
+    assert validated["sheets"][0]["north"] is True
+    assert validated["sheets"][0]["scale-bar"] is True
+
+    probe = _probe_overlay_cases(tmp_path, dxf_path)
+    off = probe["off"]
+    assert off["patches"] == BASE_OVERLAY_PATCHES
+    assert "N" not in off["texts"]
+    assert "0" not in off["texts"]
+
+    for case, expected_m in ((probe["on_50"], "2 m"), (probe["on_750"], "20 m")):
+        assert case["patches"] == NORTH_BAR_OVERLAY_PATCHES
+        assert "N" in case["texts"]
+        assert "0" in case["texts"]
+        assert expected_m in case["texts"]
+        assert BAR_MIN_MM <= case["bar_mm"] <= BAR_MAX_MM
+
+    _p, run_res = _invoke_runner(
+        tmp_path,
+        "run",
+        inputs={
+            "dxf": str(dxf_path),
+            "name": "overlay-run",
+            "project": "Demo",
+            "sheets": [
+                {
+                    "layers": ["A-MUROS"],
+                    "scale": 50,
+                    "paper": "A3",
+                    "title": "With Overlays",
+                    "north": True,
+                    "scale-bar": True,
+                }
+            ],
+        },
+    )
+    assert run_res is not None
+    sheet_props = run_res["assets"][0]["properties"]["sheets"][0]
+    assert sheet_props["north"] is True
+    assert sheet_props["scale_bar"] is True

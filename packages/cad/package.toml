@@ -1,5 +1,5 @@
 name = "cad"
-version = "0.6.0"
+version = "0.7.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -238,6 +238,10 @@ values = ["mono", "grey", "colour"]
 default = "mono"
 description = "Print mode: mono plots every layer black, grey plots greyscale, colour keeps ACI colours."
 
+[capabilities.sheets.inputs.date]
+type = "string"
+description = "Optional date string printed in the title block; defaults to today in YYYY-MM-DD (UTC)."
+
 [capabilities.sheets.inputs.sheets.items.dim-layers]
 type = "array"
 default = []
@@ -253,6 +257,16 @@ description = "Per-sheet print mode overriding the piece-level color; inherits p
 type = "boolean"
 default = false
 description = "When true and the asked scale overflows, pick the largest fitting scale in the standard series."
+
+[capabilities.sheets.inputs.sheets.items.north]
+type = "boolean"
+default = false
+description = "When true, draw a monochrome north arrow in the upper-right corner of the sheet."
+
+[capabilities.sheets.inputs.sheets.items.scale-bar]
+type = "boolean"
+default = false
+description = "When true, draw a calibrated graphic scale bar in the lower-left of the drawing area."
 
 [capabilities.sheets.preview]
 viewer = "document"

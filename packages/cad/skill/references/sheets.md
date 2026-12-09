@@ -45,7 +45,7 @@ the bounding box.
   not fit the printable area at `1:<scale>`, the run is refused with a message
   naming the layer and entity handle that extend the box the most, the paper
   size needed in mm, and the largest fitting scale in the standard series:
-  `1, 2, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000, 2000`.
+  `1, 2, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 750, 1000, 2000`.
 - `fit = true`: when the asked scale overflows, the runner uses that largest
   fitting scale from the series instead, prints `1:<used_scale>` in the title
   block, and records both `scale_asked` and `scale_used` in the asset receipt.
@@ -65,9 +65,13 @@ Print mode is controlled by `color` (`mono`, `grey`, or `colour`; default
   `dim-layers` forced to 50% grey.
 
 No layer is ever greyed based on the sheet title, and the receipt records each
-sheet's resolved `color`. The runner draws no north arrow, scale bar or extra
-symbol of its own — only what the DXF layers contain, plus the bottom title
-block (`project`, `title`, optional `code`, `paper` and `1:<scale>`).
+sheet's resolved `color`, `north`, `scale_bar`, and `date` (optional piece-level
+`date` defaults to today in `YYYY-MM-DD` UTC). The bottom title block prints
+`project`, `title`, optional `code`, `paper`, `n/N` sheet numbering,
+`1:<scale>`, and `date`. Setting `north = true` on a sheet draws a monochrome
+north arrow in the upper-right corner; setting `scale-bar = true` draws a
+calibrated 2-segment scale bar (25–60 mm on paper at `1:<used_scale>`) in the
+lower-left of the drawing area.
 
 ## Example (`examples/sheets-demo.toml`)
 
