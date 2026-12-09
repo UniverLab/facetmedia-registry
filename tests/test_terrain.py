@@ -124,11 +124,13 @@ RAW_CENTRE_MIN = 1004.0
 RESAMPLE_CELL_M = 5.0
 DATUM_DIFF_MIN = 0.5
 OBJ_ORIGIN_TOL = 1e-3
+RECT_9377_AREA_M2 = 440.0
+RECT_9377_TOL = 0.05
 
 
 def test_manifest_and_skill_contract() -> None:
     manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.3.1"
+    assert manifest["version"] == "0.3.2"
     assert manifest["facet"] == "cad"
     assert manifest["uses"] == ["archdraw"]
     assert manifest["requirements"]["gpu"] is False
@@ -631,6 +633,7 @@ except Exception as exc:
 
 print(json.dumps({
     "m_pts_area": m_pts["area_m2"],
+    "m_gj_utm_crs": m_gj_utm["crs"],
     "m_gj_utm_area": m_gj_utm["area_m2"],
     "m_gj_9377_area": m_gj_9377["area_m2"],
     "expected_9377_area": expected_9377_area,
@@ -644,7 +647,8 @@ print(json.dumps({
 @requires_terrain_env
 def test_parcel_geojson_crs_reprojection_and_wgs84_bounds(tmp_path: Path) -> None:
     res = _run_probe(tmp_path, GEOJSON_CRS_AND_BOUNDS_PROBE)
-    assert res["m_gj_utm_area"] == pytest.approx(res["m_pts_area"], rel=1e-4)
+    assert res["m_gj_utm_crs"] == "EPSG:9377"
+    assert res["m_gj_utm_area"] == pytest.approx(res["expected_9377_area"], abs=1e-3)
     assert res["m_gj_9377_area"] == pytest.approx(res["expected_9377_area"], abs=1e-3)
     assert res["no_crs_err"] is not None
     assert res["no_crs_err"]["type"] == "ValueError"
@@ -761,7 +765,7 @@ def test_optional_epsg_projection_for_parcel_and_contours(tmp_path: Path) -> Non
     assert res["errors"]["unknown"]["type"] == "ValueError"
     assert res["p_def_meta"] == {"crs": "EPSG:32618", "utm_zone": "18N"}
     assert res["p_def_props"]["crs"] == "EPSG:32618"
-    assert res["p_9377_ver"] == "0.2.0"
+    assert res["p_9377_ver"] == "0.3.2"
     assert res["p_9377_props"]["crs"] == "EPSG:9377"
     assert res["p_9377_props"]["utm_zone"] == "EPSG:9377"
     assert res["p_9377_meta"]["crs"] == "EPSG:9377"
@@ -989,3 +993,67 @@ def test_contours_obj_datum_zeroed_at_origin(tmp_path: Path) -> None:
         assert abs(got["height_centre_m"] - got["obj_datum_m"]) > DATUM_DIFF_MIN
         assert got["height_centre_m"] > got["obj_datum_m"]
         assert all(got["verdicts"].values())
+
+
+GEOJSON_DECLARED_EPSG_PROBE = """
+import json, sys
+from pathlib import Path
+import archdraw, checks, parcel
+
+root = Path(sys.argv[1])
+x0, y0 = 4714500.0, 2248500.0
+ring = [
+    [x0, y0],
+    [x0 + 22.0, y0],
+    [x0 + 22.0, y0 + 20.0],
+    [x0, y0 + 20.0],
+    [x0, y0],
+]
+gj_path = root / "lot9377_rect.geojson"
+gj_path.write_text(json.dumps({
+    "type": "FeatureCollection",
+    "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::9377"}},
+    "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]}}],
+}))
+
+default_res = parcel.run_parcel(
+    {"geojson": str(gj_path), "name": "lot-default"}, root / "def", root, archdraw
+)
+override_res = parcel.run_parcel(
+    {"geojson": str(gj_path), "epsg": 32618, "name": "lot-utm"}, root / "utm", root, archdraw
+)
+m_default = json.loads((root / "def" / "lot-default.json").read_text())
+m_override = json.loads((root / "utm" / "lot-utm.json").read_text())
+v_default = [
+    checks.verify_asset({}, root / "def" / f"lot-default.{ext}", "terrain.parcel")["passed"]
+    for ext in ("dxf", "json")
+]
+v_override = [
+    checks.verify_asset(
+        {"epsg": 32618}, root / "utm" / f"lot-utm.{ext}", "terrain.parcel"
+    )["passed"]
+    for ext in ("dxf", "json")
+]
+print(json.dumps({
+    "default_meta": m_default,
+    "default_props": default_res["assets"][0]["properties"],
+    "override_meta": m_override,
+    "override_props": override_res["assets"][0]["properties"],
+    "v_default": v_default,
+    "v_override": v_override,
+}))
+"""
+
+
+@requires_terrain_env
+def test_parcel_geojson_declared_projected_crs_default_and_override(tmp_path: Path) -> None:
+    res = _run_probe(tmp_path, GEOJSON_DECLARED_EPSG_PROBE)
+    assert res["default_meta"]["crs"] == "EPSG:9377"
+    assert res["default_meta"]["utm_zone"] == "EPSG:9377"
+    assert res["default_props"]["crs"] == "EPSG:9377"
+    assert res["default_meta"]["area_m2"] == pytest.approx(RECT_9377_AREA_M2, abs=RECT_9377_TOL)
+    assert res["override_meta"]["crs"] == "EPSG:32618"
+    assert res["override_meta"]["utm_zone"] == "EPSG:32618"
+    assert res["override_props"]["crs"] == "EPSG:32618"
+    assert all(res["v_default"])
+    assert all(res["v_override"])

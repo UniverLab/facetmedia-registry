@@ -35,17 +35,17 @@ Outputs: `<name>.dxf`, `<name>.obj` and `<name>.json`.
 
 ## `terrain.parcel`
 
-Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` or `geojson` defines the boundary; a KML or GeoJSON file contributes its first polygon's outer ring. GeoJSON files declaring a top-level named `crs` member (for example `urn:ogc:def:crs:EPSG::9377`) are reprojected to WGS 84 with `pyproj` (a malformed or unrecognized `crs` fails with `ValueError` naming the file). All coordinates — from `points`, `kml`, `geojson` without a `crs` member, and `origin` — must be finite WGS 84 degrees (`-90`..`90` lat, `-180`..`180` lon); out-of-range coordinates such as projected metres without a GeoJSON `crs` member fail with `ValueError` instead of being treated as degrees.
+Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` or `geojson` defines the boundary; a KML or GeoJSON file contributes its first polygon's outer ring. GeoJSON files declaring a top-level named `crs` member (for example `urn:ogc:def:crs:EPSG::9377`) are reprojected to WGS 84 with `pyproj` (a malformed or unrecognized `crs` fails with `ValueError` naming the file). When the declared `crs` is a projected CRS with an EPSG code and no explicit `epsg` is passed, that declared code becomes the output projection; an explicit `epsg` always takes precedence. All coordinates — from `points`, `kml`, `geojson` without a `crs` member, and `origin` — must be finite WGS 84 degrees (`-90`..`90` lat, `-180`..`180` lon); out-of-range coordinates such as projected metres without a GeoJSON `crs` member fail with `ValueError` instead of being treated as degrees.
 
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
 | `points` / `kml` / `geojson` | array / path | exactly one source | — (one required) |
 | `origin` | object `{lat, lon}` | shifted to `(0, 0)` in metres | the parcel's centroid |
-| `epsg` | integer | projected EPSG code (`1024`–`32767`), e.g. `9377` | auto UTM zone |
+| `epsg` | integer | projected EPSG code (`1024`–`32767`), e.g. `9377` | GeoJSON declared projected CRS, else auto UTM zone |
 | `dxf` | path | existing DXF to add the boundary to | a new `archdraw` drawing |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
 
-The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` and asset properties hold the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is set; an unknown or non-projected `epsg` fails with `ValueError`).
+The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` and asset properties hold the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is passed or the GeoJSON declares a projected CRS; an unknown or non-projected `epsg` fails with `ValueError`).
 
 To place the parcel on the same drawing as the contours, pass the contours' `<name>.dxf` as `dxf`, set `origin` equal to the contours' `lat` and `lon`, and pass the same `epsg` if used — without `origin` the parcel centres on its own centroid and without matching `epsg` the projections differ, so the two drawings will not line up.
 

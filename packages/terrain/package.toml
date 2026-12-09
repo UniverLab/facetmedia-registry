@@ -1,5 +1,5 @@
 name = "terrain"
-version = "0.3.1"
+version = "0.3.2"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -194,7 +194,7 @@ description = "Origin longitude in decimal degrees."
 type = "integer"
 min = 1024
 max = 32767
-description = "Optional projected EPSG code (for example 9377 for MAGNA-SIRGAS Origen Nacional); defaults to the local WGS 84 UTM zone."
+description = "Optional projected EPSG code (for example 9377 for MAGNA-SIRGAS Origen Nacional); for a GeoJSON input declaring a projected CRS, defaults to that declared code, otherwise to the local WGS 84 UTM zone."
 
 [capabilities.parcel.inputs.dxf]
 type = "path"

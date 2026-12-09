@@ -85,10 +85,10 @@ def _first_polygon_ring(node: Any) -> list[Any] | None:
     return result
 
 
-def _geojson_crs_transformer(crs_obj: Any, filename: str) -> Any | None:
-    """Return a transformer to EPSG:4326 for a GeoJSON ``crs`` member, or ``None``."""
+def _geojson_crs_transformer(crs_obj: Any, filename: str) -> tuple[Any | None, int | None]:
+    """Return ``(transformer, declared_epsg)`` for a GeoJSON ``crs`` member."""
     if crs_obj is None:
-        return None
+        return None, None
     if not isinstance(crs_obj, Mapping) or crs_obj.get("type") != "name":
         raise ValueError(f"{filename}: invalid GeoJSON crs {crs_obj!r}")
     props = crs_obj.get("properties")
@@ -101,17 +101,19 @@ def _geojson_crs_transformer(crs_obj: Any, filename: str) -> Any | None:
     except Exception as exc:
         raise ValueError(f"{filename}: invalid GeoJSON crs {name!r}: {exc}") from exc
     if crs == pyproj.CRS.from_epsg(WGS84_EPSG):
-        return None
-    return pyproj.Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+        return None, None
+    epsg = crs.to_epsg()
+    declared_epsg = epsg if (crs.is_projected and epsg is not None) else None
+    return pyproj.Transformer.from_crs(crs, "EPSG:4326", always_xy=True), declared_epsg
 
 
-def _read_geojson(path: Path) -> list[tuple[float, float]]:
-    """Read the first polygon outer ring from a GeoJSON file as ``(lat, lon)``."""
+def _read_geojson(path: Path) -> tuple[list[tuple[float, float]], int | None]:
+    """Read the first polygon outer ring as ``(lat, lon)`` and its projected EPSG."""
     data = json.loads(path.read_text(encoding="utf-8"))
     ring = _first_polygon_ring(data)
     if not ring:
         raise ValueError(f"{path.name}: no polygon outer ring found in GeoJSON")
-    transformer = _geojson_crs_transformer(
+    transformer, declared_epsg = _geojson_crs_transformer(
         data.get("crs") if isinstance(data, Mapping) else None, path.name
     )
     if transformer is None:
@@ -121,7 +123,7 @@ def _read_geojson(path: Path) -> list[tuple[float, float]]:
         for pt in ring:
             lon, lat = transformer.transform(float(pt[0]), float(pt[1]))
             points.append((float(lat), float(lon)))
-    return _strip_closing(points)
+    return _strip_closing(points), declared_epsg
 
 
 def _validate_wgs84(coords: Sequence[tuple[float, float]]) -> None:
@@ -147,7 +149,7 @@ def _resolve_path(raw: Any, piece_dir: Path) -> Path:
 
 def _load_boundary(
     params: Mapping[str, Any], piece_dir: Path
-) -> tuple[list[tuple[float, float]], list[str]]:
+) -> tuple[list[tuple[float, float]], list[str], int | None]:
     sources = [k for k in ("points", "kml", "geojson") if params.get(k) is not None]
     if len(sources) != 1:
         raise ValueError("exactly one of points, kml, or geojson must be provided")
@@ -158,12 +160,15 @@ def _load_boundary(
             raise ValueError("points must have at least 3 items")
         pts = _strip_closing([(float(item["lat"]), float(item["lon"])) for item in raw_pts])
         _validate_wgs84(pts)
-        return pts, []
+        return pts, [], None
     path = _resolve_path(params[kind], piece_dir)
-    reader = _read_kml if kind == "kml" else _read_geojson
-    pts = reader(path)
+    if kind == "kml":
+        pts = _read_kml(path)
+        declared_epsg: int | None = None
+    else:
+        pts, declared_epsg = _read_geojson(path)
     _validate_wgs84(pts)
-    return pts, [str(path)]
+    return pts, [str(path)], declared_epsg
 
 
 def _project_boundary(
@@ -198,11 +203,14 @@ def run_parcel(
     """Execute ``terrain.parcel`` and return tool + asset records."""
     shapely_geom = importlib.import_module("shapely.geometry")
     name = str(params["name"])
-    latlons, input_paths = _load_boundary(params, piece_dir)
+    latlons, input_paths, declared_epsg = _load_boundary(params, piece_dir)
     if params.get("dxf"):
         input_paths.append(str(_resolve_path(params["dxf"], piece_dir)))
+    epsg = params.get("epsg")
+    if epsg is None and declared_epsg is not None:
+        epsg = declared_epsg
     xy_pts, (o_lat, o_lon), crs_code, utm_zone, (off_x, off_y) = _project_boundary(
-        latlons, params.get("origin"), params.get("epsg")
+        latlons, params.get("origin"), epsg
     )
     polygon = shapely_geom.Polygon(xy_pts)
     area_m2 = round(float(polygon.area), 4)
@@ -262,4 +270,4 @@ def run_parcel(
         }
         for fn, m in files
     ]
-    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.2.0"}, "assets": assets}
+    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.3.2"}, "assets": assets}
