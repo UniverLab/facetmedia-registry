@@ -16,8 +16,9 @@ Inputs:
 | `index-every` | integer | ≥ 2 | `5` |
 | `scale` | integer | sheet scale denominator, e.g. 1000 for 1:1000 | `1000` |
 | `label-intermediates` | boolean | label every contour, not only masters | `false` |
-| `smooth` | boolean | 3×3 numpy box filter on the height grid | `true` |
+| `smooth` | boolean | 3×3 numpy box filter on the height grid for contours/mesh | `true` |
 | `min-relief-m` | number | relief below which a nearly-flat warning fires | `5` |
+| `resample-m` | number | optional cell size in metres (`0.5`–`30`) for bilinear resampling | — |
 | `epsg` | integer | projected EPSG code (`1024`–`32767`), e.g. `9377` | auto UTM zone |
 | `dxf` | path | existing DXF to add the contour layers to | a new `archdraw` drawing |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
@@ -26,7 +27,7 @@ Outputs: `<name>.dxf`, `<name>.obj` and `<name>.json`.
 
 - Contours come from `contourpy` at multiples of `interval-m`. Every `index-every`-th contour goes on `C-TOPO-MAESTRAS`, the rest on `C-TOPO-CURVAS`; elevation texts sit on `C-TOPO-COTAS` at `2 mm * scale / 1000` metres high, on master contours only unless `label-intermediates` is set. At `scale` 500 or more the intermediate contours' lineweight rises from 13 to 18 hundredths of a millimetre so they stay legible on the printed sheet.
 - `<name>.obj` is a mesh with one vertex per grid cell inside the circle's bounding square, heights relative to the height at the centre, two triangles per cell, outward normals.
-- `<name>.json` and asset properties record the centre, CRS (`crs`, such as `EPSG:32618` or `EPSG:9377`), UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is set) and offset, the tile names and access date, radius, interval, the height at the centre, min/max height, relief, mean and maximum slope in percent, the `attribution` text and the warnings; an unknown or non-projected `epsg` fails with `ValueError`.
+- `<name>.json` and asset properties record the centre, CRS (`crs`, such as `EPSG:32618` or `EPSG:9377`), UTM zone label (`utm_zone`, `<zone>N`/`<zone>S` for auto UTM or `EPSG:<code>` when `epsg` is set) and offset, the tile names and access date, radius, interval, optional `resample_m`, the height at the centre, min/max height, relief, mean and maximum slope in percent (computed from the raw unsmoothed DEM grid), the `attribution` text and the warnings; an unknown or non-projected `epsg` fails with `ValueError`.
 - Warnings, always in the receipt and the json: the data is a 30 m-cell surface model with absolute vertical accuracy below 4 m at 90% confidence — approximate, and a project going to construction needs a topographic survey; and, when the relief inside `radius-m` is below `min-relief-m`, a nearly-flat warning giving the relief, the radius and the mean slope.
 - Cite the data on the first sheet (on `G-ROTULO` or `A-TEXTOS`) with the attribution text from the json: `produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.`
 

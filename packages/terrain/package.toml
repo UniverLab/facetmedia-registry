@@ -1,5 +1,5 @@
 name = "terrain"
-version = "0.2.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -112,6 +112,12 @@ type = "number"
 default = 5
 min = 0
 description = "Minimum elevation relief in metres below which a nearly flat site warning is emitted."
+
+[capabilities.contours.inputs.resample-m]
+type = "number"
+min = 0.5
+max = 30
+description = "Optional grid cell size in metres for pure-NumPy bilinear resampling before contour extraction and mesh export."
 
 [capabilities.contours.inputs.epsg]
 type = "integer"

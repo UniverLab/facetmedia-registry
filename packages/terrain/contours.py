@@ -219,6 +219,53 @@ def _smooth3x3(grid: Any) -> Any:
     ) / 9.0
 
 
+def _resample_axis(coords: Any, lo: float, hi: float, cell_m: float) -> tuple[Any, Any, Any]:
+    """Build resampled 1D coordinates, lower-cell indices, and weights."""
+    np = importlib.import_module("numpy")
+    axis = np.arange(lo, hi, cell_m, dtype=np.float64)
+    if axis.size == 0:
+        axis = np.array([lo, hi], dtype=np.float64)
+    elif axis.size < MIN_GRID_DIM or axis[-1] < hi - GRADIENT_EPS:
+        axis = np.append(axis, hi)
+    idx = np.clip(np.searchsorted(coords, axis) - 1, 0, len(coords) - 2)
+    span = coords[idx + 1] - coords[idx]
+    t = np.where(span != 0, (axis - coords[idx]) / span, 0.0)
+    return axis, idx, np.clip(t, 0.0, 1.0)
+
+
+def _resample_bilinear(
+    x_grid: Any, y_grid: Any, z_grid: Any, cell_m: float
+) -> tuple[Any, Any, Any]:
+    """Bilinearly resample ``z_grid`` onto a regular ``cell_m`` grid using NumPy."""
+    np = importlib.import_module("numpy")
+    if cell_m <= 0:
+        raise ValueError(f"resample-m must be positive, got {cell_m!r}")
+    x_arr = np.asarray(x_grid, dtype=np.float64)
+    y_arr = np.asarray(y_grid, dtype=np.float64)
+    z_arr = np.asarray(z_grid, dtype=np.float64)
+    if z_arr.shape[0] < MIN_GRID_DIM or z_arr.shape[1] < MIN_GRID_DIM:
+        return x_arr.copy(), y_arr.copy(), z_arr.copy()
+    xs_new, ci, tx = _resample_axis(
+        x_arr[0, :], float(x_arr.min()), float(x_arr.max()), float(cell_m)
+    )
+    ys_new, ri, ty = _resample_axis(
+        y_arr[:, 0], float(y_arr.min()), float(y_arr.max()), float(cell_m)
+    )
+    z00 = z_arr[ri[:, None], ci[None, :]]
+    z10 = z_arr[ri[:, None], ci[None, :] + 1]
+    z01 = z_arr[ri[:, None] + 1, ci[None, :]]
+    z11 = z_arr[ri[:, None] + 1, ci[None, :] + 1]
+    tx2, ty2 = tx[None, :], ty[:, None]
+    z_new = (
+        z00 * (1.0 - tx2) * (1.0 - ty2)
+        + z10 * tx2 * (1.0 - ty2)
+        + z01 * (1.0 - tx2) * ty2
+        + z11 * tx2 * ty2
+    )
+    x_new, y_new = np.meshgrid(xs_new, ys_new)
+    return x_new, y_new, z_new
+
+
 def _interp_centre(x_grid: Any, y_grid: Any, z_grid: Any) -> float:
     np = importlib.import_module("numpy")
     xs, ys = x_grid[0, :], y_grid[:, 0]
@@ -338,6 +385,30 @@ def _load_or_new_dxf(dxf_raw: Any, piece_dir: Path, archdraw: Any) -> Any:
     return doc
 
 
+def _contour_assets(
+    name: str, props: dict[str, Any], params: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    inputs = [str(Path(str(params["dxf"])))] if params.get("dxf") else []
+    files = [
+        (f"{name}.dxf", "image/vnd.dxf"),
+        (f"{name}.obj", "model/obj"),
+        (f"{name}.json", "application/json"),
+    ]
+    return [
+        {
+            "file": f,
+            "name": name,
+            "kind": "cad",
+            "mime": m,
+            "properties": dict(props),
+            "params": dict(params),
+            "seed": None,
+            "inputs": inputs,
+        }
+        for f, m in files
+    ]
+
+
 def run_contours(
     params: Mapping[str, Any], out_dir: Path, piece_dir: Path, archdraw: Any
 ) -> dict[str, Any]:
@@ -349,6 +420,8 @@ def run_contours(
         float(params.get("interval-m", 1.0)),
     )
     smooth, min_relief_m = bool(params.get("smooth", True)), float(params.get("min-relief-m", 5.0))
+    resample_raw = params.get("resample-m")
+    resample_m = float(resample_raw) if resample_raw is not None else None
     name = str(params["name"])
 
     lons_1d, lats_1d, elev, tiles = _download_window((lat, lon), radius_m)
@@ -358,7 +431,8 @@ def run_contours(
     ux, uy = fwd.transform(lon_2d, lat_2d)
     x_all = np.asarray(ux, dtype=np.float64) - float(off_x)
     y_all = np.asarray(uy, dtype=np.float64) - float(off_y)
-    z_all = _smooth3x3(elev) if smooth else np.asarray(elev, dtype=np.float64)
+    z_raw_all = np.asarray(elev, dtype=np.float64)
+    z_work_all = _smooth3x3(z_raw_all) if smooth else z_raw_all
     row_m = np.abs(y_all.mean(axis=1)) <= radius_m + 1e-6
     col_m = np.abs(x_all.mean(axis=0)) <= radius_m + 1e-6
     ix = (
@@ -366,11 +440,17 @@ def run_contours(
         if int(row_m.sum()) >= MIN_GRID_DIM and int(col_m.sum()) >= MIN_GRID_DIM
         else None
     )
-    x_grid, y_grid, z_grid = (x_all[ix], y_all[ix], z_all[ix]) if ix else (x_all, y_all, z_all)
+    x_grid, y_grid = (x_all[ix], y_all[ix]) if ix else (x_all, y_all)
+    z_raw_grid = z_raw_all[ix] if ix else z_raw_all
+    z_work_grid = z_work_all[ix] if ix else z_work_all
     h_centre, metrics = (
-        _interp_centre(x_grid, y_grid, z_grid),
-        _site_metrics(x_grid, y_grid, z_grid, radius_m),
+        _interp_centre(x_grid, y_grid, z_raw_grid),
+        _site_metrics(x_grid, y_grid, z_raw_grid, radius_m),
     )
+    if resample_m is not None:
+        x_work, y_work, z_work = _resample_bilinear(x_grid, y_grid, z_work_grid, resample_m)
+    else:
+        x_work, y_work, z_work = x_grid, y_grid, z_work_grid
     warnings = [APPROX_WARNING]
     if metrics["relief_m"] < min_relief_m:
         warnings.append(
@@ -381,9 +461,9 @@ def run_contours(
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = out_dir / name
     doc = _load_or_new_dxf(params.get("dxf"), piece_dir, archdraw)
-    _draw_contours(doc, x_grid, y_grid, z_grid, params)
+    _draw_contours(doc, x_work, y_work, z_work, params)
     doc.saveas(str(stem.with_suffix(".dxf")))
-    v_count, t_count = _write_obj(stem.with_suffix(".obj"), x_grid, y_grid, z_grid - h_centre)
+    v_count, t_count = _write_obj(stem.with_suffix(".obj"), x_work, y_work, z_work - h_centre)
     payload: dict[str, Any] = {
         "centre": {"lat": lat, "lon": lon},
         "crs": crs_code,
@@ -393,9 +473,10 @@ def run_contours(
         "access_date": datetime.now(UTC).date().isoformat(),
         "radius_m": radius_m,
         "interval_m": interval_m,
+        "resample_m": resample_m,
         "height_centre_m": round(h_centre, 4),
         **metrics,
-        "grid_shape": [int(z_grid.shape[0]), int(z_grid.shape[1])],
+        "grid_shape": [int(z_work.shape[0]), int(z_work.shape[1])],
         "vertex_count": v_count,
         "triangle_count": t_count,
         "attribution": ATTRIBUTION,
@@ -413,23 +494,7 @@ def run_contours(
         "attribution": ATTRIBUTION,
         "warnings": warnings,
     }
-    inputs = [str(Path(str(params["dxf"])))] if params.get("dxf") else []
-    files = [
-        (f"{name}.dxf", "image/vnd.dxf"),
-        (f"{name}.obj", "model/obj"),
-        (f"{name}.json", "application/json"),
-    ]
-    assets = [
-        {
-            "file": f,
-            "name": name,
-            "kind": "cad",
-            "mime": m,
-            "properties": dict(props),
-            "params": dict(params),
-            "seed": None,
-            "inputs": inputs,
-        }
-        for f, m in files
-    ]
-    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.2.0"}, "assets": assets}
+    return {
+        "tool": {"name": "Copernicus DEM + ezdxf", "version": "0.3.0"},
+        "assets": _contour_assets(name, props, params),
+    }

@@ -115,11 +115,18 @@ def _run_probe(tmp_path: Path, script_body: str) -> dict[str, Any]:
 
 EXPECTED_EPSG_MIN = 1024
 EXPECTED_EPSG_MAX = 32767
+EXPECTED_RESAMPLE_MIN = 0.5
+EXPECTED_RESAMPLE_MAX = 30
+RAW_MIN_HEIGHT = 998.5
+RAW_MAX_HEIGHT = 1004.5
+RAW_RELIEF_M = 6.0
+RAW_CENTRE_MIN = 1004.0
+RESAMPLE_CELL_M = 5.0
 
 
 def test_manifest_and_skill_contract() -> None:
     manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.2.0"
+    assert manifest["version"] == "0.3.0"
     assert manifest["facet"] == "cad"
     assert manifest["uses"] == ["archdraw"]
     assert manifest["requirements"]["gpu"] is False
@@ -131,6 +138,11 @@ def test_manifest_and_skill_contract() -> None:
         assert epsg_input["min"] == EXPECTED_EPSG_MIN
         assert epsg_input["max"] == EXPECTED_EPSG_MAX
         assert "required" not in epsg_input
+    resample_input = manifest["capabilities"]["contours"]["inputs"]["resample-m"]
+    assert resample_input["type"] == "number"
+    assert resample_input["min"] == EXPECTED_RESAMPLE_MIN
+    assert resample_input["max"] == EXPECTED_RESAMPLE_MAX
+    assert "required" not in resample_input
     assert "scipy" not in (PACKAGE / "uv.lock").read_text(encoding="utf-8").lower()
     skill = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
     assert "terrain.contours" in skill and "terrain.parcel" in skill
@@ -756,10 +768,153 @@ def test_optional_epsg_projection_for_parcel_and_contours(tmp_path: Path) -> Non
     assert res["p_9377_meta"]["vertices_m"] == res["exp_verts"]
     assert res["p_9377_meta"]["offset_m"] == res["exp_p_offset"]
     assert all(res["p_verdicts"])
-    assert res["c_9377_ver"] == "0.2.0"
+    assert res["c_9377_ver"] == "0.3.0"
     assert res["c_9377_props"]["crs"] == "EPSG:9377"
     assert res["c_9377_props"]["utm_zone"] == "EPSG:9377"
     assert res["c_9377_meta"]["crs"] == "EPSG:9377"
     assert res["c_9377_meta"]["utm_zone"] == "EPSG:9377"
     assert res["c_9377_meta"]["offset_m"] == res["exp_c_offset"]
     assert all(res["c_verdicts"])
+
+
+RAW_METRICS_PROBE = """
+import json, sys
+from pathlib import Path
+from unittest import mock
+import numpy as np
+import archdraw, contours
+
+root = Path(sys.argv[1])
+def make_spike_grid(centre, radius_m):
+    lat, lon = centre
+    _z, fwd, inv = contours._utm_transformer(lat, lon)
+    cx, cy = fwd.transform(lon, lat)
+    xs_m = np.linspace(-radius_m - 30.0, radius_m + 30.0, 11)
+    ys_m = np.linspace(-radius_m - 30.0, radius_m + 30.0, 11)
+    lons, _ = inv.transform(cx + xs_m, np.full_like(xs_m, cy))
+    _, lats = inv.transform(np.full_like(ys_m, cx), cy + ys_m)
+    z = np.full((11, 11), 1000.0, dtype=np.float64)
+    z[5, 5] = 1004.5
+    z[5, 6] = 998.5
+    return np.asarray(lons), np.asarray(lats), z, ["Copernicus_DSM_COG_10_N06_00_W076_00_DEM"]
+
+def run_case(tag, min_relief_m, smooth=True):
+    out = root / tag
+    params = {
+        "lat": 6.2442, "lon": -75.5812, "radius-m": 120.0, "interval-m": 1.0,
+        "smooth": smooth, "min-relief-m": min_relief_m, "name": tag,
+    }
+    with mock.patch.object(contours, "_download_window", side_effect=make_spike_grid):
+        res = contours.run_contours(params, out, out, archdraw)
+    meta = json.loads((out / f"{tag}.json").read_text())
+    return {"meta": meta, "props": res["assets"][0]["properties"]}
+
+raw_ref = run_case("raw_ref", 5.0, smooth=False)
+above = run_case("above", 5.0, smooth=True)
+below = run_case("below", 7.0, smooth=True)
+print(json.dumps({"raw_ref": raw_ref, "above": above, "below": below}))
+"""
+
+
+@requires_terrain_env
+def test_contours_raw_metrics_and_warning_with_smoothing(tmp_path: Path) -> None:
+    res = _run_probe(tmp_path, RAW_METRICS_PROBE)
+    raw_meta = res["raw_ref"]["meta"]
+    above_meta = res["above"]["meta"]
+    below_meta = res["below"]["meta"]
+    assert above_meta["height_min_m"] == raw_meta["height_min_m"] == pytest.approx(RAW_MIN_HEIGHT)
+    assert above_meta["height_max_m"] == raw_meta["height_max_m"] == pytest.approx(RAW_MAX_HEIGHT)
+    assert above_meta["height_centre_m"] == raw_meta["height_centre_m"]
+    assert above_meta["height_centre_m"] > RAW_CENTRE_MIN
+    assert above_meta["relief_m"] == raw_meta["relief_m"] == pytest.approx(RAW_RELIEF_M)
+    assert above_meta["mean_slope_pct"] == raw_meta["mean_slope_pct"] > 0.0
+    assert above_meta["max_slope_pct"] == raw_meta["max_slope_pct"] > above_meta["mean_slope_pct"]
+    assert above_meta["resample_m"] is None
+    assert len(above_meta["warnings"]) == 1
+    assert len(res["above"]["props"]["warnings"]) == 1
+    assert len(below_meta["warnings"]) == FLAT_WARNINGS_COUNT
+    assert "6.00 m" in below_meta["warnings"][1]
+    assert len(res["below"]["props"]["warnings"]) == FLAT_WARNINGS_COUNT
+
+
+RESAMPLE_PROBE = """
+import json, sys
+from pathlib import Path
+from unittest import mock
+import ezdxf, numpy as np
+import archdraw, checks, contours
+
+root = Path(sys.argv[1])
+def make_grid(centre, radius_m):
+    lat, lon = centre
+    _z, fwd, inv = contours._utm_transformer(lat, lon)
+    cx, cy = fwd.transform(lon, lat)
+    xs_m = np.linspace(-radius_m - 30.0, radius_m + 30.0, 11)
+    ys_m = np.linspace(-radius_m - 30.0, radius_m + 30.0, 11)
+    lons, _ = inv.transform(cx + xs_m, np.full_like(xs_m, cy))
+    _, lats = inv.transform(np.full_like(ys_m, cx), cy + ys_m)
+    xg, _yg = np.meshgrid(xs_m, ys_m)
+    z = 1000.0 + 12.0 * (xg + radius_m) / (2.0 * radius_m)
+    return np.asarray(lons), np.asarray(lats), z, ["Copernicus_DSM_COG_10_N06_00_W076_00_DEM"]
+
+base_params = {
+    "lat": 6.2442, "lon": -75.5812, "radius-m": 120.0, "interval-m": 1.0,
+    "smooth": True, "name": "base",
+}
+res_params = {**base_params, "resample-m": 5.0, "name": "resampled"}
+with mock.patch.object(contours, "_download_window", side_effect=make_grid):
+    contours.run_contours(base_params, root / "base", root / "base", archdraw)
+    contours.run_contours(res_params, root / "res", root / "res", archdraw)
+
+base_meta = json.loads((root / "base" / "base.json").read_text())
+res_dir = root / "res"
+res_meta = json.loads((res_dir / "resampled.json").read_text())
+verdicts = {
+    ext: checks.verify_asset(res_params, res_dir / f"resampled.{ext}", "terrain.contours")["passed"]
+    for ext in ("dxf", "obj", "json")
+}
+doc = ezdxf.readfile(str(res_dir / "resampled.dxf"))
+contour_entities = [
+    e for e in doc.modelspace()
+    if e.dxftype() == "LWPOLYLINE" and e.dxf.layer in ("C-TOPO-CURVAS", "C-TOPO-MAESTRAS")
+]
+obj_lines = (res_dir / "resampled.obj").read_text().splitlines()
+obj_verts = sum(1 for ln in obj_lines if ln.startswith("v "))
+obj_faces = sum(1 for ln in obj_lines if ln.startswith("f "))
+
+xg_lin, yg_lin = np.meshgrid(np.linspace(-30.0, 30.0, 3), np.linspace(-30.0, 30.0, 3))
+z_lin = 2.0 * xg_lin + 3.0 * yg_lin + 100.0
+xr, yr, zr = contours._resample_bilinear(xg_lin, yg_lin, z_lin, 5.0)
+linear_max_err = float(np.max(np.abs(zr - (2.0 * xr + 3.0 * yr + 100.0))))
+
+print(json.dumps({
+    "base_shape": base_meta["grid_shape"],
+    "base_resample": base_meta["resample_m"],
+    "res_shape": res_meta["grid_shape"],
+    "res_resample": res_meta["resample_m"],
+    "res_vertex_count": res_meta["vertex_count"],
+    "res_triangle_count": res_meta["triangle_count"],
+    "obj_verts": obj_verts,
+    "obj_faces": obj_faces,
+    "contour_count": len(contour_entities),
+    "files_exist": all((res_dir / f"resampled.{ext}").is_file() for ext in ("dxf", "obj", "json")),
+    "verdicts": verdicts,
+    "linear_max_err": linear_max_err,
+}))
+"""
+
+
+@requires_terrain_env
+def test_contours_bilinear_resample(tmp_path: Path) -> None:
+    res = _run_probe(tmp_path, RESAMPLE_PROBE)
+    assert res["base_resample"] is None
+    assert res["res_resample"] == pytest.approx(RESAMPLE_CELL_M)
+    assert res["res_shape"][0] > res["base_shape"][0]
+    assert res["res_shape"][1] > res["base_shape"][1]
+    assert res["res_vertex_count"] == res["res_shape"][0] * res["res_shape"][1]
+    assert res["obj_verts"] == res["res_vertex_count"]
+    assert res["obj_faces"] == res["res_triangle_count"]
+    assert res["contour_count"] > 0
+    assert res["files_exist"] is True
+    assert all(res["verdicts"].values())
+    assert res["linear_max_err"] == pytest.approx(0.0, abs=1e-9)
