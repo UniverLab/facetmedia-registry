@@ -1,6 +1,6 @@
 # terrain
 
-User-facing notes for the `terrain` package: how `terrain.contours` turns Copernicus DEM GLO-30 elevation data around a site centre into contour lines and a terrain mesh, and how `terrain.parcel` turns coordinates, KML or GeoJSON into a parcel boundary. Both project WGS 84 coordinates with `pyproj` to the UTM zone of the centre and shift them so the centre (or the chosen `origin`) is `(0, 0)` in metres on the architectural layer standard, so a parcel and its contours overlay in the same DXF drawing.
+User-facing notes for the `terrain` package: how `terrain.contours` turns Copernicus DEM GLO-30 elevation data around a site centre into contour lines and a terrain mesh, and how `terrain.parcel` turns coordinates, KML or GeoJSON into a parcel boundary. Both project coordinates with `pyproj` to the UTM zone of the centre (or a caller-chosen projected `epsg` such as `9377`) and shift them so the centre (or the chosen `origin`) is `(0, 0)` in metres on the architectural layer standard, so a parcel and its contours overlay in the same DXF drawing.
 
 ## `terrain.contours`
 
@@ -18,6 +18,7 @@ Inputs:
 | `label-intermediates` | boolean | label every contour, not only masters | `false` |
 | `smooth` | boolean | 3×3 numpy box filter on the height grid | `true` |
 | `min-relief-m` | number | relief below which a nearly-flat warning fires | `5` |
+| `epsg` | integer | projected EPSG code (`1024`–`32767`), e.g. `9377` | auto UTM zone |
 | `dxf` | path | existing DXF to add the contour layers to | a new `archdraw` drawing |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
 
@@ -25,7 +26,7 @@ Outputs: `<name>.dxf`, `<name>.obj` and `<name>.json`.
 
 - Contours come from `contourpy` at multiples of `interval-m`. Every `index-every`-th contour goes on `C-TOPO-MAESTRAS`, the rest on `C-TOPO-CURVAS`; elevation texts sit on `C-TOPO-COTAS` at `2 mm * scale / 1000` metres high, on master contours only unless `label-intermediates` is set. At `scale` 500 or more the intermediate contours' lineweight rises from 13 to 18 hundredths of a millimetre so they stay legible on the printed sheet.
 - `<name>.obj` is a mesh with one vertex per grid cell inside the circle's bounding square, heights relative to the height at the centre, two triangles per cell, outward normals.
-- `<name>.json` records the centre, UTM zone and offset, the tile names and access date, radius, interval, the height at the centre, min/max height, relief, mean and maximum slope in percent, the `attribution` text and the warnings.
+- `<name>.json` records the centre, CRS (`crs`), UTM zone label (`utm_zone`) and offset, the tile names and access date, radius, interval, the height at the centre, min/max height, relief, mean and maximum slope in percent, the `attribution` text and the warnings.
 - Warnings, always in the receipt and the json: the data is a 30 m-cell surface model with absolute vertical accuracy below 4 m at 90% confidence — approximate, and a project going to construction needs a topographic survey; and, when the relief inside `radius-m` is below `min-relief-m`, a nearly-flat warning giving the relief, the radius and the mean slope.
 - Cite the data on the first sheet (on `G-ROTULO` or `A-TEXTOS`) with the attribution text from the json: `produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.`
 
@@ -33,16 +34,17 @@ Outputs: `<name>.dxf`, `<name>.obj` and `<name>.json`.
 
 ## `terrain.parcel`
 
-Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` or `geojson` defines the boundary; a KML or GeoJSON file contributes its first polygon's outer ring, read with the standard library.
+Exactly one of `points` (an array of at least three `{lat, lon}` items), `kml` or `geojson` defines the boundary; a KML or GeoJSON file contributes its first polygon's outer ring. GeoJSON files declaring a top-level named `crs` member (for example `urn:ogc:def:crs:EPSG::9377`) are reprojected to WGS 84 with `pyproj`; coordinates without a `crs` member must be WGS 84 degrees.
 
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
 | `points` / `kml` / `geojson` | array / path | exactly one source | — (one required) |
 | `origin` | object `{lat, lon}` | shifted to `(0, 0)` in metres | the parcel's centroid |
+| `epsg` | integer | projected EPSG code (`1024`–`32767`), e.g. `9377` | auto UTM zone |
 | `dxf` | path | existing DXF to add the boundary to | a new `archdraw` drawing |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
 
-The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` holds the area in square metres, the perimeter, each side's length, the origin and the UTM zone.
+The boundary is written as one closed `LWPOLYLINE` on `C-LOTE` with the length of each side as a text at its midpoint on `C-LOTE`; `<name>.json` holds the area in square metres, the perimeter, each side's length, the origin, the CRS (`crs`) and the UTM zone label (`utm_zone`).
 
 To place the parcel on the same drawing as the contours, pass the contours' `<name>.dxf` as `dxf` and set `origin` equal to the contours' `lat` and `lon` — without it the parcel centres on its own centroid and the two drawings will not line up.
 

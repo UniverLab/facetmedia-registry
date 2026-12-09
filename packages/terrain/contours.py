@@ -63,6 +63,31 @@ def _utm_transformer(lat: float, lon: float) -> tuple[str, Any, Any]:
     return f"{zone}{hemi}", fwd, inv
 
 
+def _projection_transformer(
+    lat: float, lon: float, epsg: int | None = None
+) -> tuple[str, str, Any, Any]:
+    """Return ``(crs_code, utm_zone_label, forward_transformer, inverse_transformer)``."""
+    if epsg is None:
+        utm_zone, fwd, inv = _utm_transformer(lat, lon)
+        zone = max(1, min(60, int(math.floor((lon + 180.0) / 6.0)) + 1))
+        utm_epsg = (32600 if lat >= 0 else 32700) + zone
+        return f"EPSG:{utm_epsg}", utm_zone, fwd, inv
+    if isinstance(epsg, bool):
+        raise ValueError(f"invalid EPSG code: {epsg!r}")
+    pyproj = importlib.import_module("pyproj")
+    try:
+        epsg_int = int(epsg)
+        crs = pyproj.CRS.from_epsg(epsg_int)
+    except Exception as exc:
+        raise ValueError(f"unknown EPSG code: {epsg!r}: {exc}") from exc
+    if not crs.is_projected:
+        raise ValueError(f"EPSG:{epsg_int} is not a projected CRS")
+    code = f"EPSG:{epsg_int}"
+    fwd = pyproj.Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+    inv = pyproj.Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    return code, code, fwd, inv
+
+
 def _http_status(exc: BaseException) -> str:
     msg = str(exc)
     match = STATUS_RE.search(msg)
@@ -327,7 +352,7 @@ def run_contours(
     name = str(params["name"])
 
     lons_1d, lats_1d, elev, tiles = _download_window((lat, lon), radius_m)
-    utm_zone, fwd, _inv = _utm_transformer(lat, lon)
+    crs_code, utm_zone, fwd, _inv = _projection_transformer(lat, lon, params.get("epsg"))
     off_x, off_y = fwd.transform(lon, lat)
     lon_2d, lat_2d = np.meshgrid(lons_1d, lats_1d)
     ux, uy = fwd.transform(lon_2d, lat_2d)
@@ -361,6 +386,7 @@ def run_contours(
     v_count, t_count = _write_obj(stem.with_suffix(".obj"), x_grid, y_grid, z_grid - h_centre)
     payload: dict[str, Any] = {
         "centre": {"lat": lat, "lon": lon},
+        "crs": crs_code,
         "utm_zone": utm_zone,
         "offset_m": {"easting": round(float(off_x), 4), "northing": round(float(off_y), 4)},
         "tiles": tiles,
@@ -379,6 +405,7 @@ def run_contours(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     props = {
+        "crs": crs_code,
         "utm_zone": utm_zone,
         "relief_m": metrics["relief_m"],
         "mean_slope_pct": metrics["mean_slope_pct"],
@@ -405,4 +432,4 @@ def run_contours(
         }
         for f, m in files
     ]
-    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.1.0"}, "assets": assets}
+    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.2.0"}, "assets": assets}

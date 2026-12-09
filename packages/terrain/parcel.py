@@ -14,6 +14,9 @@ import contours
 
 MIN_VERTICES = 3
 COORD_PAIR_LEN = 2
+WGS84_EPSG = 4326
+MAX_LAT_DEG = 90.0
+MAX_LON_DEG = 180.0
 
 
 def _local_tag(tag: str) -> str:
@@ -82,14 +85,59 @@ def _first_polygon_ring(node: Any) -> list[Any] | None:
     return result
 
 
+def _geojson_crs_transformer(crs_obj: Any, filename: str) -> Any | None:
+    """Return a transformer to EPSG:4326 for a GeoJSON ``crs`` member, or ``None``."""
+    if crs_obj is None:
+        return None
+    if not isinstance(crs_obj, Mapping) or crs_obj.get("type") != "name":
+        raise ValueError(f"{filename}: invalid GeoJSON crs {crs_obj!r}")
+    props = crs_obj.get("properties")
+    name = props.get("name") if isinstance(props, Mapping) else None
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"{filename}: invalid GeoJSON crs {crs_obj!r}")
+    pyproj = importlib.import_module("pyproj")
+    try:
+        crs = pyproj.CRS.from_user_input(name)
+    except Exception as exc:
+        raise ValueError(f"{filename}: invalid GeoJSON crs {name!r}: {exc}") from exc
+    if crs == pyproj.CRS.from_epsg(WGS84_EPSG):
+        return None
+    return pyproj.Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+
+
 def _read_geojson(path: Path) -> list[tuple[float, float]]:
     """Read the first polygon outer ring from a GeoJSON file as ``(lat, lon)``."""
     data = json.loads(path.read_text(encoding="utf-8"))
     ring = _first_polygon_ring(data)
     if not ring:
         raise ValueError(f"{path.name}: no polygon outer ring found in GeoJSON")
-    points = [(float(pt[1]), float(pt[0])) for pt in ring]
+    transformer = _geojson_crs_transformer(
+        data.get("crs") if isinstance(data, Mapping) else None, path.name
+    )
+    if transformer is None:
+        points = [(float(pt[1]), float(pt[0])) for pt in ring]
+    else:
+        points = []
+        for pt in ring:
+            lon, lat = transformer.transform(float(pt[0]), float(pt[1]))
+            points.append((float(lat), float(lon)))
     return _strip_closing(points)
+
+
+def _validate_wgs84(coords: Sequence[tuple[float, float]]) -> None:
+    """Ensure all ``(lat, lon)`` coordinates are finite and within WGS 84 bounds."""
+    for lat, lon in coords:
+        if (
+            not math.isfinite(lat)
+            or not math.isfinite(lon)
+            or not (-MAX_LAT_DEG <= lat <= MAX_LAT_DEG)
+            or not (-MAX_LON_DEG <= lon <= MAX_LON_DEG)
+        ):
+            raise ValueError(
+                f"coordinate ({lat}, {lon}) is outside WGS 84 lon/lat bounds "
+                "(-90..90 lat, -180..180 lon); coordinates must either be WGS 84 degrees "
+                "or declare a GeoJSON crs member"
+            )
 
 
 def _resolve_path(raw: Any, piece_dir: Path) -> Path:
@@ -108,34 +156,40 @@ def _load_boundary(
         raw_pts = params["points"]
         if not isinstance(raw_pts, Sequence) or len(raw_pts) < MIN_VERTICES:
             raise ValueError("points must have at least 3 items")
-        pts = [(float(item["lat"]), float(item["lon"])) for item in raw_pts]
-        return _strip_closing(pts), []
+        pts = _strip_closing([(float(item["lat"]), float(item["lon"])) for item in raw_pts])
+        _validate_wgs84(pts)
+        return pts, []
     path = _resolve_path(params[kind], piece_dir)
     reader = _read_kml if kind == "kml" else _read_geojson
-    return reader(path), [str(path)]
+    pts = reader(path)
+    _validate_wgs84(pts)
+    return pts, [str(path)]
 
 
 def _project_boundary(
-    latlons: Sequence[tuple[float, float]], origin_raw: Any
-) -> tuple[list[tuple[float, float]], tuple[float, float], str, tuple[float, float]]:
-    """Project boundary to UTM metres shifted to ``origin`` (or centroid)."""
+    latlons: Sequence[tuple[float, float]],
+    origin_raw: Any,
+    epsg: int | None = None,
+) -> tuple[list[tuple[float, float]], tuple[float, float], str, str, tuple[float, float]]:
+    """Project boundary to projected metres shifted to ``origin`` (or centroid)."""
     shapely_geom = importlib.import_module("shapely.geometry")
     if isinstance(origin_raw, Mapping):
         o_lat = float(origin_raw["lat"])
         o_lon = float(origin_raw["lon"])
-        utm_zone, fwd, _inv = contours._utm_transformer(o_lat, o_lon)
+        _validate_wgs84([(o_lat, o_lon)])
+        crs_code, utm_zone, fwd, _inv = contours._projection_transformer(o_lat, o_lon, epsg)
         off_x, off_y = fwd.transform(o_lon, o_lat)
         utm_pts = [fwd.transform(lon, lat) for lat, lon in latlons]
     else:
         mean_lat = sum(lat for lat, _lon in latlons) / len(latlons)
         mean_lon = sum(lon for _lat, lon in latlons) / len(latlons)
-        utm_zone, fwd, inv = contours._utm_transformer(mean_lat, mean_lon)
+        crs_code, utm_zone, fwd, inv = contours._projection_transformer(mean_lat, mean_lon, epsg)
         utm_pts = [fwd.transform(lon, lat) for lat, lon in latlons]
         centroid = shapely_geom.Polygon(utm_pts).centroid
         off_x, off_y = float(centroid.x), float(centroid.y)
         o_lon, o_lat = inv.transform(off_x, off_y)
     shifted = [(float(x) - float(off_x), float(y) - float(off_y)) for x, y in utm_pts]
-    return shifted, (float(o_lat), float(o_lon)), utm_zone, (float(off_x), float(off_y))
+    return shifted, (float(o_lat), float(o_lon)), crs_code, utm_zone, (float(off_x), float(off_y))
 
 
 def run_parcel(
@@ -147,8 +201,8 @@ def run_parcel(
     latlons, input_paths = _load_boundary(params, piece_dir)
     if params.get("dxf"):
         input_paths.append(str(_resolve_path(params["dxf"], piece_dir)))
-    xy_pts, (o_lat, o_lon), utm_zone, (off_x, off_y) = _project_boundary(
-        latlons, params.get("origin")
+    xy_pts, (o_lat, o_lon), crs_code, utm_zone, (off_x, off_y) = _project_boundary(
+        latlons, params.get("origin"), params.get("epsg")
     )
     polygon = shapely_geom.Polygon(xy_pts)
     area_m2 = round(float(polygon.area), 4)
@@ -177,6 +231,7 @@ def run_parcel(
 
     payload: dict[str, Any] = {
         "area_m2": area_m2,
+        "crs": crs_code,
         "perimeter_m": perimeter_m,
         "sides_m": [round(s, 4) for s in sides],
         "vertices_m": [[round(x, 4), round(y, 4)] for x, y in xy_pts],
@@ -187,7 +242,12 @@ def run_parcel(
     stem.with_suffix(".json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    props = {"area_m2": area_m2, "perimeter_m": perimeter_m, "utm_zone": utm_zone}
+    props = {
+        "area_m2": area_m2,
+        "crs": crs_code,
+        "perimeter_m": perimeter_m,
+        "utm_zone": utm_zone,
+    }
     files = [(f"{name}.dxf", "image/vnd.dxf"), (f"{name}.json", "application/json")]
     assets = [
         {
@@ -202,4 +262,4 @@ def run_parcel(
         }
         for fn, m in files
     ]
-    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.1.0"}, "assets": assets}
+    return {"tool": {"name": "Copernicus DEM + ezdxf", "version": "0.2.0"}, "assets": assets}

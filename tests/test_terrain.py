@@ -113,14 +113,24 @@ def _run_probe(tmp_path: Path, script_body: str) -> dict[str, Any]:
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+EXPECTED_EPSG_MIN = 1024
+EXPECTED_EPSG_MAX = 32767
+
+
 def test_manifest_and_skill_contract() -> None:
     manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.1.0"
+    assert manifest["version"] == "0.2.0"
     assert manifest["facet"] == "cad"
     assert manifest["uses"] == ["archdraw"]
     assert manifest["requirements"]["gpu"] is False
     assert manifest["requirements"]["ram_gb"] == RAM_GB
     assert manifest["requirements"]["disk_gb"] == DISK_GB
+    for cap in ("contours", "parcel"):
+        epsg_input = manifest["capabilities"][cap]["inputs"]["epsg"]
+        assert epsg_input["type"] == "integer"
+        assert epsg_input["min"] == EXPECTED_EPSG_MIN
+        assert epsg_input["max"] == EXPECTED_EPSG_MAX
+        assert "required" not in epsg_input
     assert "scipy" not in (PACKAGE / "uv.lock").read_text(encoding="utf-8").lower()
     skill = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
     assert "terrain.contours" in skill and "terrain.parcel" in skill
@@ -532,3 +542,224 @@ def test_runner_verbs_dispatch_parcel(tmp_path: Path) -> None:
     assert all(a["passed"] for a in verify_res["assets"])
     assert (out_dir / "lot.dxf.preview.json").is_file()
     assert (out_dir / "lot.png").is_file()
+
+
+GEOJSON_CRS_AND_BOUNDS_PROBE = """
+import json, sys
+from pathlib import Path
+import pyproj
+from shapely.geometry import Polygon
+import archdraw, parcel
+
+root = Path(sys.argv[1])
+pts = [
+    {"lat": 6.2440, "lon": -75.5815},
+    {"lat": 6.2440, "lon": -75.5810},
+    {"lat": 6.2445, "lon": -75.5810},
+    {"lat": 6.2445, "lon": -75.5815},
+]
+to_9377 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:9377", always_xy=True)
+ring_9377 = [list(to_9377.transform(p["lon"], p["lat"])) for p in [*pts, pts[0]]]
+expected_9377_area = round(float(Polygon(ring_9377[:-1]).area), 4)
+
+gj_9377 = root / "lot9377.geojson"
+gj_9377.write_text(json.dumps({
+    "type": "FeatureCollection",
+    "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::9377"}},
+    "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring_9377]}}],
+}))
+parcel.run_parcel({"points": pts, "name": "pts-wgs"}, root / "pts", root, archdraw)
+parcel.run_parcel({"geojson": str(gj_9377), "name": "gj-utm"}, root / "gj_utm", root, archdraw)
+parcel.run_parcel(
+    {"geojson": str(gj_9377), "epsg": 9377, "name": "gj-9377"},
+    root / "gj_9377",
+    root,
+    archdraw,
+)
+
+m_pts = json.loads((root / "pts" / "pts-wgs.json").read_text())
+m_gj_utm = json.loads((root / "gj_utm" / "gj-utm.json").read_text())
+m_gj_9377 = json.loads((root / "gj_9377" / "gj-9377.json").read_text())
+
+no_crs = root / "no_crs.geojson"
+no_crs.write_text(json.dumps({
+    "type": "Polygon",
+    "coordinates": [ring_9377],
+}))
+no_crs_err = None
+try:
+    parcel.run_parcel({"geojson": str(no_crs), "name": "bad-nocrs"}, root / "bad1", root, archdraw)
+except Exception as exc:
+    no_crs_err = {"type": type(exc).__name__, "msg": str(exc)}
+
+bad_crs = root / "bad_crs.geojson"
+bad_crs.write_text(json.dumps({
+    "type": "Polygon",
+    "crs": {"type": "name", "properties": {"name": "EPSG:999999"}},
+    "coordinates": [ring_9377],
+}))
+bad_crs_err = None
+try:
+    parcel.run_parcel({"geojson": str(bad_crs), "name": "bad-crs"}, root / "bad2", root, archdraw)
+except Exception as exc:
+    bad_crs_err = {"type": type(exc).__name__, "msg": str(exc)}
+
+bad_pts_err = None
+try:
+    parcel.run_parcel(
+        {"points": [{"lat": 689400.0, "lon": 4714500.0}, *pts[1:]], "name": "bad-pts"},
+        root / "bad3",
+        root,
+        archdraw,
+    )
+except Exception as exc:
+    bad_pts_err = {"type": type(exc).__name__, "msg": str(exc)}
+
+print(json.dumps({
+    "m_pts_area": m_pts["area_m2"],
+    "m_gj_utm_area": m_gj_utm["area_m2"],
+    "m_gj_9377_area": m_gj_9377["area_m2"],
+    "expected_9377_area": expected_9377_area,
+    "no_crs_err": no_crs_err,
+    "bad_crs_err": bad_crs_err,
+    "bad_pts_err": bad_pts_err,
+}))
+"""
+
+
+@requires_terrain_env
+def test_parcel_geojson_crs_reprojection_and_wgs84_bounds(tmp_path: Path) -> None:
+    res = _run_probe(tmp_path, GEOJSON_CRS_AND_BOUNDS_PROBE)
+    assert res["m_gj_utm_area"] == pytest.approx(res["m_pts_area"], rel=1e-4)
+    assert res["m_gj_9377_area"] == pytest.approx(res["expected_9377_area"], abs=1e-3)
+    assert res["no_crs_err"] is not None
+    assert res["no_crs_err"]["type"] == "ValueError"
+    assert "outside WGS 84" in res["no_crs_err"]["msg"]
+    assert "crs" in res["no_crs_err"]["msg"]
+    assert res["bad_crs_err"] is not None
+    assert res["bad_crs_err"]["type"] == "ValueError"
+    assert "bad_crs.geojson" in res["bad_crs_err"]["msg"]
+    assert res["bad_pts_err"] is not None
+    assert res["bad_pts_err"]["type"] == "ValueError"
+    assert "outside WGS 84" in res["bad_pts_err"]["msg"]
+
+
+EPSG_9377_PROJECTION_PROBE = """
+import json, sys
+from pathlib import Path
+from unittest import mock
+import numpy as np
+import pyproj
+from shapely.geometry import Polygon
+import archdraw, checks, contours, parcel
+
+root = Path(sys.argv[1])
+lat, lon = 6.2442, -75.5812
+crs_def, zone_def, _fwd, _inv = contours._projection_transformer(lat, lon)
+crs_9377, zone_9377, _fwd2, _inv2 = contours._projection_transformer(lat, lon, 9377)
+
+errors = {}
+for label, bad_epsg in (("geographic", 4326), ("unknown", 99999)):
+    try:
+        contours._projection_transformer(lat, lon, bad_epsg)
+    except Exception as exc:
+        errors[label] = {"type": type(exc).__name__, "msg": str(exc)}
+
+pts = [
+    {"lat": 6.2440, "lon": -75.5815},
+    {"lat": 6.2440, "lon": -75.5810},
+    {"lat": 6.2445, "lon": -75.5810},
+    {"lat": 6.2445, "lon": -75.5815},
+]
+to_9377 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:9377", always_xy=True)
+raw_xy = [to_9377.transform(p["lon"], p["lat"]) for p in pts]
+centroid = Polygon(raw_xy).centroid
+exp_verts = [[round(x - centroid.x, 4), round(y - centroid.y, 4)] for x, y in raw_xy]
+exp_area = round(float(Polygon(raw_xy).area), 4)
+
+p_default = parcel.run_parcel({"points": pts, "name": "lot-def"}, root / "pdef", root, archdraw)
+p_9377 = parcel.run_parcel(
+    {"points": pts, "epsg": 9377, "name": "lot-9377"}, root / "p9377", root, archdraw
+)
+m_p_def = json.loads((root / "pdef" / "lot-def.json").read_text())
+m_p_9377 = json.loads((root / "p9377" / "lot-9377.json").read_text())
+p_verdicts = [
+    checks.verify_asset({}, root / "p9377" / f"lot-9377.{ext}", "terrain.parcel")["passed"]
+    for ext in ("dxf", "json")
+]
+
+def fake_grid(centre, radius_m):
+    c_lat, c_lon = centre
+    _z, fwd, inv = contours._utm_transformer(c_lat, c_lon)
+    cx, cy = fwd.transform(c_lon, c_lat)
+    xs = np.linspace(-radius_m - 30.0, radius_m + 30.0, 9)
+    ys = np.linspace(-radius_m - 30.0, radius_m + 30.0, 9)
+    lons, _ = inv.transform(cx + xs, np.full_like(xs, cy))
+    _, lats = inv.transform(np.full_like(ys, cx), cy + ys)
+    xg, _yg = np.meshgrid(xs, ys)
+    return np.asarray(lons), np.asarray(lats), 1000.0 + 0.05 * xg, ["N06_00_W076_00"]
+
+c_params = {
+    "lat": lat, "lon": lon, "radius-m": 120.0, "interval-m": 1.0,
+    "smooth": False, "epsg": 9377, "name": "site-9377",
+}
+with mock.patch.object(contours, "_download_window", side_effect=fake_grid):
+    c_9377 = contours.run_contours(c_params, root / "c9377", root / "c9377", archdraw)
+m_c_9377 = json.loads((root / "c9377" / "site-9377.json").read_text())
+c_verdicts = [
+    checks.verify_asset(c_params, root / "c9377" / f"site-9377.{ext}", "terrain.contours")["passed"]
+    for ext in ("dxf", "obj", "json")
+]
+exp_off_x, exp_off_y = to_9377.transform(lon, lat)
+
+print(json.dumps({
+    "default_pair": [crs_def, zone_def],
+    "pair_9377": [crs_9377, zone_9377],
+    "errors": errors,
+    "p_def_meta": {"crs": m_p_def["crs"], "utm_zone": m_p_def["utm_zone"]},
+    "p_def_props": p_default["assets"][0]["properties"],
+    "p_9377_ver": p_9377["tool"]["version"],
+    "p_9377_props": p_9377["assets"][0]["properties"],
+    "p_9377_meta": m_p_9377,
+    "exp_verts": exp_verts,
+    "exp_area": exp_area,
+    "exp_p_offset": {"easting": round(centroid.x, 4), "northing": round(centroid.y, 4)},
+    "p_verdicts": p_verdicts,
+    "c_9377_ver": c_9377["tool"]["version"],
+    "c_9377_props": c_9377["assets"][0]["properties"],
+    "c_9377_meta": {
+        "crs": m_c_9377["crs"],
+        "utm_zone": m_c_9377["utm_zone"],
+        "offset_m": m_c_9377["offset_m"],
+    },
+    "exp_c_offset": {"easting": round(exp_off_x, 4), "northing": round(exp_off_y, 4)},
+    "c_verdicts": c_verdicts,
+}))
+"""
+
+
+@requires_terrain_env
+def test_optional_epsg_projection_for_parcel_and_contours(tmp_path: Path) -> None:
+    res = _run_probe(tmp_path, EPSG_9377_PROJECTION_PROBE)
+    assert res["default_pair"] == ["EPSG:32618", "18N"]
+    assert res["pair_9377"] == ["EPSG:9377", "EPSG:9377"]
+    assert res["errors"]["geographic"]["type"] == "ValueError"
+    assert res["errors"]["unknown"]["type"] == "ValueError"
+    assert res["p_def_meta"] == {"crs": "EPSG:32618", "utm_zone": "18N"}
+    assert res["p_def_props"]["crs"] == "EPSG:32618"
+    assert res["p_9377_ver"] == "0.2.0"
+    assert res["p_9377_props"]["crs"] == "EPSG:9377"
+    assert res["p_9377_props"]["utm_zone"] == "EPSG:9377"
+    assert res["p_9377_meta"]["crs"] == "EPSG:9377"
+    assert res["p_9377_meta"]["utm_zone"] == "EPSG:9377"
+    assert res["p_9377_meta"]["area_m2"] == pytest.approx(res["exp_area"], abs=1e-4)
+    assert res["p_9377_meta"]["vertices_m"] == res["exp_verts"]
+    assert res["p_9377_meta"]["offset_m"] == res["exp_p_offset"]
+    assert all(res["p_verdicts"])
+    assert res["c_9377_ver"] == "0.2.0"
+    assert res["c_9377_props"]["crs"] == "EPSG:9377"
+    assert res["c_9377_props"]["utm_zone"] == "EPSG:9377"
+    assert res["c_9377_meta"]["crs"] == "EPSG:9377"
+    assert res["c_9377_meta"]["utm_zone"] == "EPSG:9377"
+    assert res["c_9377_meta"]["offset_m"] == res["exp_c_offset"]
+    assert all(res["c_verdicts"])

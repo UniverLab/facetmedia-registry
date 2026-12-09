@@ -1,5 +1,5 @@
 name = "terrain"
-version = "0.1.0"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -113,6 +113,12 @@ default = 5
 min = 0
 description = "Minimum elevation relief in metres below which a nearly flat site warning is emitted."
 
+[capabilities.contours.inputs.epsg]
+type = "integer"
+min = 1024
+max = 32767
+description = "Optional projected EPSG code (for example 9377 for MAGNA-SIRGAS Origen Nacional); defaults to the local WGS 84 UTM zone."
+
 [capabilities.contours.inputs.dxf]
 type = "path"
 description = "Optional existing DXF drawing to add contour layers to; otherwise a new archdraw drawing is created."
@@ -177,6 +183,12 @@ required = true
 min = -180
 max = 180
 description = "Origin longitude in decimal degrees."
+
+[capabilities.parcel.inputs.epsg]
+type = "integer"
+min = 1024
+max = 32767
+description = "Optional projected EPSG code (for example 9377 for MAGNA-SIRGAS Origen Nacional); defaults to the local WGS 84 UTM zone."
 
 [capabilities.parcel.inputs.dxf]
 type = "path"
