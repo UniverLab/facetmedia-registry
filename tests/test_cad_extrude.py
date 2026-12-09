@@ -7,10 +7,13 @@ launches those scripts and asserts on their JSON.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tomllib
+import types
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +31,10 @@ requires_cad_env = pytest.mark.skipif(
 PARTITION_PARTS = 2
 WINDOW_PARTS = 2
 VOLUME_REL_TOL = 0.001
+PALETTE_SIZE = 6
+BOX_FRONT_TRIS = 6
+TWO_LAYER_FRONT_TRIS = 12
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 PROBE = r"""
 import json
@@ -373,3 +380,155 @@ def test_extrude_demo_piece_verifies(tmp_path: Path) -> None:
     assert payload["ok"] is True, payload.get("error")
     assert payload["verify"]["passed"] is True
     assert payload["facts"]["total_volume_m3"] == pytest.approx(7.6365)
+
+
+def _load_extrude_view() -> Any:
+    """Import ``packages/cad/extrude_view.py`` directly without the cad venv."""
+    spec = importlib.util.spec_from_file_location("extrude_view", PACKAGE / "extrude_view.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _BoxBuilder:
+    """Minimal closed unit-box mesh (8 vertices, 12 outward triangles)."""
+
+    def __init__(self, offset: float = 0.0) -> None:
+        o, hi = offset, offset + 1.0
+        self.vertices = [
+            (o, o, 0.0),
+            (hi, o, 0.0),
+            (hi, hi, 0.0),
+            (o, hi, 0.0),
+            (o, o, 1.0),
+            (hi, o, 1.0),
+            (hi, hi, 1.0),
+            (o, hi, 1.0),
+        ]
+        self.faces = [
+            (0, 3, 2),
+            (0, 2, 1),
+            (4, 5, 6),
+            (4, 6, 7),
+            (0, 1, 5),
+            (0, 5, 4),
+            (3, 7, 6),
+            (3, 6, 2),
+            (0, 4, 7),
+            (0, 7, 3),
+            (1, 2, 6),
+            (1, 6, 5),
+        ]
+
+    def bounds(self) -> tuple[float, float, float, float, float, float]:
+        xs = [v[0] for v in self.vertices]
+        ys = [v[1] for v in self.vertices]
+        zs = [v[2] for v in self.vertices]
+        return (min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
+
+
+def _stub_matplotlib(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
+    """Stub matplotlib modules for ``render_view`` and capture axes instances."""
+    created_axes: list[Any] = []
+
+    class FakePoly3DCollection:
+        def __init__(self, polygons: list[Any], **kwargs: Any) -> None:
+            self.polygons = polygons
+            self.kwargs = kwargs
+
+    class FakeAxes:
+        def __init__(self) -> None:
+            self.collections: list[Any] = []
+            self.view_kwargs: dict[str, Any] = {}
+
+        def add_collection3d(self, collection: Any) -> None:
+            self.collections.append(collection)
+
+        def set_xlim(self, *_args: Any) -> None:
+            pass
+
+        def set_ylim(self, *_args: Any) -> None:
+            pass
+
+        def set_zlim(self, *_args: Any) -> None:
+            pass
+
+        def set_box_aspect(self, *_args: Any) -> None:
+            pass
+
+        def view_init(self, **kwargs: Any) -> None:
+            self.view_kwargs = kwargs
+
+        def set_axis_off(self) -> None:
+            pass
+
+        def set_title(self, _title: str) -> None:
+            pass
+
+    class FakeFigure:
+        def add_subplot(self, **_kwargs: Any) -> FakeAxes:
+            ax = FakeAxes()
+            created_axes.append(ax)
+            return ax
+
+        def savefig(self, path: Path, **_kwargs: Any) -> None:
+            Path(path).write_bytes(PNG_MAGIC + b"\x00\x00\x00\rIHDR")
+
+    mpl = types.ModuleType("matplotlib")
+    mpl.use = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
+    pyplot = types.ModuleType("matplotlib.pyplot")
+    pyplot.figure = lambda **_kwargs: FakeFigure()  # type: ignore[attr-defined]
+    pyplot.close = lambda _fig: None  # type: ignore[attr-defined]
+    art3d = types.ModuleType("mpl_toolkits.mplot3d.art3d")
+    art3d.Poly3DCollection = FakePoly3DCollection  # type: ignore[attr-defined]
+    for mod_name, mod in (
+        ("matplotlib", mpl),
+        ("matplotlib.pyplot", pyplot),
+        ("mpl_toolkits", types.ModuleType("mpl_toolkits")),
+        ("mpl_toolkits.mplot3d", types.ModuleType("mpl_toolkits.mplot3d")),
+        ("mpl_toolkits.mplot3d.art3d", art3d),
+    ):
+        monkeypatch.setitem(sys.modules, mod_name, mod)
+    return FakePoly3DCollection, created_axes
+
+
+def test_view_grey_cull_single_collection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """View uses grey clay palette, culls back faces and sorts one Poly3DCollection."""
+    extrude_view = _load_extrude_view()
+    assert len(extrude_view.LAYER_COLORS) == PALETTE_SIZE
+    assert len(set(extrude_view.LAYER_COLORS)) == PALETTE_SIZE
+    assert all(r == g == b for r, g, b in extrude_view.LAYER_COLORS)
+
+    box_a = _BoxBuilder(0.0)
+    box_b = _BoxBuilder(2.0)
+    view_dir = extrude_view._view_dir()
+    polygons, colours = extrude_view._layer_polygons(box_a, extrude_view.LAYER_COLORS[0])
+    assert len(polygons) == BOX_FRONT_TRIS
+    assert len(colours) == BOX_FRONT_TRIS
+    assert all(
+        sum(n * v for n, v in zip(extrude_view._cross(tri), view_dir, strict=True)) > 0.0
+        for tri in polygons
+    )
+
+    fake_poly3d, axes = _stub_matplotlib(monkeypatch)
+    out_png = tmp_path / "clay.view.png"
+    extrude_view.render_view(
+        {"A-MUROS": ("A-MUROS", box_a), "A-COL": ("A-COL", box_b)},
+        out_png,
+        "clay",
+    )
+    assert len(axes) == 1
+    ax = axes[0]
+    assert len(ax.collections) == 1
+    collection = ax.collections[0]
+    assert isinstance(collection, fake_poly3d)
+    assert len(collection.polygons) == TWO_LAYER_FRONT_TRIS
+    assert collection.kwargs["zsort"] == "average"
+    assert collection.kwargs["edgecolors"] == "none"
+    assert collection.kwargs["linewidths"] == 0.0
+    assert collection.kwargs["antialiaseds"] is False
+    assert all(r == g == b for r, g, b in collection.kwargs["facecolors"])
+    assert out_png.exists()
+    assert out_png.stat().st_size > 0
+    assert out_png.read_bytes().startswith(PNG_MAGIC)

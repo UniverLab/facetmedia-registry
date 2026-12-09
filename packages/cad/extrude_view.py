@@ -11,14 +11,32 @@ from typing import Any
 VIEW_WIDTH_IN = 12.0
 VIEW_HEIGHT_IN = 9.0
 VIEW_DPI = 100
+VIEW_ELEV = 30.0
+VIEW_AZIM = -60.0
 LAYER_COLORS = (
-    (0.36, 0.51, 0.71),
-    (0.88, 0.62, 0.30),
-    (0.55, 0.71, 0.45),
-    (0.80, 0.47, 0.55),
-    (0.58, 0.52, 0.78),
-    (0.50, 0.72, 0.72),
+    (0.84, 0.84, 0.84),
+    (0.70, 0.70, 0.70),
+    (0.77, 0.77, 0.77),
+    (0.62, 0.62, 0.62),
+    (0.90, 0.90, 0.90),
+    (0.54, 0.54, 0.54),
 )
+
+
+def _dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    """Dot product of two 3D vectors."""
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def _view_dir() -> tuple[float, float, float]:
+    """Unit view direction vector from the isometric camera angles."""
+    elev = math.radians(VIEW_ELEV)
+    azim = math.radians(VIEW_AZIM)
+    return (
+        math.cos(elev) * math.cos(azim),
+        math.cos(elev) * math.sin(azim),
+        math.sin(elev),
+    )
 
 
 def _shade(
@@ -29,11 +47,7 @@ def _shade(
     norm = math.sqrt(sum(value * value for value in light))
     light = tuple(value / norm for value in light)
     length = math.sqrt(sum(value * value for value in normal)) or 1.0
-    facing = max(
-        0.0,
-        sum(component * direction for component, direction in zip(normal, light, strict=True))
-        / length,
-    )
+    facing = max(0.0, _dot(normal, light) / length)
     intensity = 0.38 + 0.62 * facing
     return tuple(round(channel * intensity, 4) for channel in base)  # type: ignore[return-value]
 
@@ -52,13 +66,17 @@ def _cross(tri: list[tuple[float, float, float]]) -> tuple[float, float, float]:
 def _layer_polygons(
     builder: Any, base: tuple[float, float, float]
 ) -> tuple[list[Any], list[tuple[float, float, float]]]:
-    """Shaded triangles for every face of one layer mesh."""
+    """Shaded front-facing triangles for one layer mesh."""
+    view_dir = _view_dir()
     polygons: list[Any] = []
     colours: list[tuple[float, float, float]] = []
     for a, b, c in builder.faces:
         tri = [builder.vertices[a], builder.vertices[b], builder.vertices[c]]
+        normal = _cross(tri)
+        if _dot(normal, view_dir) <= 0.0:
+            continue
         polygons.append(tri)
-        colours.append(_shade(_cross(tri), base))
+        colours.append(_shade(normal, base))
     return polygons, colours
 
 
@@ -84,7 +102,7 @@ def _set_view_axes(ax: Any, layers: Mapping[str, tuple[str, Any]], name: str) ->
         ax.set_ylim(mid[1] - span / 2, mid[1] + span / 2)
         ax.set_zlim(mins[2], maxs[2] + 0.15 * span)
         ax.set_box_aspect((1, 1, max((maxs[2] - mins[2]) / span, 0.05)))
-    ax.view_init(elev=30, azim=-60)
+    ax.view_init(elev=VIEW_ELEV, azim=VIEW_AZIM)
     ax.set_axis_off()
     ax.set_title(name)
 
@@ -97,10 +115,23 @@ def render_view(layers: Mapping[str, tuple[str, Any]], path: Path, name: str) ->
     poly3d = _poly3d_collection()
     figure = pyplot.figure(figsize=(VIEW_WIDTH_IN, VIEW_HEIGHT_IN), dpi=VIEW_DPI)
     ax = figure.add_subplot(projection="3d")
+    all_polygons: list[Any] = []
+    all_colours: list[tuple[float, float, float]] = []
     for index, (_display, builder) in enumerate(layers.values()):
         polygons, colours = _layer_polygons(builder, LAYER_COLORS[index % len(LAYER_COLORS)])
-        if polygons:
-            ax.add_collection3d(poly3d(polygons, facecolors=colours, edgecolors="none"))
+        all_polygons.extend(polygons)
+        all_colours.extend(colours)
+    if all_polygons:
+        ax.add_collection3d(
+            poly3d(
+                all_polygons,
+                facecolors=all_colours,
+                edgecolors="none",
+                linewidths=0.0,
+                antialiaseds=False,
+                zsort="average",
+            )
+        )
     _set_view_axes(ax, layers, name)
     figure.savefig(path, dpi=VIEW_DPI, facecolor="white")
     pyplot.close(figure)
