@@ -272,8 +272,8 @@ def refresh_tokens(client_key: str, client_secret: str, refresh_token: str) -> T
 
 
 def user_info(access_token: str) -> dict[str, Any]:
-    """The token's account: display name, open id and profile link."""
-    fields = "open_id,union_id,avatar_url,display_name,profile_deep_link"
+    """The token's account: open id, display name and avatar."""
+    fields = "open_id,union_id,avatar_url,display_name"
     return _call("GET", f"{USER_INFO}?fields={fields}", token=access_token).get("user", {})
 
 

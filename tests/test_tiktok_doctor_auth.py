@@ -481,3 +481,33 @@ def test_authorize_aborts_immediately_on_provider_error(
     assert code == HTTPStatus.BAD_REQUEST
     assert "text/html" in ctype
     assert "The scope is not authorized" in body
+
+
+def test_user_info_requests_only_basic_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_urls: list[str] = []
+
+    def fake_urlopen(request: urllib.request.Request, timeout: float = 30.0) -> _FakeTokenResponse:
+        seen_urls.append(request.full_url)
+        return _FakeTokenResponse(
+            {
+                "error": {"code": "ok"},
+                "data": {
+                    "user": {
+                        "open_id": "open-1",
+                        "union_id": "union-1",
+                        "avatar_url": "https://example.com/a.png",
+                        "display_name": "Laboratorio",
+                    }
+                },
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    user = RUNNER.tiktok_client.user_info("tok")
+
+    assert user["open_id"] == "open-1"
+    assert len(seen_urls) == 1
+    assert "fields=open_id,union_id,avatar_url,display_name" in seen_urls[0]
+    assert "profile_deep_link" not in seen_urls[0]
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(seen_urls[0]).query)
+    assert query["fields"] == ["open_id,union_id,avatar_url,display_name"]
