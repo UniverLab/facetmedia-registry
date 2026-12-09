@@ -291,6 +291,43 @@ class EeveeSettings:
         self.use_gtao = False
 
 
+def _obj_layer(obj):
+    if obj.facet_layer is not None:
+        return obj.facet_layer
+    slots = getattr(obj.data, "materials", [])
+    if len(slots) and slots[0] is not None:
+        return slots[0].name
+    return obj.name
+
+
+def _ground_ray_hit(objects, start, distance):
+    spec = os.environ.get("STUB_GROUND_HIT", "")
+    best = None
+    for chunk in spec.split(","):
+        layer, _, height = chunk.partition(":")
+        layer = layer.strip()
+        if not layer or not height.strip():
+            continue
+        try:
+            hz = float(height)
+        except ValueError:
+            continue
+        if not hz < start[2]:
+            continue
+        if distance is not None and (start[2] - hz) > float(distance):
+            continue
+        for obj in objects:
+            if obj.type != "MESH":
+                continue
+            if _obj_layer(obj) != layer:
+                continue
+            if best is None or hz > best[1][2]:
+                best = (True, [start[0], start[1], hz], (0.0, 0.0, 1.0), 0, obj, None)
+    if best is None:
+        return (False, None, None, None, None, None)
+    return best
+
+
 class Scene:
     def __init__(self):
         self.objects = []
@@ -307,6 +344,8 @@ class Scene:
     def ray_cast(self, depsgraph, origin, direction, distance=None):
         start, going = list(origin), list(direction)
         TRAIL["rays"].append({"origin": start, "direction": going, "distance": distance})
+        if going == [0.0, 0.0, -1.0]:
+            return _ground_ray_hit(self.objects, start, distance)
         spec = os.environ.get("STUB_RAY_HIT", "")
         layer, _, gap = spec.partition(":")
         if not layer or not gap:
@@ -314,12 +353,7 @@ class Scene:
         for obj in self.objects:
             if obj.type != "MESH":
                 continue
-            if obj.facet_layer is not None:
-                name = obj.facet_layer
-            else:
-                slots = getattr(obj.data, "materials", [])
-                name = slots[0].name if len(slots) and slots[0] is not None else obj.name
-            if name != layer:
+            if _obj_layer(obj) != layer:
                 continue
             stop = [start[axis] + going[axis] * float(gap) for axis in range(3)]
             return (True, stop, (0.0, 0.0, 1.0), 0, obj, None)
@@ -1001,6 +1035,102 @@ def test_obstruction_warning_names_the_layer_but_still_renders(
     receipt = json.loads((out / "casa.views.json").read_text(encoding="utf-8"))
     assert receipt["views"][0]["warnings"] == warnings[0]
     assert receipt["views"][1]["warnings"] == []
+    assert receipt["warnings"] == warnings[0]
+    assert result["assets"][-1]["properties"]["warnings"] == warnings[0]
+
+
+def test_pedestrian_elevates_over_sloped_terrain(tmp_path: Path, runner, monkeypatch) -> None:
+    """The pedestrian eye stands on the terrain height, not at absolute z."""
+    model = _write_box(tmp_path / "model.obj")
+    ground = _write_box(
+        tmp_path / "ground.obj",
+        layer="TERRENO",
+        low=(-50.0, -50.0, 0.0),
+        high=(50.0, 50.0, 4.0),
+    )
+    monkeypatch.setenv("STUB_GROUND_HIT", "TERRENO:2.0")
+    request = _request(
+        tmp_path,
+        "run",
+        model=model.name,
+        terrain=ground.name,
+        name="casa",
+        views=[{"name": "street", "type": "pedestrian"}],
+    )
+    result = _call(runner, tmp_path, "run", request, monkeypatch)
+    camera = result["assets"][0]["properties"]["camera"]
+    assert camera["position"][2] == pytest.approx(2.0 + EYE_HEIGHT)
+    assert camera["target"] == pytest.approx(_centre())
+    trail = _trail(tmp_path)
+    assert trail["rays"][0]["direction"] == [0.0, 0.0, -1.0]
+    assert trail["rays"][0]["origin"][2] == pytest.approx(104.0)
+
+
+def test_pedestrian_steps_past_non_ground_hit(tmp_path: Path, runner, monkeypatch) -> None:
+    """A wall above the terrain does not stop the downward ground ray."""
+    model = _write_box(tmp_path / "model.obj")
+    ground = _write_box(
+        tmp_path / "ground.obj",
+        layer="TERRENO",
+        low=(-50.0, -50.0, 0.0),
+        high=(50.0, 50.0, 4.0),
+    )
+    monkeypatch.setenv("STUB_GROUND_HIT", "A-MUROS:3.5,TERRENO:2.0")
+    request = _request(
+        tmp_path,
+        "run",
+        model=model.name,
+        terrain=ground.name,
+        name="casa",
+        views=[{"name": "street", "type": "pedestrian"}],
+    )
+    result = _call(runner, tmp_path, "run", request, monkeypatch)
+    camera = result["assets"][0]["properties"]["camera"]
+    assert camera["position"][2] == pytest.approx(2.0 + EYE_HEIGHT)
+    assert _trail(tmp_path)["rays"][1]["origin"][2] == pytest.approx(3.49)
+
+
+def test_pedestrian_falls_back_to_zero_when_ground_ray_misses(
+    tmp_path: Path, runner, monkeypatch
+) -> None:
+    """With a terrain mesh present, a ground ray miss falls back to z = 0."""
+    model = _write_box(tmp_path / "model.obj")
+    ground = _write_box(
+        tmp_path / "ground.obj",
+        layer="TERRENO",
+        low=(-50.0, -50.0, 0.0),
+        high=(50.0, 50.0, 4.0),
+    )
+    monkeypatch.delenv("STUB_GROUND_HIT", raising=False)
+    request = _request(
+        tmp_path,
+        "run",
+        model=model.name,
+        terrain=ground.name,
+        name="casa",
+        views=[{"name": "street", "type": "pedestrian"}],
+    )
+    result = _call(runner, tmp_path, "run", request, monkeypatch)
+    camera = result["assets"][0]["properties"]["camera"]
+    assert camera["position"][2] == pytest.approx(EYE_HEIGHT)
+    assert _trail(tmp_path)["rays"][0]["direction"] == [0.0, 0.0, -1.0]
+
+
+def test_pedestrian_without_terrain(tmp_path: Path, runner, monkeypatch) -> None:
+    """With no terrain mesh the pedestrian eye stays at absolute eye height."""
+    model = _write_box(tmp_path / "model.obj")
+    monkeypatch.setenv("STUB_GROUND_HIT", "TERRENO:2.0")
+    request = _request(
+        tmp_path,
+        "run",
+        model=model.name,
+        name="casa",
+        views=[{"name": "street", "type": "pedestrian"}],
+    )
+    result = _call(runner, tmp_path, "run", request, monkeypatch)
+    camera = result["assets"][0]["properties"]["camera"]
+    assert camera["position"][2] == pytest.approx(EYE_HEIGHT)
+    assert len(_trail(tmp_path)["rays"]) == 1
 
 
 def test_outputs_cover_every_view_plus_blend_and_receipt(

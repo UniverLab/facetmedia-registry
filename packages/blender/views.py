@@ -265,6 +265,9 @@ def _receipt(
         layers.update(str(layer) for layer in sidecar.get("layers") or [])
     unknown = sorted(entry["layer"] for entry in spec["materials"] if entry["layer"] not in layers)
     warnings = [f"materials: layer {layer!r} matches no object in the model" for layer in unknown]
+    warnings = warnings + [
+        str(item) for sidecar in sidecars for item in (sidecar.get("warnings") or [])
+    ]
     return {
         "name": drawing.name,
         "mode": drawing.mode,
@@ -668,7 +671,31 @@ def _fit_distance(lens):
     return MARGIN / math.sin(half)
 
 
-def _frame(view, low, high):
+def _ground_z(x, y, grounds, low_z, high_z):
+    """The terrain height under one point, or 0.0 with no ground to stand on."""
+    if not grounds:
+        return 0.0
+    names = {item.name for item in grounds}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    z_cur = high_z + 100.0
+    z_bot = low_z - 100.0
+    for _ in range(9):
+        hit = bpy.context.scene.ray_cast(
+            depsgraph,
+            _vec((x, y, z_cur)),
+            _vec((0.0, 0.0, -1.0)),
+            distance=max(1.0, z_cur - z_bot),
+        )
+        if not hit[0]:
+            return 0.0
+        height = float(hit[1][2])
+        if hit[4] is not None and hit[4].name in names:
+            return height
+        z_cur = height - 0.01
+    return 0.0
+
+
+def _frame(view, low, high, grounds, low_z, high_z):
     """One view's ``(position, target, lens, orthographic)`` from the bounds."""
     centre = [(low[axis] + high[axis]) / 2.0 for axis in range(3)]
     size = [high[axis] - low[axis] for axis in range(3)]
@@ -680,12 +707,10 @@ def _frame(view, low, high):
     if kind == "pedestrian":
         azimuth = math.radians(float(view["azimuth"]))
         distance = 2.0 * max(size[0], size[1])
-        position = [
-            centre[0] + distance * math.cos(azimuth),
-            centre[1] + distance * math.sin(azimuth),
-            float(view["eye_height"]),
-        ]
-        return position, centre, lens, False
+        cam_x = centre[0] + distance * math.cos(azimuth)
+        cam_y = centre[1] + distance * math.sin(azimuth)
+        cam_z = _ground_z(cam_x, cam_y, grounds, low_z, high_z) + float(view["eye_height"])
+        return [cam_x, cam_y, cam_z], centre, lens, False
     if kind == "axo":
         azimuth = math.radians(float(view["azimuth"]))
         elevation = math.radians(AXO_ELEVATION)
@@ -774,9 +799,15 @@ def main():
     bpy.context.view_layer.update()
     # Extras are part of the rendered subject, so framing must include them.
     low, high = _bounds(subjects + others)
+    if grounds:
+        ground_low, ground_high = _bounds(grounds)
+        low_z = min(low[2], ground_low[2])
+        high_z = max(high[2], ground_high[2])
+    else:
+        low_z, high_z = low[2], high[2]
     size = [high[axis] - low[axis] for axis in range(3)]
     radius = math.sqrt(sum(side * side for side in size)) / 2.0
-    position, target, lens, orthographic = _frame(view, low, high)
+    position, target, lens, orthographic = _frame(view, low, high, grounds, low_z, high_z)
     _camera(
         view["name"], position, target, lens, orthographic, radius, spec["width"], spec["height"]
     )
