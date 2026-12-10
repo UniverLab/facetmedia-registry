@@ -1015,21 +1015,30 @@ def test_obstruction_warning_names_the_layer_but_still_renders(
 ) -> None:
     """A wall before the target warns with its layer and distance; the PNG lands."""
     model = _write_box(tmp_path / "model.obj")
-    monkeypatch.setenv("STUB_RAY_HIT", "A-MUROS:0.8")
+    ground = _write_box(
+        tmp_path / "ground.obj",
+        layer="TERRENO",
+        low=(-50.0, -50.0, -0.5),
+        high=(50.0, 50.0, 0.0),
+    )
+    monkeypatch.setenv("STUB_RAY_HIT", "TERRENO:0.8")
     request = _request(
         tmp_path,
         "run",
         model=model.name,
+        terrain=ground.name,
         name="casa",
         views=[{"name": "street", "type": "pedestrian"}, {"name": "aerial", "type": "aerial"}],
     )
     result = _call(runner, tmp_path, "run", request, monkeypatch)
     images = [asset for asset in result["assets"] if asset["kind"] == "image"]
     warnings = [asset["properties"]["warnings"] for asset in images]
-    assert warnings[0] == ['view "street": layer A-MUROS is 0.8 m in front of the camera']
+    assert warnings[0] == ['view "street": layer TERRENO is 0.8 m in front of the camera']
     assert warnings[1] == []
     trail = _trail(tmp_path)
-    assert len(trail["rays"]) == 1
+    # 1 downward _ground_z ray for the terrain + 1 _obstruction ray.
+    expected_rays = 2
+    assert len(trail["rays"]) == expected_rays
     out = tmp_path / "out"
     assert (out / "casa-street.png").is_file()
     receipt = json.loads((out / "casa.views.json").read_text(encoding="utf-8"))
@@ -1037,6 +1046,30 @@ def test_obstruction_warning_names_the_layer_but_still_renders(
     assert receipt["views"][1]["warnings"] == []
     assert receipt["warnings"] == warnings[0]
     assert result["assets"][-1]["properties"]["warnings"] == warnings[0]
+
+
+def test_subject_model_hit_emits_no_obstruction_warning(
+    tmp_path: Path, runner, monkeypatch
+) -> None:
+    """A ray ending on the subject model itself warns about nothing."""
+    model = _write_box(tmp_path / "model.obj")
+    monkeypatch.setenv("STUB_RAY_HIT", "A-MUROS:11.6")
+    request = _request(
+        tmp_path,
+        "run",
+        model=model.name,
+        name="casa",
+        views=[{"name": "peatonal", "type": "pedestrian"}],
+    )
+    result = _call(runner, tmp_path, "run", request, monkeypatch)
+    assert len(_trail(tmp_path)["rays"]) == 1
+    images = [asset for asset in result["assets"] if asset["kind"] == "image"]
+    assert images[0]["properties"]["warnings"] == []
+    out = tmp_path / "out"
+    receipt = json.loads((out / "casa.views.json").read_text(encoding="utf-8"))
+    assert receipt["views"][0]["warnings"] == []
+    assert receipt["warnings"] == []
+    assert result["assets"][-1]["properties"]["warnings"] == []
 
 
 def test_pedestrian_elevates_over_sloped_terrain(tmp_path: Path, runner, monkeypatch) -> None:

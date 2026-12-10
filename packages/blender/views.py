@@ -756,7 +756,7 @@ def _camera(name, position, target, lens, orthographic, radius, width, height):
     bpy.context.scene.camera = camera
 
 
-def _obstruction(view_name, position, target, layers):
+def _obstruction(view_name, position, target, layers, subject_names):
     """The first layer the ray to the target hits, if it stops before it."""
     going = [target[axis] - position[axis] for axis in range(3)]
     full = math.sqrt(sum(part * part for part in going))
@@ -767,6 +767,8 @@ def _obstruction(view_name, position, target, layers):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     hit = bpy.context.scene.ray_cast(depsgraph, origin, direction, distance=full)
     if not hit[0]:
+        return []
+    if hit[4] is not None and hit[4].name in subject_names:
         return []
     stop = tuple(hit[1])
     gap = math.sqrt(sum((stop[axis] - position[axis]) ** 2 for axis in range(3)))
@@ -812,7 +814,9 @@ def main():
         view["name"], position, target, lens, orthographic, radius, spec["width"], spec["height"]
     )
     if view["type"] in ("camera", "pedestrian"):
-        warnings = _obstruction(view["name"], position, target, carried)
+        warnings = _obstruction(
+            view["name"], position, target, carried, {item.name for item in subjects}
+        )
     else:
         warnings = []
     layers = sorted(set(carried.values()))
