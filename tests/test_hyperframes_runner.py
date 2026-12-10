@@ -651,7 +651,14 @@ def test_verify_without_a_composition_errors_before_the_probe(tmp_path: Path) ->
     out.mkdir()
     request = _request("verify", out, piece, prompt="a brief")
     request["assets"] = [str(CLIP)]
-    done, result = _invoke(tmp_path, "verify", request, _environment(tmp_path, _dirs(packages)))
+    env = _environment(tmp_path, _dirs(packages))
+    for var in ("FACET_FFMPEG", "FACET_FFPROBE"):
+        if not env.get(var):
+            stub = tmp_path / f"stub-{var.lower()}"
+            stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            stub.chmod(0o755)
+            env[var] = str(stub)
+    done, result = _invoke(tmp_path, "verify", request, env)
     assert done.returncode != 0
     assert result is None
     assert "composition is required" in done.stderr
