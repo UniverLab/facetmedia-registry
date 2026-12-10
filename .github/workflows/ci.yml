@@ -11,7 +11,7 @@ permissions:
 env:
   # The core branch the packages are validated against; moves to main when
   # the core's second beta is merged.
-  FACETMEDIA_REF: feature/publish
+  FACETMEDIA_REF: main
 
 jobs:
   ci:
