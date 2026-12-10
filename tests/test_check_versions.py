@@ -9,6 +9,7 @@ the script against it the way CI does.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -105,6 +106,15 @@ def test_new_package_passes(tmp_path: Path) -> None:
     bar.mkdir(parents=True)
     (bar / "package.toml").write_text(MANIFEST.format(version="0.1.0"), encoding="utf-8")
     _commit(repo, "add bar")
+    proc = _run_script(repo, base)
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_removed_package_passes(tmp_path: Path) -> None:
+    repo, base = _base_repo(tmp_path)
+    shutil.rmtree(repo / "packages" / "foo")
+    _git(repo, "add", "--all")
+    _commit(repo, "remove foo")
     proc = _run_script(repo, base)
     assert proc.returncode == 0, proc.stdout
 

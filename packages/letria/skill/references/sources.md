@@ -9,8 +9,8 @@ MIT-licensed source.
 
 | URL | Maintainer | Licence | Taken |
 |-----|------------|---------|-------|
-| https://github.com/UniverLab/texforge | UniverLab | MIT | The lint-before-compiling workflow; the fact that scripted runners must not invoke the interactive setup nor hand-write the generated project file. |
-| Installed skill at `~/.claude/skills/texforge/SKILL.md` (v1.7) | jheison.martinez | MIT | The full command reference the skill summarizes; the practice of triaging from the first error; the special-character escaping facts; the PDF text/info/check acceptance probes. |
+| https://github.com/UniverLab/letria | UniverLab | MIT | The lint-before-compiling workflow; the fact that scripted runners must not invoke the interactive setup nor hand-write the generated project file. |
+| Installed skill at `~/.claude/skills/letria/SKILL.md` (v1.7) | jheison.martinez | MIT | The full command reference the skill summarizes; the practice of triaging from the first error; the special-character escaping facts; the PDF text/info/check acceptance probes. |
 | https://tectonic-typesetting.github.io/en-US/ | Tectonic project | MIT | The fact that the engine re-loops TeX and BibTeX until the document is fully processed — "always produces a fully-processed document." — so agents must not add manual recompile passes. |
 | https://github.com/tectonic-typesetting/tectonic | Tectonic project | MIT | The fact that the build needs no intermediate files and reruns as needed, which is why agents never parse them. |
 | https://www.overleaf.com/learn/latex/Learn_LaTeX_in_30_minutes | Overleaf | none stated (facts only, no wording taken) | The facts of the preamble/body split and the content-vs-style separation behind the template gallery. |

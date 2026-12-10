@@ -1,11 +1,12 @@
-"""The texforge pull/run/verify/preview/doctor cycle, with no real texforge.
+"""The letria pull/run/verify/preview/doctor cycle, with no real letria.
 
 The test stands in for the package environment: it runs ``runner.py`` as a
-subprocess against a stub ``facet_runner_sdk`` and a stub ``texforge``
-executable placed on ``PATH``. The stub records every invocation (its argv,
-its cwd and the ``project.toml`` it found), writes the PDF ``build`` would,
-answers ``pdf info``, ``pdf check`` and ``preview``, and can be told to fail
-``check`` like a broken ``\\ref`` would. No test touches the real binary.
+subprocess against a stub ``facet_runner_sdk`` and stub ``letria`` and
+``texforge`` executables placed on ``PATH``. The stub records every
+invocation (its argv, its own path, its cwd and the ``project.toml`` it
+found), writes the PDF ``build`` would, answers ``pdf info``, ``pdf
+check`` and ``preview``, and can be told to fail ``check`` like a broken
+``\\ref`` would. No test touches the real binary.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "packages" / "texforge"
+PACKAGE = ROOT / "packages" / "letria"
 MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 HOST_HINT = MANIFEST["requirements"]["host_hint"]
 
@@ -81,12 +82,19 @@ class Runner:
 
 #: The stub binary. ``__PYTHON__`` becomes the running interpreter so the
 #: executable needs nothing on PATH, and STUB_* env vars steer its answers.
-STUB_TEXFORGE = """#!__PYTHON__
+#: The same script serves under both names; ``--version`` and the log name
+#: the name it was invoked as, so tests can tell which binary the runner
+#: picked.
+STUB_TOOL = """#!__PYTHON__
 import json
 import os
 import sys
 import tomllib
 from pathlib import Path
+
+
+def tool_name():
+    return os.path.basename(sys.argv[0])
 
 
 def project():
@@ -103,6 +111,7 @@ def record():
     root = Path.cwd()
     entry = {
         "argv": sys.argv[1:],
+        "exe": sys.argv[0],
         "cwd": os.getcwd(),
         "project": project(),
         "files": sorted(str(path.relative_to(root)) for path in root.rglob("*") if path.is_file()),
@@ -138,7 +147,7 @@ def preview(args):
 def main():
     record()
     if sys.argv[1:] == ["--version"]:
-        print("texforge " + os.environ.get("STUB_VERSION", "0.10.0"))
+        print(tool_name() + " " + os.environ.get("STUB_VERSION", "0.10.0"))
         return 0
     command, *rest = sys.argv[1:]
     if command == "build":
@@ -157,7 +166,7 @@ def main():
         return 0
     if command == "preview":
         return preview(rest)
-    print(f"stub texforge: unknown command {command}", file=sys.stderr)
+    print(f"stub {tool_name()}: unknown command {command}", file=sys.stderr)
     return 2
 
 
@@ -165,16 +174,34 @@ raise SystemExit(main())
 """
 
 
+def _write_stub(bin_dir: Path, name: str) -> Path:
+    """One stub binary under ``name`` in an existing bin dir."""
+    path = bin_dir / name
+    path.write_text(STUB_TOOL.replace("__PYTHON__", sys.executable), encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
 def _stubs(tmp_path: Path) -> tuple[Path, Path]:
-    """The PYTHONPATH stub dir and the PATH bin dir holding the stub binary."""
+    """The PYTHONPATH stub dir and the PATH bin dir holding both stub binaries."""
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
     (stub_dir / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    texforge = bin_dir / "texforge"
-    texforge.write_text(STUB_TEXFORGE.replace("__PYTHON__", sys.executable), encoding="utf-8")
-    texforge.chmod(0o755)
+    _write_stub(bin_dir, "letria")
+    _write_stub(bin_dir, "texforge")
+    return stub_dir, bin_dir
+
+
+def _texforge_only_stubs(tmp_path: Path) -> tuple[Path, Path]:
+    """The stub dirs with only the deprecated ``texforge`` alias on PATH."""
+    stub_dir = tmp_path / "stub"
+    stub_dir.mkdir()
+    (stub_dir / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_stub(bin_dir, "texforge")
     return stub_dir, bin_dir
 
 
@@ -186,6 +213,8 @@ def _environment(
         "PYTHONPATH": str(stub_dir),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
     }
+    env.pop("LETRIA_BIN", None)
+    env.pop("TEXFORGE_BIN", None)
     if extra:
         env.update(extra)
     return env
@@ -221,7 +250,7 @@ def _request(
     return {
         "protocol": 1,
         "verb": verb,
-        "capability": "texforge.document",
+        "capability": "letria.document",
         "depth": depth,
         "inputs": dict(inputs),
         "out_dir": str(out),
@@ -304,7 +333,7 @@ def test_run_stages_the_sources_and_writes_the_real_project(tmp_path: Path) -> N
     assert (asset["kind"], asset["mime"]) == ("document", "application/pdf")
     assert asset["params"] == {"main": PRINCIPAL, "name": NAME, "author": AUTHOR}
     assert (out / f"{NAME}.pdf").is_file()
-    assert result["tool"] == {"name": "texforge", "version": "0.1.4"}
+    assert result["tool"] == {"name": "letria", "version": "0.1.0"}
     assert not any(path.name.startswith("_stage_") for path in out.iterdir())
 
     entries = _read_lines(log)
@@ -381,7 +410,7 @@ def test_a_broken_reference_fails_as_the_stub_check(tmp_path: Path) -> None:
     )
     output = done.stdout + done.stderr
     assert done.returncode != 0
-    assert "texforge check failed" in output
+    assert "letria check failed" in output
     assert "broken \\ref" in output
     assert not result_path.exists()
 
@@ -406,7 +435,7 @@ def test_verify_counts_pages_and_records_fidelity_as_warnings_only(tmp_path: Pat
     assert entry["metrics"]["fidelity_warnings"] == STUB_WARNINGS
     assert entry["metrics"]["fidelity_exit"] == 0
     assert entry["thresholds"] == {"page_count_min": 1}
-    assert entry["verifier"] == "texforge-check-pdf-info"
+    assert entry["verifier"] == "letria-check-pdf-info"
 
     warning_only = _environment(stub_dir, bin_dir, {"STUB_PAGES": "2", "STUB_PDF_CHECK_FAIL": "1"})
     warned, _ = _call(
@@ -477,7 +506,7 @@ def test_the_doctor_passes_the_installed_version(tmp_path: Path) -> None:
     stub_dir, bin_dir = _stubs(tmp_path)
     result = _doctor(tmp_path, _environment(stub_dir, bin_dir))
     check = result["checks"][0]
-    assert check["name"] == "texforge"
+    assert check["name"] == "letria"
     assert check["ok"] is True
     assert MIN_VERSION in check["detail"]
     assert check["fix"] == ""
@@ -492,9 +521,12 @@ def test_the_doctor_reports_a_missing_binary_with_the_install_line(tmp_path: Pat
         "PYTHONPATH": str(stub_dir),
         "PATH": str(empty),
     }
+    env.pop("LETRIA_BIN", None)
+    env.pop("TEXFORGE_BIN", None)
     check = _doctor(tmp_path, env)["checks"][0]
     assert check["ok"] is False
     assert check["fix"] == HOST_HINT
+    assert "UniverLab/letria" in check["fix"]
     assert "not found on PATH" in check["detail"]
 
 
@@ -505,3 +537,90 @@ def test_the_doctor_reports_a_binary_older_than_the_minimum(tmp_path: Path) -> N
     assert check["ok"] is False
     assert check["fix"] == HOST_HINT
     assert f"older than {MIN_VERSION}" in check["detail"]
+
+
+def test_letria_wins_when_both_binaries_are_on_path(tmp_path: Path) -> None:
+    """With ``letria`` and ``texforge`` installed, the runner drives ``letria``."""
+    stub_dir, bin_dir = _stubs(tmp_path)
+    log = tmp_path / "stub.jsonl"
+    env = _environment(stub_dir, bin_dir, {"STUB_LOG": str(log)})
+    _built(tmp_path, env)
+    build = next(entry for entry in _read_lines(log) if entry["argv"][0] == "build")
+    assert Path(build["exe"]).name == "letria"
+
+
+def test_texforge_is_the_fallback_when_letria_is_missing(tmp_path: Path) -> None:
+    """With only the deprecated alias installed, the run still succeeds through it."""
+    stub_dir, bin_dir = _texforge_only_stubs(tmp_path)
+    log = tmp_path / "stub.jsonl"
+    env = _environment(stub_dir, bin_dir, {"STUB_LOG": str(log)})
+    out, _piece_dir, result = _built(tmp_path, env)
+    assert (out / f"{NAME}.pdf").is_file()
+    assert result["tool"] == {"name": "letria", "version": "0.1.0"}
+    build = next(entry for entry in _read_lines(log) if entry["argv"][0] == "build")
+    assert Path(build["exe"]).name == "texforge"
+
+
+def test_letria_bin_beats_texforge_bin_and_path(tmp_path: Path) -> None:
+    """``LETRIA_BIN`` wins over ``TEXFORGE_BIN`` and over ``PATH``."""
+    stub_dir, bin_dir = _stubs(tmp_path)
+    log = tmp_path / "stub.jsonl"
+    env = _environment(
+        stub_dir,
+        bin_dir,
+        {
+            "STUB_LOG": str(log),
+            "LETRIA_BIN": str(bin_dir / "texforge"),
+            "TEXFORGE_BIN": str(bin_dir / "letria"),
+        },
+    )
+    check = _doctor(tmp_path, env)["checks"][0]
+    assert check["ok"] is True
+    assert Path(check["detail"].rsplit(" at ", 1)[1]).name == "texforge"
+
+
+def test_texforge_bin_beats_path(tmp_path: Path) -> None:
+    """``TEXFORGE_BIN`` wins over ``PATH`` when ``LETRIA_BIN`` is unset."""
+    stub_dir, bin_dir = _stubs(tmp_path)
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    (shadow / "marker").write_text("", encoding="utf-8")
+    log = tmp_path / "stub.jsonl"
+    env = _environment(
+        stub_dir,
+        shadow,
+        {
+            "STUB_LOG": str(log),
+            "TEXFORGE_BIN": str(bin_dir / "texforge"),
+        },
+    )
+    check = _doctor(tmp_path, env)["checks"][0]
+    assert check["ok"] is True
+    assert Path(check["detail"].rsplit(" at ", 1)[1]).name == "texforge"
+
+
+def test_run_without_any_binary_fails_with_the_install_line(tmp_path: Path) -> None:
+    """With neither binary installed, ``run`` fails naming the letria install line."""
+    stub_dir, _bin_dir = _stubs(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    piece_dir = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(stub_dir),
+        "PATH": str(empty),
+    }
+    env.pop("LETRIA_BIN", None)
+    env.pop("TEXFORGE_BIN", None)
+    done, result_path = _invoke(
+        "run",
+        _request("run", out, piece_dir, _inputs()),
+        tmp_path,
+        env,
+    )
+    output = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert "UniverLab/letria" in output
+    assert not result_path.exists()

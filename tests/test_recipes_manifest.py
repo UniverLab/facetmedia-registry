@@ -79,4 +79,4 @@ def test_the_root_readme_lists_recipes_under_the_text_facet() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "| text | recipes |" in readme
     assert "| text | ascii |" in readme
-    assert "| text | texforge |" in readme
+    assert "| text | letria |" in readme

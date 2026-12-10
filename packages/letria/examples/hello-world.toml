@@ -1,4 +1,4 @@
-capability = "texforge.document"
+capability = "letria.document"
 
 [inputs]
 main = "hello-world.tex"
