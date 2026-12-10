@@ -1,0 +1,7 @@
+capability = "hyperframes.render"
+
+[inputs]
+composition = "motion-words/composition"
+prompt = "Ten words revealed one by one across the whole scene"
+seed = 0
+fps = 24

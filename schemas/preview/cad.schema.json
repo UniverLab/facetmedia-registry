@@ -139,6 +139,90 @@
       },
       "description": "Drawing data, when the asset has a drawing."
     },
+    "extrude": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "units", "total_volume_m3", "layers", "warnings"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Asset base name."
+        },
+        "units": {
+          "const": "m",
+          "description": "Model units."
+        },
+        "total_volume_m3": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Total mesh volume in cubic metres."
+        },
+        "bbox_m": {
+          "type": ["array", "null"],
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"type": "number"},
+          "description": "Overall bounding box [dx, dy, dz] in metres."
+        },
+        "bounds_m": {
+          "type": ["array", "null"],
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {"type": "number"},
+          "description": "Overall bounds [xmin, ymin, zmin, xmax, ymax, zmax] in metres."
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["layer", "polygons", "area_m2", "volume_m3"],
+            "properties": {
+              "layer": {
+                "type": "string",
+                "description": "Layer name."
+              },
+              "polygons": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Region polygon count."
+              },
+              "area_m2": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Solid area in square metres."
+              },
+              "volume_m3": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Mesh volume in cubic metres."
+              },
+              "bbox_m": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {"type": "number"},
+                "description": "Layer bounding box [dx, dy, dz] in metres."
+              },
+              "bounds_m": {
+                "type": "array",
+                "minItems": 6,
+                "maxItems": 6,
+                "items": {"type": "number"},
+                "description": "Layer bounds [xmin, ymin, zmin, xmax, ymax, zmax] in metres."
+              }
+            }
+          },
+          "description": "Per-layer model facts."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Ignored entities, unmatched polygons and unused openings."
+        }
+      },
+      "description": "Extruded model facts, when the asset has an extrude JSON."
+    },
     "views": {
       "type": "array",
       "minItems": 1,

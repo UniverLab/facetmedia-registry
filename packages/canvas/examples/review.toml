@@ -1,0 +1,7 @@
+capability = "canvas.review"
+
+[inputs]
+image = "sample.svg"
+name = "sample"
+unit = "px"
+scale = 1.0

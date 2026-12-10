@@ -1,0 +1,56 @@
+{
+  "language": "en",
+  "language_probability": 1.0,
+  "duration_s": 23.0,
+  "model": "small",
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.5,
+      "text": "Hello this is the first segment from the speaker.",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": []
+    },
+    {
+      "start_s": 3.8,
+      "end_s": 7.2,
+      "text": "This is another person speaking now.",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": []
+    },
+    {
+      "start_s": 7.5,
+      "end_s": 11.0,
+      "text": "The speaker continues with another sentence.",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": []
+    },
+    {
+      "start_s": 11.3,
+      "end_s": 14.8,
+      "text": "A different voice appears again here.",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": []
+    },
+    {
+      "start_s": 15.0,
+      "end_s": 18.6,
+      "text": "And the target speaker returns for this part.",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": []
+    },
+    {
+      "start_s": 18.9,
+      "end_s": 22.4,
+      "text": "Another sentence by the same target speaker.",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": []
+    }
+  ]
+}

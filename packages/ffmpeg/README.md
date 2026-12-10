@@ -1,8 +1,10 @@
 # ffmpeg
 
-Normalise, mix and convert audio clips with FFmpeg: `facet run
+Normalise, mix, clean and convert audio clips with FFmpeg: `facet run
 ffmpeg.normalize` brings clips to a loudness target with a two-pass EBU
-R128 normalisation, `facet run ffmpeg.mix` lays voice layers over a music
+R128 normalisation, `facet run ffmpeg.clean` cleans a recorded voice take
+(picks the live channel when a mono mic landed on one side, denoises and
+normalises it), `facet run ffmpeg.mix` lays voice layers over a music
 or ambience bed with the bed ducked under the voice, `facet run
 ffmpeg.convert` cuts, resamples and encodes to another format. It belongs
 to the **`audio`** facet and writes the `audio` kind, so its assets show
@@ -28,6 +30,21 @@ two-pass) without clipping:
 | `true-peak-db` | number | no | −1.5 | −6 to 0, the peak ceiling in dBFS |
 | `sample-rate-hz` | enum | no | `"48000"` | `"24000"`, `"44100"` or `"48000"` |
 
+`ffmpeg.clean` — clean a recorded voice clip: extract one channel when
+mono-on-one-side, reduce noise, and normalise loudness:
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `audio` | path | yes | — | source audio or video the bundled FFmpeg decodes |
+| `name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; writes `<name>.wav` |
+| `channel` | enum | no | `auto` | `auto`, `mix`, `left`, `right` |
+| `channels` | enum | no | `"1"` | `"1"` centered mono, `"2"` centered dual-mono stereo |
+| `denoise` | boolean | no | `true` | `afftdn=nf=-25` spectral denoise |
+| `highpass-hz` | integer | no | 80 | 0 to 300; `0` disables the high-pass |
+| `target-lufs` | number | no | −16.0 | −30 to −10, integrated loudness target |
+| `true-peak-db` | number | no | −1.5 | −6 to 0, the peak ceiling in dBFS |
+| `sample-rate-hz` | enum | no | `"48000"` | `"24000"`, `"44100"` or `"48000"` |
+
 `ffmpeg.mix` — lay voice layers over a music or ambience bed, with the
 bed ducked under the voice:
 
@@ -49,28 +66,47 @@ bed ducked under the voice:
 | `sample-rate-hz` | integer | no | — | 8000 to 96000; the source's when omitted |
 | `channels` | enum | no | — | `"1"` or `"2"`; the source's when omitted |
 | `start-s` / `end-s` | number | no | — | cut: keep from / up to this second |
+| `snap-words` | path | no | — | a `whisper.transcribe` sidecar; the cut times move to word boundaries |
+| `snap-margin-s` | number | no | 0.08 | 0 to 0.5; the margin kept around each snapped word |
 | `bitrate-kbps` | integer | no | 128 | 32 to 320, lossy formats only |
 
 ## How it runs
 
 Every ffmpeg call is a subprocess in its own process group with
 `-nostdin -hide_banner -y`; a non-zero exit reports its stderr tail as
-the runner error. `normalize` runs both passes through the same
-`acompressor` peak stage first, creating the headroom the true-peak
-ceiling needs on a hot voice: pass 1 runs `loudnorm … print_format=json`
-over the compressed stream and parses the measured values, pass 2 applies
-the same compressor, then the values with `linear=true`, resampled to
-`sample-rate-hz`, and an `alimiter` at the true-peak ceiling (loudnorm's
-own estimate lets about a quarter of a dB through when its 192 kHz stream
-is decimated, and the verification measures the decoded file). `mix` is one filtergraph: every
+the runner error. `normalize` is pure two-pass linear `loudnorm`: pass 1
+runs `loudnorm … print_format=json` over the untouched source and parses
+the measured values, pass 2 applies them with `linear=true`, resampled to
+`sample-rate-hz`, and an `alimiter` lookahead peak limiter (5 ms attack,
+50 ms release) at the true-peak ceiling (loudnorm's own estimate lets
+about a quarter of a dB through when its 192 kHz stream is decimated, and
+the verification measures the decoded file). When the gain the target
+needs would push the projected true peak over the ceiling, the runner
+falls back to bounded trimming: a plain `volume` gain plus the same
+limiter, re-measured and corrected over up to four attempts. `mix` is one filtergraph: every
 layer is delayed (`adelay`) and scaled (`volume`), the voices are summed
 (`amix`, `normalize=0`), the beds are compressed with `sidechaincompress`
 keyed on the padded voice sum so they drop by about `duck-db` while the
 voice sounds, and the result passes `alimiter` at −1 dBFS. A piece with
 only beds is legal too: the beds are simply summed and limited, with
-nothing to duck under. `convert` cuts
+nothing to duck under. `clean` first decodes the source and, with
+`channel = "auto"`, measures the left and right RMS: 1-channel mono (and
+more than two channels) goes to `mix`, a 2-channel file whose sides differ
+by 18 dB or more goes to `left` or `right`, anything else to `mix`. The
+chosen channel is taken with `pan=mono|c0=c0` (left), `pan=mono|c0=c1`
+(right) or `aformat=channel_layouts=mono` (`mix`, which downmixes stereo
+cleanly and leaves mono at unity gain), then a `highpass` and
+`afftdn=nf=-25` run, the result lands as a 32-bit float WAV and the same
+loudness chain as `normalize` writes `<name>.wav` with `-ac` at `channels`.
+`convert` cuts
 with `-ss`/`-to` and encodes with the format's own encoder
-(`pcm_s16le`, `flac`, `libmp3lame`, `libopus`).
+(`pcm_s16le`, `flac`, `libmp3lame`, `libopus`). With `snap-words` naming a
+`whisper.transcribe` sidecar, each cut time first moves to the nearest word
+boundary plus `snap-margin-s` (0.08 s by default): a start inside a word goes
+back to `word.start - margin`, an end inside a word goes forward to
+`word.end + margin`, and a time in a silence longer than the margin keeps its
+value. The record keeps the requested `start-s`/`end-s` beside the
+`applied-start-s`/`applied-end-s` the run wrote, and the preview shows both.
 
 ## Verification and doctor
 
@@ -80,6 +116,8 @@ the bundled binary and measuring with soundfile and pyloudnorm:
 - `normalize`: integrated loudness within `lufs_tol = 1.0` LU of
   `target-lufs`, peak at or below `true-peak-db` + 0.1 dB, duration
   within 20 ms of the source's;
+- `clean`: the same loudness, peak and duration rules as `normalize`, plus
+  the requested `channels` and `sample-rate-hz` in the decoded output;
 - `mix`: duration equals the longest `start-s` + layer length within
   50 ms, peak at or below −0.9 dBFS, and with `target-lufs` the loudness
   within 1.0 LU;
@@ -118,7 +156,7 @@ package has no models.
 `requirements` in the manifest: **no GPU**, **1 GB RAM**, **0.3 GB
 disk** (the environment plus the 28 MB binary), `exclusive = false` on
 `linux` — the examples run alongside other light work, but they are
-short: each of the three examples runs in a few seconds.
+short: each of the four examples runs in a few seconds.
 
 ## Examples
 
@@ -126,6 +164,13 @@ short: each of the three examples runs in a few seconds.
 mono FLAC whisper transcribes); `examples/bed.flac` is a 15 s pink
 noise bed, low-passed at 800 Hz and laid at −30 dBFS, generated once
 with the bundled ffmpeg (`anoisesrc`), 117 KB.
+
+`examples/clean.toml` cleans the same voice clip with `channel = "auto"` and
+the manifest defaults (mono, denoise on, high-pass at 80 Hz, −16 LUFS); run
+it with `scripts/try-package.sh ffmpeg clean
+packages/ffmpeg/examples/clean.toml`. This source is 1-channel mono, so the
+auto rule keeps it at unity gain and reports `params.channel = "mix"` in the
+record.
 
 `examples/normalize.toml` brings the voice to −16 LUFS; run it with
 `scripts/try-package.sh ffmpeg normalize
@@ -173,6 +218,8 @@ first pull included, and `facet doctor ffmpeg --json` reports
 `facet example <capability> --run` copies the capability's example, with
 every file it names, into a fresh folder and runs it there:
 
-- `ffmpeg.convert` — `examples/convert.toml`: `facet example ffmpeg.convert --run`
+- `ffmpeg.clean` — `examples/clean.toml`: `facet example ffmpeg.clean --run`
+- `ffmpeg.convert` — `examples/convert.toml`: `facet example ffmpeg.convert --name convert --run`
+- `ffmpeg.convert` snapped to words — `examples/convert-snap.toml`: `facet example ffmpeg.convert --name convert-snap --run`
 - `ffmpeg.mix` — `examples/mix.toml`: `facet example ffmpeg.mix --run`
 - `ffmpeg.normalize` — `examples/normalize.toml`: `facet example ffmpeg.normalize --run`

@@ -1,0 +1,24 @@
+capability = "cad.sheets"
+
+[inputs]
+dxf = "plan-layers.dxf"
+name = "sheets-demo"
+project = "Estudio 5x4"
+
+[[inputs.sheets]]
+state = "architectural"
+scale = 50
+paper = "A2"
+orientation = "landscape"
+title = "Planta arquitectonica"
+code = "A-01"
+dim-layers = ["A-COTAS"]
+
+[[inputs.sheets]]
+state = "site"
+scale = 200
+paper = "A3"
+orientation = "landscape"
+title = "Planta de implantacion"
+code = "C-01"
+fit = true

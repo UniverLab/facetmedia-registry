@@ -4,9 +4,10 @@ Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
 environment at pull): ``run`` executes the caller's CadQuery or ezdxf
 script unchanged inside the package environment, completes the exports the
 script left out and reports every file as a ``cad`` asset; ``verify``
-re-imports the STEP (valid, one solid, volume and bounding box against the
-piece's expectations) or audits the DXF (zero errors, zero fixes, every
-expected layer present); ``preview`` writes the CAD preview file with a
+re-imports the STEP (valid, the expected solid count, volume and bounding
+box against the piece's expectations) or audits the DXF (header units,
+undefined table references, zero errors, zero fixes, every expected layer
+present); ``preview`` writes the CAD preview file with a
 shaded view; ``doctor`` checks the tools at ``quick`` and ``full`` depth.
 
 The script is code chosen by the caller and runs with the caller's rights
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -29,7 +31,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import extrude
+import extrude_check
 import occlab
+import sheets
 from facet_runner_sdk import Request, Runner
 
 runner = Runner()
@@ -38,6 +43,8 @@ runner = Runner()
 TOOLS: dict[str, dict[str, str]] = {
     "cad.solid": {"name": "cadquery", "version": "2.8.0"},
     "cad.drawing": {"name": "ezdxf", "version": "1.4.4"},
+    "cad.sheets": {"name": "ezdxf", "version": "1.4.4"},
+    "cad.extrude": {"name": "mapbox-earcut", "version": "2.1.0"},
 }
 #: What each capability writes: extension -> mime, in asset order.
 SOLID_FILES: dict[str, str] = {"step": "model/step", "stl": "model/stl", "svg": "image/svg+xml"}
@@ -81,22 +88,32 @@ def run(req: Request) -> dict[str, Any]:
         return _run_solid(req, params)
     if req.capability == "cad.drawing":
         return _run_drawing(req, params)
+    if req.capability == "cad.sheets":
+        return sheets.run_sheets(params, req.out_dir, req.piece_dir, _tool(req.capability))
+    if req.capability == "cad.extrude":
+        return extrude.run_extrude(params, req.out_dir, req.piece_dir, _tool(req.capability))
     raise ValueError(f"unknown capability: {req.capability}")
 
 
-def _execute(script: Path, stem: Path) -> subprocess.CompletedProcess[str]:
+def _execute(
+    script: Path,
+    stem: Path,
+    extra_args: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run the caller's script unchanged: env interpreter, isolated, own group.
 
     The script's prints go to the log; a non-zero exit is a runner error
     carrying the script's stderr tail.
     """
     done = subprocess.run(
-        [sys.executable, "-I", str(script), str(stem)],
+        [sys.executable, "-I", str(script), str(stem), *extra_args],
         cwd=script.parent,
         capture_output=True,
         text=True,
         start_new_session=True,
         check=False,
+        env={**os.environ, **extra_env} if extra_env is not None else None,
     )
     if done.stdout:
         print(done.stdout, end="")
@@ -147,14 +164,41 @@ def _run_solid(req: Request, params: dict[str, Any]) -> dict[str, Any]:
         for extension, mime in SOLID_FILES.items()
     ]
     files += _optional_files(stem)
-    return {"tool": _tool(req.capability), "assets": _assets(params, files, properties, script)}
+    return {
+        "tool": _tool(req.capability),
+        "assets": _assets(params, files, properties, [str(script)]),
+    }
+
+
+def _resolve_input_path(raw: Any, piece_dir: Path, field: str) -> Path:
+    """A declared input file, resolved against the piece dir; missing is an error."""
+    if not isinstance(raw, str) or not raw:
+        raise ValueError(f"{field} must be a non-empty path string")
+    path = Path(raw)
+    if not path.is_absolute():
+        path = piece_dir / path
+    if not path.is_file():
+        raise ValueError(f"{field} not found: {raw}")
+    return path
 
 
 def _run_drawing(req: Request, params: dict[str, Any]) -> dict[str, Any]:
     """The script's DXF, then the SVG and PNG views it left out."""
     script = Path(str(params["script"]))
     stem = req.out_dir / str(params["name"])
-    done = _execute(script, stem)
+    raw_dxf = params.get("dxf")
+    base_dxf = _resolve_input_path(raw_dxf, req.piece_dir, "dxf") if raw_dxf is not None else None
+    raw_inputs = params.get("inputs") or []
+    if isinstance(raw_inputs, str | bytes) or not isinstance(raw_inputs, Sequence):
+        raise ValueError("inputs must be a list of path strings")
+    extra_inputs = [_resolve_input_path(item, req.piece_dir, "inputs") for item in raw_inputs]
+    extra_args = [str(base_dxf)] if base_dxf is not None else []
+    extra_env: dict[str, str] = {}
+    if base_dxf is not None:
+        extra_env["FACET_BASE_DXF"] = str(base_dxf)
+    if extra_inputs:
+        extra_env["FACET_INPUTS"] = os.pathsep.join(str(path) for path in extra_inputs)
+    done = _execute(script, stem, extra_args, extra_env or None)
     dxf = _require(stem, "dxf", done)
     document = occlab.read_dxf(dxf)
     svg = stem.with_suffix(".svg")
@@ -168,23 +212,27 @@ def _run_drawing(req: Request, params: dict[str, Any]) -> dict[str, Any]:
         (extension, stem.with_suffix(f".{extension}"), mime)
         for extension, mime in DRAWING_FILES.items()
     ]
-    return {"tool": _tool(req.capability), "assets": _assets(params, files, properties, script)}
+    all_inputs = [str(script)]
+    if base_dxf is not None:
+        all_inputs.append(str(base_dxf))
+    all_inputs.extend(str(path) for path in extra_inputs)
+    return {"tool": _tool(req.capability), "assets": _assets(params, files, properties, all_inputs)}
 
 
 def _assets(
     params: Mapping[str, Any],
     files: Sequence[tuple[str, Path, str]],
     properties: Mapping[str, Any],
-    script: Path,
+    inputs: Sequence[str],
 ) -> list[dict[str, Any]]:
-    """One record per file: kind cad, the script as the hashed input."""
+    """One record per file: kind cad, every declared input as a hashed input."""
     base = {
         "name": str(params["name"]),
         "kind": "cad",
         "properties": dict(properties),
         "params": dict(params),
         "seed": None,
-        "inputs": [str(script)],
+        "inputs": list(inputs),
     }
     return [{**base, "file": path.name, "mime": mime} for _extension, path, mime in files]
 
@@ -192,18 +240,35 @@ def _assets(
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
     params = dict(req.inputs)
-    return {"assets": [_verify_asset(params, path) for path in req.assets]}
+    return {
+        "assets": [
+            _verify_asset(params, path, req.capability, req.piece_dir) for path in req.assets
+        ]
+    }
 
 
-def _verify_asset(params: Mapping[str, Any], path: Path) -> dict[str, Any]:
-    """The STEP or the DXF carries the verification; the views must parse."""
+def _verify_asset(
+    params: Mapping[str, Any],
+    path: Path,
+    capability: str = "",
+    piece_dir: Path | None = None,
+) -> dict[str, Any]:
+    """The STEP, DXF or PDF carries the verification; the views must parse."""
     checks = {
         ".step": lambda: _verify_step(params, path),
         ".dxf": lambda: _verify_dxf(params, path),
+        ".pdf": lambda: sheets.verify_pdf(params, path),
         ".stl": lambda: _verify_stl(path),
         ".glb": lambda: _verify_glb(path),
         ".svg": lambda: _verify_svg(path),
-        ".png": lambda: _verify_png(path),
+        ".png": lambda: (
+            sheets.verify_sheet_png(params, path)
+            if capability == "cad.sheets"
+            else _verify_png(path)
+        ),
+        ".obj": lambda: extrude_check.verify_obj(params, path, piece_dir),
+        ".mtl": lambda: extrude_check.verify_mtl(params, path),
+        ".json": lambda: extrude_check.verify_extrude_json(params, path),
     }
     check = checks.get(path.suffix.lower())
     if check is None:
@@ -227,15 +292,25 @@ def _verdict(
 
 
 def _verify_step(params: Mapping[str, Any], path: Path) -> dict[str, Any]:
-    """Re-import the STEP: valid, one solid, volume and bbox as expected."""
+    """Re-import the STEP: valid, expected solid count, volume and bbox."""
     try:
         shape = occlab.import_step(path)
         measured = occlab.measure(shape)
     except Exception as exc:  # catch-all: an unreadable STEP is a failed verdict
         return _verdict(path.name, False, {"error": str(exc)}, "cadquery")
-    passed = bool(shape.isValid()) and int(measured["solids"]) >= 1
+    expected_solids = int(params.get("expect-solids", 1))
+    found_solids = int(measured["solids"])
+    ok_count = found_solids == expected_solids
+    passed = bool(shape.isValid()) and ok_count
     metrics = dict(measured)
-    thresholds: dict[str, Any] = {"volume_rel_tol": None, "bbox_abs_tol_mm": None}
+    metrics["expected_solids"] = expected_solids
+    thresholds: dict[str, Any] = {
+        "expect_solids": expected_solids,
+        "volume_rel_tol": None,
+        "bbox_abs_tol_mm": None,
+    }
+    if not ok_count:
+        metrics["error"] = f"expected {expected_solids} solid(s), found {found_solids}"
     expect_volume = params.get("expect-volume-mm3")
     if expect_volume is not None:
         wanted_volume = float(expect_volume)
@@ -280,29 +355,76 @@ def _expected_bbox(value: Any) -> tuple[float, float, float] | None:
 
 
 def _verify_dxf(params: Mapping[str, Any], path: Path) -> dict[str, Any]:
-    """Audit the DXF: zero errors, zero fixes, every expected layer present."""
+    """Audit the DXF: zero errors, zero fixes, expected layers and units."""
     try:
         document = occlab.read_dxf(path)
+        undefined = occlab.dxf_undefined_refs(document)
         audit = occlab.audit_dxf(document)
         defined = occlab.layer_names(document)
     except Exception as exc:  # catch-all: an unreadable DXF is a failed verdict
         return _verdict(path.name, False, {"error": str(exc)}, "ezdxf")
-    expected = [str(item["layer"]) for item in params.get("expect-layers") or []]
-    missing = [layer for layer in expected if layer not in defined]
-    metrics = {
+    expected_layers = [str(item["layer"]) for item in params.get("expect-layers") or []]
+    missing_layers = [layer for layer in expected_layers if layer not in defined]
+    insunits = int(document.header.get("$INSUNITS", 0) or 0)
+    measurement = int(document.header.get("$MEASUREMENT", 0) or 0)
+    units_ok, units_expected = _check_dxf_units(params.get("units"), insunits, measurement)
+    undefined_any = any(undefined[kind] for kind in ("layers", "linetypes", "styles"))
+    metrics: dict[str, Any] = {
         "entities": int(occlab.dxf_data(document, audit)["entities"]),
         "layers": len(defined),
         "errors": audit["errors"],
         "fixes": audit["fixes"],
-        "missing_layers": missing,
+        "missing_layers": missing_layers,
+        "undefined_refs": undefined,
+        "units_found": [insunits, measurement],
+        "units_expected": units_expected,
     }
-    thresholds = {"audit_errors_max": 0, "audit_fixes_max": 0, "expect_layers": expected}
-    passed = audit["errors"] == 0 and audit["fixes"] == 0 and not missing
+    thresholds: dict[str, Any] = {
+        "audit_errors_max": 0,
+        "audit_fixes_max": 0,
+        "expect_layers": expected_layers,
+        "units": params.get("units"),
+    }
+    passed = (
+        audit["errors"] == 0
+        and audit["fixes"] == 0
+        and not missing_layers
+        and units_ok
+        and not undefined_any
+    )
+    problems = []
+    if undefined_any:
+        names = []
+        for kind in ("layers", "linetypes", "styles"):
+            for name in undefined[kind]:
+                names.append(f"{kind[:-1]} {name}")
+        problems.append("undefined " + ", ".join(names))
+    if not units_ok:
+        problems.append(f"units found ({insunits},{measurement}) expected {units_expected}")
+    if problems:
+        metrics["error"] = "; ".join(problems)
     return _verdict(path.name, passed, metrics, "ezdxf", thresholds)
+
+
+def _check_dxf_units(expected: Any, insunits: int, measurement: int) -> tuple[bool, Any]:
+    """Whether the DXF header units match the expectation."""
+    if expected is not None:
+        wanted = UNIT_CODES[str(expected)]
+        return (insunits, measurement) == wanted, list(wanted)
+    if insunits == 0:
+        return False, "set"
+    metric_ok = insunits not in IMPERIAL and measurement == 1
+    imperial_ok = insunits in IMPERIAL and measurement == 0
+    return metric_ok or imperial_ok, "consistent"
 
 
 #: The first four bytes of every binary glTF file.
 GLB_MAGIC = b"glTF"
+
+#: DXF header codes for each named unit: ($INSUNITS, $MEASUREMENT).
+UNIT_CODES = {"mm": (4, 1), "cm": (5, 1), "m": (6, 1), "in": (1, 0), "ft": (2, 0)}
+#: $INSUNITS values whose measurement is imperial, per ezdxf's split.
+IMPERIAL = {1, 2, 3, 8, 9, 10}
 
 
 def _verify_glb(path: Path) -> dict[str, Any]:
@@ -345,12 +467,21 @@ def _verify_png(path: Path) -> dict[str, Any]:
 def preview(req: Request) -> dict[str, Any]:
     entries = []
     for path in req.assets:
-        if path.suffix.lower() == ".step":
+        suffix = path.suffix.lower()
+        if suffix == ".step":
             data, images = _preview_step(req, path)
-        elif path.suffix.lower() == ".dxf":
+        elif suffix == ".dxf":
             data, images = _preview_dxf(req, path)
+        elif suffix == ".pdf":
+            data, images = sheets.preview_pdf(path)
+        elif suffix == ".obj":
+            data, images = extrude_check.preview_obj(req, path)
+        elif suffix == ".png" and req.capability == "cad.sheets":
+            data, images = sheets.preview_png(path)
         else:
-            raise ValueError(f"{path.name}: preview the STEP (.step) or the DXF (.dxf), not this")
+            raise ValueError(
+                f"{path.name}: preview the STEP (.step), DXF (.dxf) or PDF (.pdf), not this"
+            )
         preview_name = f"{path.name}.preview.json"
         (req.out_dir / preview_name).write_text(
             json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
@@ -422,7 +553,14 @@ def _drawing_summary(name: str, drawing: Mapping[str, Any]) -> str:
 
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
-    checks = [_doctor_cadquery(), _doctor_ezdxf(), _doctor_matplotlib()]
+    checks = [
+        _doctor_cadquery(),
+        _doctor_ezdxf(),
+        _doctor_matplotlib(),
+        _doctor_pypdf(),
+        _doctor_shapely(),
+        _doctor_earcut(),
+    ]
     if req.depth == "full":
         checks += [_doctor_step(), _doctor_dxf()]
     return {"checks": checks}
@@ -471,6 +609,34 @@ def _doctor_matplotlib() -> dict[str, Any]:
     except Exception as exc:  # catch-all: the check reports, the verb survives
         return _doctor_verdict("matplotlib", False, str(exc), _fix_for(exc))
     return _doctor_verdict("matplotlib", True, f"matplotlib {matplotlib.__version__} with Agg")
+
+
+def _doctor_pypdf() -> dict[str, Any]:
+    """pypdf imports, with its version."""
+    try:
+        pypdf = importlib.import_module("pypdf")
+    except Exception as exc:  # catch-all: the check reports, the verb survives
+        return _doctor_verdict("pypdf", False, str(exc), _fix_for(exc))
+    return _doctor_verdict("pypdf", True, f"pypdf {pypdf.__version__} imports")
+
+
+def _doctor_shapely() -> dict[str, Any]:
+    """shapely imports, with its version."""
+    try:
+        shapely = importlib.import_module("shapely")
+    except Exception as exc:  # catch-all: the check reports, the verb survives
+        return _doctor_verdict("shapely", False, str(exc), _fix_for(exc))
+    return _doctor_verdict("shapely", True, f"shapely {shapely.__version__} imports")
+
+
+def _doctor_earcut() -> dict[str, Any]:
+    """mapbox_earcut imports for triangulation."""
+    try:
+        earcut = importlib.import_module("mapbox_earcut")
+    except Exception as exc:  # catch-all: the check reports, the verb survives
+        return _doctor_verdict("mapbox-earcut", False, str(exc), _fix_for(exc))
+    version = getattr(earcut, "__version__", "unknown")
+    return _doctor_verdict("mapbox-earcut", True, f"mapbox-earcut {version} imports")
 
 
 def _doctor_step() -> dict[str, Any]:

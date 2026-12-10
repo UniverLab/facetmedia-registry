@@ -1,5 +1,5 @@
 name = "voicestudio"
-version = "0.1.4"
+version = "0.2.2"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "debpalash (VoiceStudio)"
@@ -65,6 +65,15 @@ spdx = "CC-BY-NC"
 commercial_use = false
 requires_acceptance = true
 terms_url = "https://huggingface.co/k2-fsa/OmniVoice"
+acceptance_repos = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
+
+[[models]]
+id = "higgs-audio-v2-tokenizer"
+backend = true
+spdx = "NOASSERTION"
+commercial_use = false
+requires_acceptance = true
+terms_url = "https://huggingface.co/eustlb/higgs-audio-v2-tokenizer"
 
 [capabilities.speak]
 summary = "Narration through a facet-managed VoiceStudio backend (engine voxcpm2 or omnivoice), checked by transcription"
@@ -74,10 +83,9 @@ kind = "audio"
 summary = "Narración mediante un backend VoiceStudio gestionado por facet (motor voxcpm2 u omnivoice), verificada por transcripción"
 
 [capabilities.speak.inputs.voice]
-type = "enum"
-values = ["narradora"]
+type = "string"
 default = "narradora"
-description = "Cloned voice profile registered in the backend (POST /profiles); clones live on the person's machine."
+description = "speak voices narradora; own cloned profiles speak via voicestudio.clone on cosyvoice; anything else fails with the recipe."
 
 [capabilities.speak.inputs.model]
 type = "enum"
@@ -113,8 +121,28 @@ type = "integer"
 required = true
 description = "Synthesis seed; the verification loop regenerates a failed clip with seed + 1."
 
+[capabilities.speak.inputs.num-step]
+type = "integer"
+required = false
+min = 1
+max = 128
+description = "Diffusion steps, 1 to 128; omitting it keeps the engine default (voxcpm2 10, omnivoice 16)."
+
+[capabilities.speak.inputs.guidance-scale]
+type = "number"
+required = false
+min = 0
+max = 20
+description = "Guidance scale, above 0 up to 20; the backend needs it above 0. Omitting it keeps the engine default (2.0 on both engines)."
+
+[capabilities.speak.inputs.cache]
+type = "boolean"
+default = true
+description = "reuse verified clip; false bypasses"
+
 [capabilities.speak.verify]
-thresholds = { wer_max = 0.05 }
+# cps_es copies the pinned backend's services/speech_rate.py per-language table (es 15.5).
+thresholds = { wer_max = 0.05, cps_es = 15.5, duration_min_ratio = 0.5, duration_max_ratio = 2.0 }
 
 [capabilities.speak.preview]
 viewer = "audio"
@@ -144,6 +172,11 @@ values = ["es"]
 default = "es"
 description = "Narration language of the piece."
 
+[capabilities.clone.inputs.cache]
+type = "boolean"
+default = true
+description = "reuse verified clip; false bypasses"
+
 [capabilities.clone.inputs.clip]
 type = "array"
 min_items = 1
@@ -161,13 +194,9 @@ type = "string"
 required = true
 description = "Narration text."
 
-[capabilities.clone.inputs.clip.items.seed]
-type = "integer"
-required = true
-description = "Synthesis seed; the verification loop regenerates a failed clip with seed + 1."
-
 [capabilities.clone.verify]
-thresholds = { wer_max = 0.05 }
+# cps_es copies the pinned backend's services/speech_rate.py per-language table (es 15.5).
+thresholds = { wer_max = 0.05, cps_es = 15.5, duration_min_ratio = 0.5, duration_max_ratio = 2.0 }
 
 [capabilities.clone.preview]
 viewer = "audio"
@@ -175,9 +204,7 @@ viewer = "audio"
 [capabilities.profile]
 summary = "A local clone profile created from the person's own reference samples; the receipt carries its id"
 kind = "text"
-# Registering a voice only posts the reference, which VoiceStudio transcribes
-# server-side: no synthesis engine, so no engine licence to accept.
-models = []
+models = ["faster-whisper-small-verify"]
 verify_uses_server = true
 
 [capabilities.profile.i18n.es]
@@ -196,13 +223,18 @@ description = "The person's reference recording, 7-30 s of neutral speech, resol
 [capabilities.profile.inputs.instruct]
 type = "string"
 default = ""
-description = "Closed design vocabulary: female/male, child to elderly, very low to very high pitch, whisper; accents apply to English only, Spanish comes out Latin."
+description = "For a clone, instruct changes the cloned timbre and should stay empty. Applies only to designed voices; leave empty by default."
 
 [capabilities.profile.inputs.language]
 type = "enum"
 values = ["es"]
 default = "es"
 description = "Profile language."
+
+[capabilities.profile.inputs.ref-text]
+type = "string"
+default = ""
+description = "The exact words spoken in the reference recording, trimmed and posted as ref_text; facet transcribes it when empty."
 
 [capabilities.profile.preview]
 viewer = "generic"

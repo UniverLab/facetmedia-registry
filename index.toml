@@ -11,6 +11,9 @@ name = "blender"
 name = "cad"
 
 [[packages]]
+name = "canvas"
+
+[[packages]]
 name = "comfy"
 
 [[packages]]
@@ -30,6 +33,9 @@ name = "whisper"
 
 [[packages]]
 name = "voicestudio"
+
+[[packages]]
+name = "voicecorpus"
 
 [[packages]]
 name = "deck"
@@ -69,6 +75,12 @@ name = "whisper-subs"
 
 [[packages]]
 name = "recipes"
+
+[[packages]]
+name = "bluesky"
+
+[[packages]]
+name = "x"
 
 
 [facets.voice]
@@ -112,3 +124,45 @@ label = "Presentation"
 
 [facets.presentation.i18n.es]
 label = "Presentación"
+
+[facets.publish]
+label = "Publish"
+
+[facets.publish.i18n.es]
+label = "Publicación"
+
+[[packages]]
+name = "youtube"
+
+[[packages]]
+name = "tiktok"
+
+[[packages]]
+name = "linkedin"
+
+[[packages]]
+name = "linkedin-member"
+
+[[packages]]
+name = "vtracer"
+
+[[packages]]
+name = "charts"
+
+[[packages]]
+name = "video-ops"
+
+[[packages]]
+name = "deepfilter"
+
+[[packages]]
+name = "pdf-ops"
+
+[[packages]]
+name = "audiogram"
+
+[[packages]]
+name = "upscale"
+
+[[packages]]
+name = "terrain"

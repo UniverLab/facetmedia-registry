@@ -34,12 +34,12 @@ text = "In this laboratory we test an English voice."
 seed = 7
 ```
 
-Each clip requires a `seed`; the verification loop retries a failing clip
-with `seed + 1` (three tries per clip, the last attempt kept — the record
-reports the final `seed` and the `attempts` count). The entries carry
-exactly `name`, `text` and `seed`: the piece-level `model` is the only
-model field anywhere in the format, so a mixed-engine piece is not
-representable by construction.
+Each `voicestudio.speak` clip requires a `seed`; the verification loop retries
+a failing clip with `seed + 1` (three tries per clip, the last attempt kept —
+the record reports the final `seed` and the `attempts` count). `voicestudio.clone`
+(`cosyvoice`) clips take `name` and `text` only (no `seed`). The entries carry
+no `model` field: the piece-level `model` is the only model field anywhere in the
+format, so a mixed-engine piece is not representable by construction.
 
 ## One engine per piece
 
@@ -109,6 +109,18 @@ hint above; a `voxcpm2` piece runs with nothing accepted. The runner never
 re-implements that check. Accepting makes the person who runs facet
 responsible for complying with the terms.
 
+The managed backend keeps its own Model Catalogue gate for the same engine:
+after the readiness wait and before any narration, the run forwards the
+recorded facet acceptance to the backend for two repos — `k2-fsa/OmniVoice`
+and `eustlb/higgs-audio-v2-tokenizer` — and stores the catalogue receipts
+beside the facet record. Accepting `omnivoice` covers both repos; accepting
+the `higgs-audio-v2-tokenizer` model id alone never unlocks the engine. A
+piece that reaches the backend with no recorded `omnivoice` acceptance fails
+with `license_not_accepted` (exit 4) naming both repos and the accept
+command, and changed backend terms fail the same way until re-accepted. A
+remote backend (anything but loopback) is only ever read: it must already
+report both repos accepted in its own catalogue.
+
 ## Cloned voices (cosyvoice)
 
 `voicestudio.clone` speaks a person's own clone on the `cosyvoice` engine
@@ -128,8 +140,12 @@ language = "es"
 [[inputs.clip]]
 name = "mi-voz"
 text = "In this laboratory we test an English voice."
-seed = 7
 ```
+
+In the pinned VoiceStudio backend (`c2ef998`), `cosyvoice` ignores seeds, so
+`voicestudio.clone` takes no `seed` (passing `seed` is refused), performs a
+single synthesis attempt per clip, and records `seed = null`. To vary
+pronunciation on a clone clip, adjust the text or punctuation instead.
 
 The voice is a local-only profile id, not a name from a fixed list. The
 runner asks the backend for its profiles and refuses an id that is not
@@ -162,7 +178,7 @@ no profile is ever vendored.
 [inputs]
 name = "mi-voz"
 ref-audio = "samples/mi-voice.wav"   # relative to this piece file
-instruct = "male, low pitch"       # optional: the backend's design vocabulary
+ref-text = "The exact words spoken in the recording."  # optional: transcribed when empty
 language = "es"
 ```
 
@@ -182,20 +198,29 @@ sample peak capped at −1 dBFS.
 
 `ref-audio` is a `path` input resolved relative to the piece file. The runner
 validates the take, then POSTs it once as the backend's `ref_audio` multipart
-field with `kind=clone`, `name`, `language` and `instruct` (leaving `ref_text`
-empty so the backend transcribes the reference at save time). An empty name
-is refused before any POST, and a backend 4xx/5xx fails the run.
+field with `kind=clone`, `name`, `language`, `instruct` (leave empty for a
+clone — `instruct` changes the cloned timbre and applies to designed voices
+only) and `ref_text`: the
+`ref-text` input trimmed, or, when it is empty, the reference transcribed by
+the runner with the package's faster-whisper model in the profile's language.
+A reference whose transcript is empty after trimming fails the run before any
+POST (`no recognisable speech`). A `voicestudio.clone` piece whose profile row
+carries an empty `ref_text` is refused before synthesis: recreate that profile
+with `voicestudio.profile`. An empty name is refused before any POST, and a
+backend 4xx/5xx fails the run.
 
 The backend persists the audio under its own app-data `VOICES_DIR`; the run
 writes only `<name>.profile.json` beside the piece, a receipt with the
-returned profile `id`, `name` and `language`. Nothing else is written, and no
-sample or profile enters the registry. `facet run` verifies by default: the
-receipt passes while its id is still in the backend's `GET /profiles`
-listing. `voicestudio.profile` is the one capability that declares
-`verify_uses_server = true`, so `facet check <name>.profile.json` starts the
-managed backend to re-read that listing; the other capabilities verify
-without it. `facet preview` writes `<name>.profile.json.preview.json` for the
-`generic` viewer (the receipt's id, name and language).
+returned profile `id`, `name` and `language` plus the posted `ref_text` and
+whether it was `given` or `transcribed` (printed as `REF_TEXT <name>`).
+Nothing else is written, and no sample or profile enters the registry.
+`facet run` verifies by default: the receipt passes while its id is still in
+the backend's `GET /profiles` listing. `voicestudio.profile` is the one
+capability that declares `verify_uses_server = true`, so `facet check
+<name>.profile.json` starts the managed backend to re-read that listing; the
+other capabilities verify without it. `facet preview` writes
+`<name>.profile.json.preview.json` for the `generic` viewer (the receipt's id,
+name and language).
 
 ## Ready versus health
 
@@ -223,17 +248,41 @@ no bytes and no source, and the doctor reports it as
 synthesis the runner transcribes the
 clip back, folds tildes (NFKD: `hipótesis` → `hipotesis`) and spells
 numbers below a million in words (Whisper writes `2026` where the text
-says `dos mil veintiséis`), then compares word sequences. Over 5 % of
-words wrong → `REGENERATE` printed and `seed + 1` tried, at most three
-attempts per clip. A clip still over the threshold after those attempts is
-not dropped: the runner keeps the last attempt's WAV, seed and transcript,
-and the `verify` verb reports that asset with `passed: false`, its `wer`
-and the `wer_max` threshold. The core turns that verdict into the record's
-failed verification status and `facet run` exits 3 (`verification_failed`).
+says `dos mil veintiséis`), then compares word sequences and checks the
+clip's duration and silence. Over 5 % of words wrong, outside 0.5x-2.0x of
+its expected duration, or holding a run of digital silence (all-zero
+samples) longer than 200 ms between its first and last non-silent sample →
+on `voicestudio.speak`, `REGENERATE` is printed and `seed + 1` is tried, at most
+three attempts per clip; on `voicestudio.clone` (`cosyvoice`), the pinned
+backend ignores seeds, so synthesis performs a single attempt per clip without
+retrying (adjust the text or punctuation to vary pronunciation).
+A clip still failing after those attempts is not dropped: the runner keeps
+the last attempt's WAV, seed (`null` for `cosyvoice`) and transcript, and the
+`verify` verb reports
+that asset with `passed: false`, its metrics (including
+`digital_silence_run_ms`) and the thresholds. The core turns that verdict
+into the record's failed verification status and `facet run` exits 3
+(`verification_failed`).
 
-There is no piece-level skip: the piece inputs stay voice, model, language
-and clip. The only opt-out is the core's `facet run --no-verify` flag,
-which skips the verify verb; it never skips this run-time loop.
+There is no piece-level skip: the piece inputs stay voice, model, language,
+clip, generation parameters and cache. The only opt-out is the core's
+`facet run --no-verify` flag, which skips the verify verb; it never skips
+this run-time loop.
+
+## Clip cache
+
+`voicestudio.speak` and `voicestudio.clone` keep verified clips under
+`<FACET_HOME|~/.facet>/data/voicestudio/clip-cache`, keyed by the engine and
+model version, the voice or reference profile, the exact text and every
+audio parameter (including the attempt seed on `voicestudio.speak`; `voicestudio.clone`
+uses `null`). An identical request reuses the
+cached clip instead of synthesizing it, but verification still runs on every
+clip, cached or not. Only a clip that passed verification when it was made
+is stored, and the record marks each clip's origin in `properties.cached`.
+
+The cache is capped at 1 GiB per package (oldest evicted first). Set
+`cache = false` on a `speak` or `clone` piece to bypass it. Delete the cache
+directory by hand to clear it; `facet clean` does not sweep it.
 
 ## Preview
 

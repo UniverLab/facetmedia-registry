@@ -18,6 +18,7 @@ function main({ name, record, preview }) {
   renderViews(preview.views ?? []);
   renderSolid(preview.solid, record.provenance?.params ?? {});
   renderDrawing(preview.drawing);
+  renderExtrude(preview.extrude);
 }
 
 function renderViews(views) {
@@ -175,4 +176,40 @@ function renderDrawing(drawing) {
   text.textContent = ` ${audit.errors ?? 0} errors, ${audit.fixes ?? 0} fixes`;
   const auditLine = document.getElementById("audit");
   auditLine.replaceChildren(pill, text);
+}
+
+function renderExtrude(extrude) {
+  if (!extrude) return;
+  const section = document.getElementById("extrude");
+  section.hidden = false;
+  const list = document.getElementById("extrude-kv");
+  kvRow(list, "units", extrude.units ?? "—");
+  kvRow(list, "total volume", `${extrude.total_volume_m3 ?? "—"} m³`);
+  kvRow(list, "bounding box", vector(extrude.bbox_m, " m"));
+  const body = document.querySelector("#extrude-layers tbody");
+  for (const layer of extrude.layers ?? []) {
+    const row = document.createElement("tr");
+    const cells = [
+      layer.layer ?? "—",
+      String(layer.polygons ?? "—"),
+      String(layer.area_m2 ?? "—"),
+      String(layer.volume_m3 ?? "—"),
+      vector(layer.bbox_m, " m"),
+    ];
+    cells.forEach((value, cellIndex) => {
+      const cell = document.createElement(cellIndex === 0 ? "th" : "td");
+      if (cellIndex > 0) cell.className = "num";
+      cell.textContent = value;
+      if (cellIndex === 0) cell.scope = "row";
+      row.append(cell);
+    });
+    body.append(row);
+  }
+  const warnings = document.getElementById("extrude-warnings");
+  for (const warning of extrude.warnings ?? []) {
+    const item = document.createElement("li");
+    item.textContent = warning;
+    warnings.append(item);
+  }
+  warnings.hidden = (extrude.warnings ?? []).length === 0;
 }

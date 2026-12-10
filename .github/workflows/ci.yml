@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 env:
-  # The core ref CI validates against; the ship queue switches this to the
-  # released package.
-  FACETMEDIA_REF: feature/v0.1
+  # The core branch the packages are validated against; moves to main when
+  # the core's second beta is merged.
+  FACETMEDIA_REF: feature/publish
 
 jobs:
   ci:

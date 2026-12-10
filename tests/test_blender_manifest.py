@@ -24,6 +24,7 @@ INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 SCENE = MANIFEST["capabilities"]["scene"]
 ANIMATION = MANIFEST["capabilities"]["animation"]
 ASSETS = MANIFEST["capabilities"]["assets"]
+VIEWS = MANIFEST["capabilities"]["views"]
 READ = (PACKAGE / "README.md").read_text(encoding="utf-8")
 SKILL = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
 #: The docs with every run of whitespace collapsed, for phrase assertions.
@@ -141,9 +142,9 @@ def test_the_capability_is_the_image_kind() -> None:
     assert SCENE["preview"] == {"viewer": "image"}
 
 
-def test_the_manifest_lists_exactly_scene_animation_and_assets() -> None:
-    """v1 is three capabilities; the presets' ids are gone from the manifest."""
-    assert set(MANIFEST["capabilities"]) == {"scene", "animation", "assets"}
+def test_the_manifest_lists_exactly_scene_animation_assets_and_views() -> None:
+    """Four capabilities; the presets' ids are gone from the manifest."""
+    assert set(MANIFEST["capabilities"]) == {"scene", "animation", "assets", "views"}
     for old in OLD_CAPABILITIES:
         assert old.split(".", 1)[1] not in MANIFEST["capabilities"]
 
@@ -196,6 +197,74 @@ def test_the_assets_capability_is_text_with_the_generic_preview() -> None:
     assert fetch["items"]["id"]["pattern"] == "^[a-z0-9][a-z0-9_-]*$"
     assert fetch["items"]["res"]["type"] == "enum"
     assert fetch["items"]["res"]["values"] == ["1k", "2k", "4k"]
+
+
+def test_the_views_inputs_are_the_model_and_its_cameras() -> None:
+    """Named cameras over a model, with the scene's size and the image preview."""
+    inputs = VIEWS["inputs"]
+    assert set(inputs) == {
+        "model",
+        "terrain",
+        "extra",
+        "name",
+        "mode",
+        "materials",
+        "lights",
+        "width",
+        "height",
+        "views",
+    }
+    assert VIEWS["kind"] == "image"
+    assert VIEWS["preview"] == {"viewer": "image"}
+    model = inputs["model"]
+    assert model["type"] == "path" and model["required"] is True
+    assert "usemtl" in model["description"]
+    terrain = inputs["terrain"]
+    assert terrain["type"] == "path" and "required" not in terrain
+    extra = inputs["extra"]
+    assert extra["type"] == "array" and extra["default"] == []
+    assert extra["items"]["model"]["type"] == "path"
+    assert extra["items"]["model"]["required"] is True
+    assert inputs["name"]["pattern"] == "^[a-z0-9][a-z0-9-]*$"
+    assert inputs["name"]["required"] is True
+    mode = inputs["mode"]
+    assert (
+        mode["type"] == "enum"
+        and mode["values"] == ["clay", "colour"]
+        and mode["default"] == "clay"
+    )
+    materials = inputs["materials"]
+    assert materials["type"] == "array" and materials["default"] == []
+    assert materials["items"]["layer"]["required"] is True
+    assert materials["items"]["colour"]["pattern"] == "^#[0-9a-fA-F]{6}$"
+    assert materials["items"]["kind"]["values"] == ["matte", "glass", "metal"]
+    assert materials["items"]["kind"]["default"] == "matte"
+    lights = inputs["lights"]
+    assert lights["type"] == "array" and lights["default"] == []
+    assert lights["items"]["position"]["required"] is True
+    assert lights["items"]["watts"]["required"] is True
+    assert lights["items"]["colour"]["default"] == "#ffffff"
+    for size in ("width", "height"):
+        field = inputs[size]
+        assert field["type"] == "integer"
+        assert (field["default"], field["min"], field["max"]) == (
+            1920 if size == "width" else 1080,
+            64,
+            4096,
+        )
+    views = inputs["views"]
+    assert views["type"] == "array" and views["required"] is True and views["min_items"] == 1
+    items = views["items"]
+    assert items["name"]["required"] is True
+    assert items["name"]["pattern"] == "^[a-z0-9][a-z0-9-]*$"
+    assert items["type"]["values"] == ["aerial", "pedestrian", "axo", "camera"]
+    assert items["type"]["required"] is True
+    assert (items["elevation"]["min"], items["elevation"]["max"]) == (5, 85)
+    assert (items["lens"]["default"], items["lens"]["min"], items["lens"]["max"]) == (28, 8, 200)
+    for triple in (items["position"], items["target"]):
+        assert triple["type"] == "array"
+        assert (triple["min_items"], triple["max_items"]) == (3, 3)
+        assert triple["items"]["type"] == "number"
 
 
 def test_the_skill_validates_in_the_core_format() -> None:

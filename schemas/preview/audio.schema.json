@@ -136,6 +136,46 @@
       "minimum": 0,
       "description": "Samples at or above -0.1 dBFS."
     },
+    "cut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "applied"],
+      "description": "Cut times, for a capability that trims: what the piece asked and what the run applied.",
+      "properties": {
+        "requested": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start_s", "end_s"],
+          "description": "The cut times the piece wrote.",
+          "properties": {
+            "start_s": {
+              "type": ["number", "null"],
+              "description": "Requested start in seconds, null when the piece cuts one side only."
+            },
+            "end_s": {
+              "type": ["number", "null"],
+              "description": "Requested end in seconds, null when the piece cuts one side only."
+            }
+          }
+        },
+        "applied": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start_s", "end_s"],
+          "description": "The cut times the run wrote, after snapping to words when a transcript was given.",
+          "properties": {
+            "start_s": {
+              "type": ["number", "null"],
+              "description": "Applied start in seconds, null when the piece cuts one side only."
+            },
+            "end_s": {
+              "type": ["number", "null"],
+              "description": "Applied end in seconds, null when the piece cuts one side only."
+            }
+          }
+        }
+      }
+    },
     "speech": {
       "type": "object",
       "additionalProperties": false,

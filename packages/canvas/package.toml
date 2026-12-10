@@ -1,0 +1,162 @@
+name = "canvas"
+version = "0.3.1"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Excalidraw (drawing surface) · UniverLab (review server)"
+tool_name = "Excalidraw"
+description = "A person marks up any image on an Excalidraw canvas; the agent reads the person's marks back as data."
+facet = "image"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.5
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Excalidraw"
+spdx = "MIT"
+
+[[licenses]]
+subject = "react"
+spdx = "MIT"
+
+[[licenses]]
+subject = "react-dom"
+spdx = "MIT"
+
+[capabilities.review]
+summary = "Open an image on an Excalidraw canvas so a person can mark it up; saves one review file and one PNG per round."
+kind = "text"
+
+[capabilities.review.i18n.es]
+summary = "Abre una imagen en un lienzo Excalidraw para que una persona la marque; guarda un archivo de revisión y un PNG por ronda."
+
+[capabilities.review.inputs.image]
+type = "path"
+required = false
+description = "Image the person marks up (PNG, JPEG, WebP or SVG), resolved relative to the piece file."
+
+[capabilities.review.inputs.scene]
+type = "path"
+required = false
+description = "Editable Excalidraw scene file (.excalidraw or .json) to load onto the canvas; at least one of image or scene is required."
+
+[capabilities.review.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.review.json and <name>-<round>.png."
+
+[capabilities.review.inputs.unit]
+type = "string"
+default = "px"
+description = "Unit the person's marks are reported in; recorded on every round."
+
+[capabilities.review.inputs.scale]
+type = "number"
+default = 1
+description = "Canvas pixels per unit; every coordinate is divided by it."
+
+[capabilities.review.inputs.origin]
+type = "array"
+default = [0, 0]
+min_items = 2
+max_items = 2
+description = "The canvas pixel that reads as 0 in the unit, as [x, y]."
+
+[capabilities.review.inputs.origin.items]
+type = "number"
+
+[capabilities.review.inputs.theme]
+type = "enum"
+values = ["dark", "light"]
+default = "dark"
+description = "Canvas colour theme: dark or light."
+
+[capabilities.review.inputs.y-up]
+type = "boolean"
+default = false
+description = "When true, record y_up = true on every saved round so canvas.marks flips Y upward for plan coordinates."
+
+[capabilities.review.inputs.grid-x]
+type = "array"
+default = []
+description = "Vertical grid axes at X coordinates in unit; draws locked dashed axis lines and labels (ag-grid-* ids)."
+
+[capabilities.review.inputs.grid-x.items.label]
+type = "string"
+required = true
+description = "Axis label (for example 1)."
+
+[capabilities.review.inputs.grid-x.items.at]
+type = "number"
+required = true
+description = "Axis position in unit."
+
+[capabilities.review.inputs.grid-y]
+type = "array"
+default = []
+description = "Horizontal grid axes at Y coordinates in unit; draws locked dashed axis lines and labels (ag-grid-* ids)."
+
+[capabilities.review.inputs.grid-y.items.label]
+type = "string"
+required = true
+description = "Axis label (for example A)."
+
+[capabilities.review.inputs.grid-y.items.at]
+type = "number"
+required = true
+description = "Axis position in unit."
+
+[capabilities.review.inputs.grid-snap]
+type = "number"
+default = 0.5
+min = 0
+description = "Distance tolerance in unit within which a coordinate is considered on an axis."
+
+[capabilities.review.preview]
+viewer = "generic"
+
+[capabilities.review.preview_tool]
+label = "Mark up"
+accepts = ["image"]
+
+[capabilities.marks]
+summary = "Read one round of a canvas review back as the person's marks: arrows, lines, text, strokes and shapes in the unit."
+kind = "text"
+
+[capabilities.marks.i18n.es]
+summary = "Lee una ronda de una revisión del lienzo como marcas de la persona: flechas, líneas, textos, trazos y formas en la unidad."
+
+[capabilities.marks.inputs.review]
+type = "path"
+required = true
+description = "Review file from canvas.review (<name>.review.json), resolved relative to the piece file."
+
+[capabilities.marks.inputs.round]
+type = "integer"
+min = 1
+description = "Round to read, 1-based; the last round when omitted."
+
+[capabilities.marks.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.marks.json."
+
+[capabilities.marks.inputs.y-up]
+type = "boolean"
+description = "Optional override for Y-axis direction; when true, Y increases upward from origin; defaults to the round's recorded y_up value."
+
+[capabilities.marks.preview]
+viewer = "generic"

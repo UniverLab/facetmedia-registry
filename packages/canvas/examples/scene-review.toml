@@ -1,0 +1,7 @@
+capability = "canvas.review"
+
+[inputs]
+scene = "sample.excalidraw"
+name = "sample"
+unit = "px"
+scale = 1.0

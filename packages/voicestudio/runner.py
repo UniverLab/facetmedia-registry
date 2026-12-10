@@ -15,7 +15,9 @@ each sidecar engine's install state.
 
 The runner never reimplements the licence gate: an ``omnivoice`` piece whose
 CC-BY-NC terms are not recorded fails in the core with
-``license_not_accepted`` (exit 4), before the runner starts.
+``license_not_accepted`` (exit 4), before the runner starts. Once ready, the
+run forwards that recorded acceptance to the backend's own Model Catalogue
+(``preflight``, two repos for ``omnivoice``) before any narration.
 
 This runner is a client of a facet-managed server: facet pulls VoiceStudio
 from its pinned ``uv.lock`` and starts it for each run, with its state
@@ -31,13 +33,14 @@ doctor report *which* import fails instead of dying on a top-level import.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.metadata
 import json
 import os
 import subprocess
 import sys
-import time
+import tempfile
 import tomllib
 import urllib.error
 import urllib.request
@@ -47,6 +50,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import clipcache
+import preflight
 from facet_lib import textnorm  # noqa: E402  (path insert must run first)
 from facet_runner_sdk import Request, Runner  # noqa: E402
 
@@ -54,6 +59,14 @@ runner = Runner()
 
 #: The word error rate a clip must stay at or under (manifest threshold).
 WER_MAX = 0.05
+#: Characters per second for Spanish, from the pinned backend's
+#: services/speech_rate.py table (manifest thresholds mirror it).
+CPS_ES = 15.5
+#: A clip's duration must fall inside this multiple of its expected duration.
+DUR_MIN = 0.5
+DUR_MAX = 2.0
+#: A dropout longer than this, inside speech, fails verification.
+DROPOUT_MAX_MS = 200.0
 #: What verification measures with, named for the record.
 VERIFIER = "faster-whisper-small@536b0662"
 #: The transcriber the package itself embeds (its manifest model id; the
@@ -68,17 +81,8 @@ TOOL = {"name": "VoiceStudio", "version": "c2ef998"}
 #: The base URL when neither facet nor the person named one.
 DEFAULT_BASE_URL = "http://127.0.0.1:3900"
 #: Endpoint paths of the VoiceStudio backend this runner talks to.
-STATUS_PATH = "/model/status"
 SPEAK_PATH = "/v1/audio/speech"
 PROFILES_PATH = "/profiles"
-#: Seconds a connection gets and a readiness wait may take in total.
-CONNECT_TIMEOUT_S = 10.0
-READY_TIMEOUT_S = 600.0
-READY_POLL_S = 1.0
-#: How long ``idle`` must persist before the runner treats it as "nothing
-#: preloaded" and proceeds: the lab's 30 s, so a preload that starts right
-#: after the backend did (idle → loading → ready) is never raced.
-READY_IDLE_GRACE_S = 30.0
 #: Seconds the doctor's health peek gets and an nvidia-smi call may take.
 HEALTH_TIMEOUT_S = 2.0
 NVIDIA_SMI_TIMEOUT_S = 4.0
@@ -148,70 +152,6 @@ def _post_speak(base_url: str, name: str, body: dict[str, Any]) -> bytes:
         raise RuntimeError(f"{name}: no VoiceStudio backend at {base_url}: {exc}") from None
 
 
-def _status(base_url: str) -> dict[str, Any]:
-    """GET /model/status; facet starts the backend for each run."""
-    try:
-        payload = _fetch_json(base_url, STATUS_PATH, CONNECT_TIMEOUT_S)
-    except ValueError as exc:
-        raise RuntimeError(f"{base_url}{STATUS_PATH} answered no JSON: {exc}") from None
-    except OSError as exc:
-        raise RuntimeError(
-            f"no VoiceStudio backend at {base_url} ({exc}); "
-            "facet starts it for each run — see facet doctor voicestudio"
-        ) from None
-    if not isinstance(payload, dict):
-        raise RuntimeError(f"{base_url}{STATUS_PATH} answered no JSON object")
-    return payload
-
-
-def _state(payload: Any) -> str:
-    """The backend's reported state, whichever key the response uses."""
-    if not isinstance(payload, dict):
-        return ""
-    return str(payload.get("state") or payload.get("status") or "").lower()
-
-
-def _idle_since(state: str, idle_since: float | None, now: float) -> float | None:
-    """When the current idle stretch began; any other state resets it."""
-    if state != "idle":
-        return None
-    return now if idle_since is None else idle_since
-
-
-def _ready_detail(state: str, payload: dict[str, Any]) -> str:
-    """What the readiness wait reports back to the run."""
-    return f"{state}: {json.dumps(payload)[:120]}"
-
-
-def _wait_ready(base_url: str) -> str:
-    """Poll GET /model/status until the backend is ready to synthesise.
-
-    ``ready`` returns at once; ``idle`` returns only after it *stays* idle for
-    ``READY_IDLE_GRACE_S`` — a backend that is still starting reports idle
-    first and loading right after, so proceeding on the first idle would race
-    the preload. A report carrying ``error`` (the backend's shape: status
-    stays idle/loading and the failure travels in that field) fails naming it;
-    /health alone is never trusted, because it answers ok while the background
-    import is still running.
-    """
-    started = time.monotonic()
-    idle_since: float | None = None
-    while True:
-        payload = _status(base_url)
-        state = _state(payload)
-        now = time.monotonic()
-        if state == "ready":
-            return _ready_detail(state, payload)
-        if state == "error" or payload.get("error"):
-            raise RuntimeError(f"backend state error: {json.dumps(payload)[:200]}")
-        idle_since = _idle_since(state, idle_since, now)
-        if idle_since is not None and now - idle_since >= READY_IDLE_GRACE_S:
-            return _ready_detail(state, payload)
-        if now - started > READY_TIMEOUT_S:
-            raise RuntimeError(f"backend not ready after {READY_TIMEOUT_S:.0f} s (state {state!r})")
-        time.sleep(READY_POLL_S)
-
-
 def _whisper(req: Request) -> Any:
     """faster-whisper small on CPU int8, loaded once per run."""
     faster_whisper = importlib.import_module("faster_whisper")
@@ -226,44 +166,62 @@ def _transcribe(model: Any, path: Path, language: str) -> str:
     return " ".join(segment.text.strip() for segment in segments).strip()
 
 
-def _clip(word: dict[str, Any], piece: dict[str, str]) -> dict[str, Any]:
+def _clip(word: dict[str, Any], piece: dict[str, Any]) -> dict[str, Any]:
     """One clip with the piece defaults resolved into its own fields.
 
     The piece carries exactly one piece-level ``model`` and no entry carries
     one: a mixed-engine piece is unrepresentable by construction (one .toml,
     one engine — two voices go in two files).
     """
-    return {
-        "name": str(word["name"]),
-        "text": str(word["text"]),
-        "seed": int(word["seed"]),
-        **piece,
-    }
+    seed: int | None = None
+    if piece["model"] == CLONE_ENGINE:
+        if word.get("seed") is not None:
+            raise ValueError(
+                "voicestudio.clone: cosyvoice does not support seed (pinned VoiceStudio ignores "
+                "seed on cosyvoice); omit seed and adjust the text or punctuation instead"
+            )
+    else:
+        seed = int(word["seed"])
+    return {"name": str(word["name"]), "text": str(word["text"]), "seed": seed, **piece}
 
 
 def _clips(params: dict[str, Any]) -> list[dict[str, Any]]:
     """Every clip, with voice/model/language read once at piece level."""
+    guidance = params.get("guidance-scale")
+    guidance_scale = None if guidance is None else float(guidance)
+    if guidance_scale is not None and guidance_scale <= 0:
+        raise ValueError("guidance-scale must be above 0")
+    num_step_raw = params.get("num-step")
     piece = {
         "voice": str(params.get("voice", DEFAULT_VOICE)),
         "model": str(params.get("model", ENGINE)),
         "language": str(params.get("language", "es")),
+        "num_step": None if num_step_raw is None else int(num_step_raw),
+        "guidance_scale": guidance_scale,
+        "cache": bool(params.get("cache", True)),
     }
     return [_clip(word, piece) for word in params.get("clip", [])]
 
 
-def _speak_body(clip: dict[str, Any], seed: int) -> dict[str, Any]:
-    """The lab ``speak()`` request body, one clip and one seed."""
-    return {
+def _speak_body(clip: dict[str, Any], seed: int | None) -> dict[str, Any]:
+    """The lab ``speak()`` request body, one clip and optional seed."""
+    body: dict[str, Any] = {
         "model": clip["model"],
         "input": clip["text"],
         "voice": clip["voice"],
         "language": clip["language"],
         "response_format": "wav",
-        "seed": seed,
     }
+    if seed is not None:
+        body["seed"] = seed
+    if clip.get("num_step") is not None:
+        body["num_step"] = clip["num_step"]
+    if clip.get("guidance_scale") is not None:
+        body["guidance_scale"] = clip["guidance_scale"]
+    return body
 
 
-def _params(clip: dict[str, Any], seed: int) -> dict[str, Any]:
+def _params(clip: dict[str, Any], seed: int | None) -> dict[str, Any]:
     """The clip's effective fields, under their manifest names."""
     return {
         "name": clip["name"],
@@ -272,7 +230,20 @@ def _params(clip: dict[str, Any], seed: int) -> dict[str, Any]:
         "voice": clip["voice"],
         "model": clip["model"],
         "language": clip["language"],
+        "num-step": clip.get("num_step"),
+        "guidance-scale": clip.get("guidance_scale"),
+        "cache": bool(clip.get("cache", True)),
     }
+
+
+def _expected_s(clip: dict[str, Any]) -> float:
+    """The rough duration the text implies, in seconds (Python codepoints)."""
+    return len(clip["text"]) / CPS_ES
+
+
+def _duration_ok(actual: float, expected: float) -> bool:
+    """A clip passes when its duration is within the gross-failure band."""
+    return DUR_MIN * expected <= actual <= DUR_MAX * expected
 
 
 def _wav_shape(path: Path) -> tuple[float, int]:
@@ -284,7 +255,13 @@ def _wav_shape(path: Path) -> tuple[float, int]:
 
 
 def _asset(
-    clip: dict[str, Any], path: Path, seed: int, score: float, transcript: str, tries: int
+    clip: dict[str, Any],
+    path: Path,
+    seed: int | None,
+    score: float,
+    transcript: str,
+    tries: int,
+    cached: bool,
 ) -> dict[str, Any]:
     """One clip's record: the written WAV, its engine details and its seed."""
     duration, rate = _wav_shape(path)
@@ -295,6 +272,7 @@ def _asset(
         "mime": "audio/wav",
         "properties": {
             "duration_s": round(duration, 3),
+            "expected_duration_s": round(_expected_s(clip), 3),
             "sample_rate_hz": rate,
             "voice": clip["voice"],
             "model": clip["model"],
@@ -302,6 +280,7 @@ def _asset(
             "transcript": transcript,
             "wer": round(score, 4),
             "attempts": tries,
+            "cached": cached,
         },
         "params": _params(clip, seed),
         "seed": seed,
@@ -316,44 +295,85 @@ def _score(clip: dict[str, Any], transcript: str) -> tuple[float, list[str]]:
     return textnorm.wer(reference, heard), reference
 
 
-def _try_clip(
-    whisper: Any, base_url: str, clip: dict[str, Any], seed: int, out_dir: Path
-) -> tuple[str, float]:
-    """One synthesis attempt: speak, transcribe the clip back, score it."""
-    data = _post_speak(base_url, clip["name"], _speak_body(clip, seed))
-    path = out_dir / f"{clip['name']}.wav"
-    path.write_bytes(data)
+def _measure_attempt(
+    whisper: Any, audio: Any, path: Path, clip: dict[str, Any]
+) -> tuple[str, float, float, bool, float, bool]:
     transcript = _transcribe(whisper, path, clip["language"])
     score, _reference = _score(clip, transcript)
-    return transcript, score
+    duration, _rate = _wav_shape(path)
+    expected = _expected_s(clip)
+    duration_ok = _duration_ok(duration, expected)
+    samples, rate = audio.read_wav(path)
+    dropout = float(audio.digital_dropout_ms(samples, rate))
+    passed = score <= WER_MAX and duration_ok and dropout <= DROPOUT_MAX_MS
+    return transcript, score, duration, duration_ok, dropout, passed
+
+
+def _fail_kind(score: float, duration_ok: bool, dropout: float) -> str:
+    """Which check failed, for the regenerate log line."""
+    if not duration_ok:
+        return "duration outside 0.5x-2.0x of expected"
+    if dropout > DROPOUT_MAX_MS:
+        return f"digital dropout {dropout:.0f} ms > {DROPOUT_MAX_MS:.0f} ms"
+    return f"wer {score:.3f} > {WER_MAX:.2f}"
 
 
 def _narrate(whisper: Any, base_url: str, clip: dict[str, Any], out_dir: Path) -> dict[str, Any]:
-    """One clip, verified; a clip over the WER regenerates with seed + 1."""
-    seed = clip["seed"]
+    """One clip, verified; speak retries with seed + 1, clone runs once."""
+    audio = _audio()
+    seed: int | None = clip["seed"]
+    max_tries = 1 if seed is None else MAX_TRIES
     path = out_dir / f"{clip['name']}.wav"
     transcript = ""
     score = 1.0
     tries = 0
+    duration_ok = False
+    dropout = 0.0
+    cache_enabled = clipcache.enabled(clip)
     while True:
         tries += 1
-        transcript, score = _try_clip(whisper, base_url, clip, seed, out_dir)
-        if score <= WER_MAX:
-            break
-        if tries >= MAX_TRIES:
-            print(
-                f"REGENERATE {clip['name']}: still wer {score:.3f} > {WER_MAX:.2f} "
-                f"after {tries} attempts, keeping seed {seed}",
-                flush=True,
-            )
+        digest = clipcache.attempt_key(clip, seed, TOOL["version"])
+        cached_hit = cache_enabled and clipcache.lookup(digest, path)
+        if not cached_hit:
+            data = _post_speak(base_url, clip["name"], _speak_body(clip, seed))
+            path.write_bytes(data)
+        transcript, score, _duration, duration_ok, dropout, passed = _measure_attempt(
+            whisper, audio, path, clip
+        )
+        if passed:
+            if cached_hit:
+                return _asset(clip, path, seed, score, transcript, tries, cached=True)
+            if cache_enabled:
+                clipcache.store(digest, path)
+            return _asset(clip, path, seed, score, transcript, tries, cached=False)
+        fail_kind = _fail_kind(score, duration_ok, dropout)
+        if cached_hit:
+            # A cached clip failed verification: drop the stale cache entry.
+            with contextlib.suppress(OSError):
+                (clipcache.cache_dir() / f"{digest}.wav").unlink()
+            if tries < max_tries:
+                with contextlib.suppress(OSError):
+                    path.unlink()
+        if tries >= max_tries or seed is None:
+            if seed is None:
+                print(
+                    f"VERIFY {clip['name']}: {fail_kind}; "
+                    f"{CLONE_ENGINE} ignores seed, not retrying",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"REGENERATE {clip['name']}: still {fail_kind} "
+                    f"after {tries} attempts, keeping seed {seed}",
+                    flush=True,
+                )
             break
         seed += 1
         print(
-            f"REGENERATE {clip['name']}: wer {score:.3f} > {WER_MAX:.2f}, "
-            f"retrying with seed {seed}",
+            f"REGENERATE {clip['name']}: {fail_kind}, retrying with seed {seed}",
             flush=True,
         )
-    return _asset(clip, path, seed, score, transcript, tries)
+    return _asset(clip, path, seed, score, transcript, tries, cached=False)
 
 
 def _profile_module() -> Any:
@@ -364,6 +384,20 @@ def _profile_module() -> Any:
 def _engines() -> Any:
     """The sidecar provisioning helpers, imported only when a verb needs them."""
     return importlib.import_module("engines")
+
+
+def _profile_ref_text(req: Request, path: Path, audio: bytes, language: str) -> tuple[str, str]:
+    """The reference transcript: the given ref-text, or the reference transcribed."""
+    given = str(req.inputs.get("ref-text", "") or "").strip()
+    if given:
+        return given, "given"
+    with tempfile.TemporaryDirectory() as folder:
+        wav = Path(folder) / "reference.wav"
+        wav.write_bytes(audio)
+        heard = _transcribe(_whisper(req), wav, language).strip()
+    if not heard:
+        raise RuntimeError(f"{path.name}: the reference has no recognisable speech")
+    return heard, "transcribed"
 
 
 def _run_profile(req: Request) -> dict[str, Any]:
@@ -385,10 +419,13 @@ def _run_profile(req: Request) -> dict[str, Any]:
     for repair in repairs:
         print(f"REPAIRED {path.name}: {repair}", flush=True)
     language = str(params.get("language", "es"))
+    ref_text, ref_text_source = _profile_ref_text(req, path, audio, language)
+    print(f"REF_TEXT {name}: {ref_text_source} {ref_text!r}", flush=True)
     record = library.post_profile(
         _base_url(),
         name,
         audio,
+        ref_text=ref_text,
         instruct=str(params.get("instruct", "")),
         language=language,
     )
@@ -399,6 +436,8 @@ def _run_profile(req: Request) -> dict[str, Any]:
         "id": profile_id,
         "name": str(record.get("name") or name),
         "language": str(record.get("language") or language),
+        "ref_text": ref_text,
+        "ref_text_source": ref_text_source,
     }
     file_name = f"{name}{PROFILE_SUFFIX}"
     (req.out_dir / file_name).write_text(
@@ -418,6 +457,8 @@ def _run_profile(req: Request) -> dict[str, Any]:
                     "language": receipt["language"],
                     "target_lufs": library.TARGET_LUFS,
                     "repairs": repairs,
+                    "ref_text": ref_text,
+                    "ref_text_source": ref_text_source,
                 },
                 "params": {"name": name, "ref-audio": ref, "language": language},
                 "seed": 0,
@@ -432,16 +473,20 @@ def run(req: Request) -> dict[str, Any]:
     """Connect, wait for readiness, then voice and verify every clip."""
     if req.capability == PROFILE_CAPABILITY:
         return _run_profile(req)
-    clips = _clips(dict(req.inputs))
-    if not clips:
+    params = dict(req.inputs)
+    if not params.get("clip"):
         raise ValueError("the piece has no clips")
     clone = req.capability == CLONE_CAPABILITY
-    if clone:
-        _check_clone_engine(clips)
+    if clone and str(params.get("model", ENGINE)) != CLONE_ENGINE:
+        raise ValueError("one engine per piece: voicestudio.clone speaks with cosyvoice only")
+    clips = _clips(params)
     base_url = _base_url()
-    _wait_ready(base_url)
+    preflight._wait_ready(base_url)
+    preflight.forward_licenses(base_url, clips[0]["model"])
     if clone:
         _check_clone_voice(base_url, clips[0]["voice"])
+    else:
+        _check_speak_voice(base_url, clips[0]["voice"])
     engine = clips[0]["model"]
     if engine in _engines().SIDECAR_ENGINES:
         _engines()._ensure_engine(base_url, engine)
@@ -499,22 +544,39 @@ def verify(req: Request) -> dict[str, Any]:
         clip = clips.get(path.stem)
         if clip is None:
             raise ValueError(f"{path.name}: no clip named {path.stem!r} in the piece")
-        transcript = _transcribe(whisper, path, clip["language"])
-        score, reference = _score(clip, transcript)
-        entries.append(
-            {
-                "file": path.name,
-                "passed": score <= WER_MAX,
-                "metrics": {
-                    "wer": round(score, 4),
-                    "words": len(reference),
-                    "transcript": transcript,
-                },
-                "thresholds": {"wer_max": WER_MAX},
-                "verifier": VERIFIER,
-            }
-        )
+        entries.append(_verify_clip(whisper, path, clip))
     return {"assets": entries}
+
+
+def _verify_clip(whisper: Any, path: Path, clip: dict[str, Any]) -> dict[str, Any]:
+    """One asset's verdict: word error, duration and dropout against the clip's text."""
+    audio = _audio()
+    transcript = _transcribe(whisper, path, clip["language"])
+    score, reference = _score(clip, transcript)
+    duration, _rate = _wav_shape(path)
+    expected = _expected_s(clip)
+    duration_ok = _duration_ok(duration, expected)
+    samples, rate = audio.read_wav(path)
+    dropout = float(audio.digital_dropout_ms(samples, rate))
+    return {
+        "file": path.name,
+        "passed": score <= WER_MAX and duration_ok and dropout <= DROPOUT_MAX_MS,
+        "metrics": {
+            "wer": round(score, 4),
+            "words": len(reference),
+            "transcript": transcript,
+            "duration_s": round(duration, 3),
+            "expected_duration_s": round(expected, 3),
+            "digital_silence_run_ms": round(dropout, 3),
+        },
+        "thresholds": {
+            "wer_max": WER_MAX,
+            "cps_es": CPS_ES,
+            "duration_min_ratio": DUR_MIN,
+            "duration_max_ratio": DUR_MAX,
+        },
+        "verifier": VERIFIER,
+    }
 
 
 def _audio() -> Any:
@@ -667,8 +729,8 @@ def _doctor_vram() -> dict[str, Any]:
 def _doctor_gpu_free(base_url: str) -> dict[str, Any]:
     """No model but the backend's holds GPU memory: one model at a time."""
     try:
-        payload = _fetch_json(base_url, STATUS_PATH, HEALTH_TIMEOUT_S)
-        state = _state(payload)
+        payload = _fetch_json(base_url, preflight.STATUS_PATH, HEALTH_TIMEOUT_S)
+        state = preflight._state(payload)
         if state in ("ready", "loading"):
             return _verdict(
                 "gpu_free", True, f"the VoiceStudio backend at {base_url} owns the GPU ({state})"
@@ -761,7 +823,7 @@ def _tree_bytes(path: Path) -> int | None:
 def _doctor_backend(base_url: str) -> dict[str, Any]:
     """The backend answers /model/status; facet starts it for each run."""
     try:
-        payload = _fetch_json(base_url, STATUS_PATH, CONNECT_TIMEOUT_S)
+        payload = _fetch_json(base_url, preflight.STATUS_PATH, preflight.CONNECT_TIMEOUT_S)
     except (urllib.error.URLError, OSError, ValueError) as exc:
         return _verdict(
             "backend",
@@ -769,7 +831,7 @@ def _doctor_backend(base_url: str) -> dict[str, Any]:
             f"not answering at {base_url}: {exc} — facet starts it for each run",
             "facet doctor voicestudio",
         )
-    state = _state(payload)
+    state = preflight._state(payload)
     if state == "error":
         return _verdict(
             "backend",
@@ -803,17 +865,11 @@ def _doctor_engine(base_url: str, engine: str) -> dict[str, Any]:
 
 def _profile_rows(base_url: str) -> list[dict[str, Any]]:
     """The backend's local voice profiles, unwrapped from the response body."""
-    payload = _fetch_json(base_url, PROFILES_PATH, CONNECT_TIMEOUT_S)
+    payload = _fetch_json(base_url, PROFILES_PATH, preflight.CONNECT_TIMEOUT_S)
     profiles = payload.get("profiles", payload) if isinstance(payload, dict) else payload
     if not isinstance(profiles, list):
         raise ValueError(f"{PROFILES_PATH} answered an unexpected body")
     return [entry for entry in profiles if isinstance(entry, dict)]
-
-
-def _check_clone_engine(clips: list[dict[str, Any]]) -> None:
-    """A clone piece speaks with cosyvoice only: one engine per piece."""
-    if any(clip["model"] != CLONE_ENGINE for clip in clips):
-        raise ValueError("one engine per piece: voicestudio.clone speaks with cosyvoice only")
 
 
 def _check_clone_voice(base_url: str, voice: str) -> None:
@@ -827,6 +883,31 @@ def _check_clone_voice(base_url: str, voice: str) -> None:
         raise ValueError(
             f"clone voice {voice} is not installed in this backend; {CLONE_PROFILE_SPEC}"
         )
+    row = next(entry for entry in profiles if str(entry.get("id", "")) == voice)
+    if "ref_text" in row and not str(row["ref_text"] or "").strip():
+        raise ValueError(
+            f"clone voice {voice} has no reference transcript: recreate it with "
+            "voicestudio.profile (give ref-text, or let facet transcribe it)"
+        )
+
+
+def _check_speak_voice(base_url: str, voice: str) -> None:
+    """A speak piece voices narradora; own clones go through voicestudio.clone."""
+    if voice == DEFAULT_VOICE:
+        return
+    try:
+        profiles = _profile_rows(base_url)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RuntimeError(f"GET {PROFILES_PATH} failed: {exc}") from None
+    known = {str(entry.get("id", "")) for entry in profiles} | {
+        str(entry.get("name", "")) for entry in profiles
+    }
+    if voice in known:
+        raise ValueError(
+            f"speak voice {voice} is a clone profile; own profiles speak "
+            f"through voicestudio.clone on cosyvoice; two voices go in two pieces"
+        )
+    raise ValueError(f"speak voice {voice} unknown; {CLONE_PROFILE_SPEC}")
 
 
 def _doctor_profile(base_url: str) -> dict[str, Any]:

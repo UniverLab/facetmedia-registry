@@ -1,0 +1,10 @@
+capability = "video-ops.transcode"
+
+[inputs]
+video = "fixture.mp4"
+name = "fixture-words"
+crf = 24
+start-s = 0.20
+end-s = 0.70
+snap-words = "fixture.words.json"
+snap-margin-s = 0.08

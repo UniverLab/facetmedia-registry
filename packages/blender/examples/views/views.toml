@@ -1,0 +1,10 @@
+# An aerial and a pedestrian view of a small clay pavilion, with no script.
+capability = "blender.views"
+
+[inputs]
+model = "model.obj"
+name = "views"
+views = [
+  { name = "aerial", type = "aerial" },
+  { name = "street", type = "pedestrian" },
+]

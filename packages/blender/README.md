@@ -8,6 +8,16 @@ the exposure, and for an animation the frame range and rate. The script owns
 every creative choice: the world, the lights, the materials, the camera, the
 keyframes.
 
+Named cameras need no script: `facet run blender.views <piece>.toml`
+renders one PNG per view — `aerial`, `pedestrian`, `axo` and `camera` — over
+an OBJ or GLB model such as the one `cad.extrude` writes, in clay or in
+colour. The piece names the cameras; facet builds the one Blender script,
+frames each view and dresses each layer. A workshop that kept its own
+three-camera renderer with no interior light re-aimed a kitchen view by hand
+when a wall hid the camera; `blender.views` warns instead — the ray from a
+`camera` or `pedestrian` view to its target names the layer it hits first —
+and still renders.
+
 This package wraps **headless Blender** (Cycles on the GPU, Eevee for
 animation) and drives it: wrap the best tool, never reimplement it. The
 `blender.assets` capability fetches the Poly Haven skies, textures and models
@@ -172,6 +182,45 @@ shadows; facet sets the frame range, the rate and the exposure.
 primitives, two lights and a camera keyframed over frames 1..120, so the same
 file stills and animates.
 
+### `examples/views/` — named cameras, no script
+
+`views.toml` (`blender.views`, the 1920x1080 scene defaults) renders an
+`aerial` and a `pedestrian` view of `model.obj`, a small metre-scale Z-up OBJ
+with one `o`/`usemtl` layer per box (`A-PISO`, `A-MUROS`, `A-TECHO`):
+
+```toml
+[inputs]
+model = "model.obj"
+name = "views"
+views = [
+  { name = "aerial", type = "aerial" },
+  { name = "street", type = "pedestrian" },
+]
+```
+
+The piece is declarative where a script is imperative: no Python, no camera
+to aim, no material to build. `aerial` looks from azimuth 35° and elevation
+35°, `street` stands at eye height 1.6 m twice the largest horizontal extent
+from the model's centre; both frame the whole model with a 10% margin. The
+run writes `views-aerial.png`, `views-street.png`, `views.blend` (the last
+view's scene) and `views.views.json` (each view's camera position, target and
+lens, its warnings and the pixel size).
+
+`mode` is `clay` unless the piece says `colour`: clay renders every object
+matte light grey on a darker ground with a sun lamp and ambient occlusion,
+and ignores `materials`. In `colour` each `materials` entry dresses one layer
+— `layer` with `colour` `#rrggbb` and `kind` `matte`, `glass` or `metal` —
+and a layer with no entry renders matte mid grey. `lights` adds point lamps
+at `[x, y, z]` with `watts` in both modes. An `axo` view is orthographic at
+35.264° of elevation from `azimuth` (45°); a `camera` view stands at
+`position` looking at `target` with `lens` (28 mm, 8..200). Before each
+`camera` or `pedestrian` render the ray to the target is cast: when a mesh
+stops it first the receipt warns, e.g. `view "kitchen": layer A-MUROS is
+0.8 m in front of the camera`, and the render still runs. A repeated view
+name, a `camera` view without `target`, and a missing or unreadable model
+are refused as `invalid_input`; a `materials` layer that matches no object
+warns only.
+
 ## Assets
 
 `blender.assets` (kind `text`, generic preview) fetches Poly Haven files — skies,
@@ -212,7 +261,9 @@ exactly the piece's `width` and `height`; the metrics carry `width` and
 `height`, and a file that is not a PNG carries `error` and fails. A scripted
 animation is probed from its MP4 boxes instead — `ftyp`, `moov/mvhd` for the
 timescale and duration, `avc1` for the size, `stts` for the frame count —
-against the piece's own width, height, frames and fps.
+against the piece's own width, height, frames and fps. A views run verifies
+each `<name>-<view>.png` header against the piece's `width` and `height` and
+checks `<name>.views.json` lists every view.
 
 A still whose luminance is flat fails the run itself as a uniform image, and the
 record's properties carry its mean and standard deviation.
@@ -242,6 +293,7 @@ arrive into the models dir and are re-verified on every fetch.
 facet run blender.scene packages/blender/examples/study/study.toml --out build/
 facet run blender.scene packages/blender/examples/product/product.toml --out build/
 facet run blender.animation packages/blender/examples/tour/tour.toml --out build/
+facet run blender.views packages/blender/examples/views/views.toml --out build/
 ```
 
 `script` is resolved relative to the piece file, so run the TOML from the
@@ -256,5 +308,6 @@ every file it names, into a fresh folder and runs it there:
 - `blender.animation` — `examples/scene/animation.toml`, `examples/tour/tour.toml`: `facet example blender.animation --run`
 - `blender.assets` — `examples/assets.toml`: `facet example blender.assets --run`
 - `blender.scene` — `examples/product/product.toml`, `examples/scene/scene.toml`, `examples/study/study.toml`: `facet example blender.scene --run`
+- `blender.views` — `examples/views/views.toml`: `facet example blender.views --run`
 
 The scripted examples ship their own `.glb` and `.stl`; `assets` needs network on its first run.

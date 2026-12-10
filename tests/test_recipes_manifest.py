@@ -18,6 +18,7 @@ MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 CAPABILITY = MANIFEST["capabilities"]["plan"]
 INPUTS = CAPABILITY["inputs"]
+STATUS = MANIFEST["capabilities"]["status"]
 RECIPES = ["explainer-video", "architecture-render", "voice-material", "tool-demo"]
 
 
@@ -47,7 +48,9 @@ def test_the_pyproject_carries_no_dependencies_and_its_lock() -> None:
 def test_the_capability_is_text_with_the_generic_viewer() -> None:
     assert CAPABILITY["kind"] == "text"
     assert CAPABILITY["preview"] == {"viewer": "generic"}
-    assert MANIFEST["capabilities"].keys() == {"plan"}
+    assert STATUS["kind"] == "text"
+    assert STATUS["preview"] == {"viewer": "generic"}
+    assert set(MANIFEST["capabilities"].keys()) == {"plan", "status"}
 
 
 def test_recipe_is_the_required_closed_enum() -> None:
@@ -62,10 +65,13 @@ def test_the_verify_threshold_counts_at_least_one_step() -> None:
     assert CAPABILITY["verify"]["thresholds"] == {"steps_min": 1}
 
 
-def test_the_index_carries_the_package_as_the_tail_append() -> None:
+def test_the_index_carries_the_package_before_the_tail() -> None:
     names = [entry["name"] for entry in INDEX["packages"]]
     assert "recipes" in names
-    assert names.index("recipes") == len(names) - 1
+    assert names.index("recipes") == names.index("bluesky") - 1
+    assert names.index("bluesky") == names.index("x") - 1
+    assert names.index("x") == names.index("youtube") - 1
+    assert names.index("youtube") == names.index("tiktok") - 1
     assert names.index("whisper-subs") == names.index("recipes") - 1
 
 

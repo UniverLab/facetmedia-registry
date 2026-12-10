@@ -1,0 +1,15 @@
+{
+  "language": "en",
+  "language_probability": 0.98,
+  "duration_s": 1.5,
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 1.5,
+      "text": " the central metros",
+      "avg_logprob": -0.21,
+      "no_speech_prob": 0.01,
+      "words": []
+    }
+  ]
+}

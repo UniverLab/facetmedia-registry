@@ -12,4 +12,3 @@ language = "es"
 [[inputs.clip]]
 name = "clone"
 text = "This line is spoken with the cloned voice I registered on my own machine."
-seed = 1

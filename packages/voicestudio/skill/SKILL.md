@@ -61,7 +61,7 @@ Two clips, the piece defaults once:
 
 ```toml
 [inputs]
-voice = "narradora"
+voice = "narradora"  # speak voices narradora; own cloned profiles speak via voicestudio.clone on cosyvoice; anything else fails with the recipe
 model = "omnivoice"
 language = "es"
 
@@ -87,8 +87,12 @@ The first clip on an engine installs it (about 8 GB for `voxcpm2`, 13 GB for
 `cosyvoice`); `cosyvoice` needs `g++` on the machine to build.
 
 Run a piece with `facet run voicestudio.speak <piece.toml> --out build/`;
-every clip becomes `<name>.wav`. Each clip carries its own `seed` — it is
-required, because the verification loop restarts a failed clip with `seed + 1`.
+every clip becomes `<name>.wav`. Each `voicestudio.speak` clip carries its own
+`seed` — it is required, because the verification loop restarts a failed clip
+with `seed + 1`. `voicestudio.clone` (`cosyvoice`) takes no `seed`: in the
+pinned VoiceStudio backend (`c2ef998`), `cosyvoice` ignores seeds, so clone
+clips perform a single synthesis attempt per clip (adjust text or punctuation to
+vary pronunciation).
 
 The `model` value is the manifest model id, and the core gates the piece on
 it: only `omnivoice` pieces require the licence. The reference piece uses
@@ -106,15 +110,13 @@ their consent.
   stretch at the end, around 10 s: clean seconds beat long noisy ones, and
   the recording paired with its exact transcript clones with the best
   fidelity.
-- There is no per-clip style field. Style lives in the profile's
-  closed-vocabulary `instruct` — gender, age range, pitch, a whisper
-  delivery — fixed when the profile is created, and the clone keeps
-  that timbre on every clip. Emotion or a per-clip pace has no lever:
-  write the delivery you need into the text itself or accept the
-  profile's design. Divergence: facet styles the voice once at profile
-  time, where public cloning advice layers style instructions per clip.
-- Inline non-verbal tags are untested on these engines — keep the text
-  plain and leave delivery to the profile's fixed `instruct` design.
+- Give the transcript as `ref-text` (the exact words spoken in the
+  reference). When it is empty, `facet` transcribes the reference with the
+  package's faster-whisper model; a reference with no recognisable speech
+  fails before any POST. A clone piece whose profile row carries an empty
+  `ref_text` is refused: recreate that profile with `voicestudio.profile`.
+- Leave `instruct` empty for a clone profile: it changes the cloned
+  timbre. Use it only for designed voices.
 - To record it, read a script of neutral, declarative sentences (the
   original `guion-grabacion.md` is not shipped with this package).
 - If a WAV arrives in stereo with one channel digitally silent, keep the
@@ -125,7 +127,10 @@ their consent.
 
 Approved pieces to follow, by shape: a narrator piece
 (`voice = "narradora"`, `model = "omnivoice"`) and a clone piece
-(`voice = <profile id>`, `model = "cosyvoice"`). No sample bytes and no
+(`voice = <profile id>`, `model = "cosyvoice"`, clips with `name` and `text`
+only — no `seed`, since `cosyvoice` ignores seeds in the pinned backend
+`c2ef998`, runs one attempt per clip, and pronunciation is varied by editing
+text or punctuation). No sample bytes and no
 profile id enter this package.
 
 ## The `omnivoice` licence
@@ -142,14 +147,50 @@ An `omnivoice` piece with no acceptance fails in the core with
 nothing accepted. The runner never re-checks the licence. Accepting makes
 the person who runs facet responsible for complying with the terms.
 
+The backend gates the same engine through its own Model Catalogue: after
+the readiness wait the run forwards the recorded acceptance for
+`k2-fsa/OmniVoice` and `eustlb/higgs-audio-v2-tokenizer` and stores the
+catalogue receipts. `facet license accept omnivoice` covers both repos;
+accepting `higgs-audio-v2-tokenizer` alone never unlocks the engine.
+
 ## Judging the result
 
 The runner itself verifies: after synthesis it transcribes each clip with
-faster-whisper `small` and measures the word error rate against the text.
-A clip over `wer_max = 0.05` prints `REGENERATE` and is rewritten with
-`seed + 1` (three tries per clip, the last attempt kept). The record
-reports the final `seed` and the number of attempts, so a clip that kept
-its first seed passed on first hearing.
+faster-whisper `small` and measures the word error rate against the text,
+the clip length, and dropouts. A clip over `wer_max = 0.05`, outside
+0.5x-2.0x of its expected duration, or with a run of digital silence
+(all-zero samples) longer than 200 ms between its first and last non-silent
+sample prints `REGENERATE` and is rewritten with `seed + 1` (three tries per
+clip, the last attempt kept) on `voicestudio.speak`. On `voicestudio.clone`
+(`cosyvoice`), `cosyvoice` ignores seeds in the pinned backend (`c2ef998`), so
+the runner performs a single synthesis attempt per clip instead of retrying
+(adjust the text or punctuation to vary pronunciation). The run record reports
+the final `seed` (`null` on `cosyvoice`), the
+number of attempts, and `properties.cached`, so a clip that kept its first
+seed passed on first hearing. `verify` reports the longest interior
+digital-silence run as `digital_silence_run_ms` and reports a failing
+duration, word error, or dropout with `passed` false.
+
+Two `voicestudio.speak` inputs tune generation: `num-step` (1 to 128) sets
+the diffusion steps, `guidance-scale` (above 0, up to 20) the guidance.
+Raise `num-step` for quality, lower it for speed; raise `guidance-scale`
+when the voice drifts from the text. Omitting either keeps the engine
+default (`voxcpm2` 10 and 2.0, `omnivoice` 16 and 2.0). The clone engine
+reads neither. Set `cache = false` on a `speak` or `clone` piece to bypass
+the verified-clip cache. The length gate catches gross failures only — a
+stuck loop, trailing noise, swallowed words — not pacing: a clone follows
+its reference speaker, so judge rhythm by ear.
+
+## Clip cache
+
+Identical requests reuse a verified clip from
+`<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model
+version, voice, text, generation parameters and seed — `null` for `cosyvoice`) instead of
+synthesizing again. Only clips that passed verification when made are
+cached; verification still runs on every clip, cached or not, and
+`properties.cached` records the origin. The cache is capped at 1 GiB per
+package (oldest evicted first). Set `cache = false` on a `speak` or `clone`
+piece to bypass it, or delete the cache directory by hand to clear it.
 
 ## Pitfalls
 
@@ -172,6 +213,9 @@ its first seed passed on first hearing.
   `voicestudio.profile` from the person's own reference recordings.
 - **The same `seed` does not repeat a clip.** The output varies a little
   between calls.
+- **A dropout fails the clip.** A run of digital silence (all-zero samples)
+  longer than 200 ms inside speech fails verification
+  (`digital_silence_run_ms`) and is retried with `seed + 1`.
 - **Cloned profiles live in the person's data dir** and are never bundled.
   A missing profile is created with `voicestudio.profile` from the person's
   own reference recordings; the doctor names the recipe.

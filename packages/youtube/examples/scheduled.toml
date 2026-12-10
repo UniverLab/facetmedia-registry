@@ -1,0 +1,14 @@
+# Upload one video to the lab's YouTube channel, scheduled for a future release.
+# Dry-run only: facet run scheduled.toml --dry-run sends nothing and touches no network.
+capability = "youtube.upload"
+
+[inputs]
+video = "banco.mp4"
+title = "La escuadra del laboratorio"
+description = "La escuadra de aluminio recién salida del banco de trabajo."
+tags = [{ tag = "taller" }, { tag = "escuadra" }]
+category = "28"
+privacy = "private"
+publish-at = "2099-01-01T00:00:00Z"
+made-for-kids = false
+notify-subscribers = true

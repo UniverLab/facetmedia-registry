@@ -20,7 +20,7 @@ EXAMPLES = PACKAGE / "examples"
 REFERENCES = PACKAGE / "skill" / "references"
 MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 HEADINGS = ("## When to use", "## Pieces", "## Judging the result", "## Pitfalls")
-CAPABILITIES = ("blender.scene", "blender.animation", "blender.assets")
+CAPABILITIES = ("blender.scene", "blender.animation", "blender.assets", "blender.views")
 OLD_CAPABILITIES = ("blender.photo", "blender.product", "blender.tour")
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
@@ -60,14 +60,23 @@ def test_skill_front_matter_and_headings_order() -> None:
     assert positions == sorted(positions)
 
 
-def test_the_skill_names_the_three_capabilities_and_no_preset() -> None:
-    """v1 is scene, animation and assets; the removed ids are never cited."""
+def test_the_skill_names_the_four_capabilities_and_no_preset() -> None:
+    """Scene, animation, assets and views; the removed ids are never cited."""
     _, body = _front_matter()
     for capability in CAPABILITIES:
         assert capability in body, capability
     for old in OLD_CAPABILITIES:
         assert old not in body, old
-    assert set(MANIFEST["capabilities"]) == {"scene", "animation", "assets"}
+    assert set(MANIFEST["capabilities"]) == {"scene", "animation", "assets", "views"}
+
+
+def test_the_skill_names_the_four_view_types() -> None:
+    """The declarative capability teaches every camera it offers."""
+    flat = _flat()
+    for view in ("aerial", "pedestrian", "axo", "camera"):
+        assert view in flat, view
+    assert "examples/views/" in flat
+    assert "0.8 m in front of the camera" in SKILL
 
 
 def test_the_skill_states_who_owns_what() -> None:
@@ -89,6 +98,13 @@ def test_the_skill_points_at_the_three_examples() -> None:
         assert folder in flat, folder
     # The minimal scene example stays as it is and is still named.
     assert "examples/scene/" in flat
+
+
+def test_the_skill_points_at_the_views_example() -> None:
+    """The declarative example ships its piece and model, and the skill says so."""
+    assert (EXAMPLES / "views" / "views.toml").is_file()
+    assert (EXAMPLES / "views" / "model.obj").is_file()
+    assert "examples/views/" in _flat()
 
 
 def test_the_skill_keeps_the_glass_and_metal_lessons() -> None:

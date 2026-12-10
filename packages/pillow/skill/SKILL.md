@@ -1,14 +1,16 @@
 ---
 name: pillow
-description: Base image operations on CPU with Pillow — convert between PNG, JPEG and WebP, resize exact or aspect-preserving, and lay contact sheets with dividers.
+description: Base image ops and photo retouching on CPU with Pillow — convert, resize, contact sheets, aspect cropping, color grading, sharpening, and framing.
 ---
 # pillow
 
-`pillow.base` runs a list of operations on one source image, in order, all
-in memory: `convert` re-encodes the format, `resize` resizes, and
-`sheet` lays a contact sheet for review boards. Each operation writes one
-file named `<image-stem>-<i>-<op>.<ext>` where `i` is the 1-based
-position in `operations`.
+`pillow` provides two deterministic CPU capabilities on one source image:
+
+- `pillow.base` runs a list of operations in order in memory (`convert`,
+  `resize`, `sheet`) and writes `<image-stem>-<i>-<op>.<ext>` per op.
+- `pillow.retouch` crops to an aspect ratio, flips or rotates, applies
+  autocontrast, white-balance warmth, brightness/contrast/saturation grading,
+  unsharp-mask sharpening, and editorial border padding, writing `<name>.<ext>`.
 
 ## When to use
 
@@ -55,13 +57,37 @@ cuts the current image into equal tiles of `floor(W/columns)` by
 bottom are dropped — and reassembles them row-major into one sheet with
 2 px white dividers and no outer border, ideal for review boards.
 
+For `pillow.retouch`:
+
+```toml
+[inputs]
+image = "foto.png"
+name = "foto-retouched"
+aspect = "4:5"
+autocontrast = true
+contrast = 1.1
+warmth = 0.1
+sharpen = 0.8
+pad-px = 24
+pad-color = "#F6F3EC"
+```
+
+Steps run in deterministic order: EXIF transpose -> `flip` (`none`,
+`horizontal`, `vertical`) -> `rotate-deg` (`expand = true` when non-zero) ->
+`aspect` center-crop (`1:1`, `4:5`, `16:9`, `9:16`, `3:2`, `4:3`) -> split
+alpha (preserved for `png`/`webp`; for `jpeg`, flattened onto `pad-color` when
+`pad-px > 0`, otherwise `#FFFFFF`) -> `autocontrast` (`cutoff = 1`) ->
+`warmth` (`-1.0..1.0`) -> `brightness` (`0.2..3.0`) -> `contrast`
+(`0.2..3.0`) -> `saturation` (`0.0..3.0`) -> `sharpen` (`UnsharpMask` when
+`> 0`) -> reattach alpha -> `pad-px` border in `pad-color` -> `<name>.<ext>`.
+
 ## Working on a photo
 
-The runner opens the source once and never rotates it: EXIF orientation is
-ignored today, so a phone JPEG keeps the orientation its pixels were stored
-in and can come out sideways even though a viewer shows it upright. There is
-no orientation input — check the photo before the piece, and rotate the source
-yourself if the result must be upright.
+The runner opens the source once and applies its EXIF orientation first via
+`ImageOps.exif_transpose`, so a phone JPEG comes out the way a viewer shows
+it — upright — and the output carries no orientation tag that would rotate
+it again. Images without EXIF behave exactly as before. There is no
+orientation input because the tag itself is the instruction.
 
 Ops chain in memory and each output is written once. That is deliberate: every
 JPEG re-encode loses a little detail, so a chain that re-read its own files
@@ -101,8 +127,9 @@ record, `width`/`height` measured from the file.
   a source with a flat border tiles with that border inside every tile. Trim
   it before the piece: `getbbox()` on an RGBA conversion gives the content box
   to crop to.
-- **A sideways phone photo stays sideways.** The runner never transposes by
-  EXIF orientation; rotate the source before the piece when upright matters.
+- **Phone photos come out upright.** The runner applies EXIF orientation on
+  open via `ImageOps.exif_transpose`, so an orientation-tagged JPEG is
+  transposed before any op and the output carries no orientation tag.
 
 Sources for these rules, with their licences, are in
 `skill/references/sources.md`.

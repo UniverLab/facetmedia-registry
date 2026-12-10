@@ -9,6 +9,10 @@ dependencies = [
   "cadquery==2.8.0",
   "ezdxf==1.4.4",
   "matplotlib==3.11.2",
+  "mapbox-earcut==2.1.0",
+  "numpy==2.5.4",
+  "pypdf==7.2.0",
+  "shapely==2.1.0",
 ]
 
 [tool.uv]

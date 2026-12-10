@@ -27,14 +27,14 @@ CAPABILITIES = {
     "demostage": ("demo",),
     "freecad": ("drawing",),
     "moss": ("sfx",),
-    "pillow": ("base",),
+    "pillow": ("base", "retouch"),
     "rembg": ("cutout", "paper"),
     "svganim": ("bake",),
     "texforge": ("document",),
     "whisper-subs": ("subtitles",),
     "comfy": ("still", "edit", "clip"),
     "comfy-xl": ("still", "edit", "clip"),
-    "recipes": ("plan",),
+    "recipes": ("plan", "status"),
 }
 
 #: The Spanish names each manifest must no longer carry, anywhere.

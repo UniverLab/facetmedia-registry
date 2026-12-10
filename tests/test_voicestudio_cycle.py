@@ -57,8 +57,9 @@ WER_MAX = 0.05
 MIN_GRACE_POLLS = 2
 #: The canned clip the stub backend renders, and what it means.
 RATE_HZ = 24_000
-CLIP_FRAMES = RATE_HZ
-DURATION_S = 1.0
+STUB_CLIP_FRAMES = 66_581  # round(len(TEXT) / 15.5 * RATE_HZ): the pass band
+CLIP_FRAMES = STUB_CLIP_FRAMES
+DURATION_S = STUB_CLIP_FRAMES / RATE_HZ
 #: Reachability probe budget for the stub backend start.
 START_TIMEOUT_S = 10
 #: The byte size the manifest pins for the embedded transcriber.
@@ -161,10 +162,27 @@ BODIES = os.environ["STUB_BODIES"]
 GETS = os.environ["STUB_GETS"]
 INSTALLS = os.environ["STUB_INSTALLS"]
 CANNED = os.environ["STUB_CANNED"]
+FRAMES_SPEC = os.environ.get("STUB_CLIP_FRAMES", "24000")
+try:
+    FRAMES_LIST = [int(item) for item in FRAMES_SPEC.split(",") if item.strip()]
+except ValueError:
+    FRAMES_LIST = [24000]
+if not FRAMES_LIST:
+    FRAMES_LIST = [24000]
+FRAMES_COUNT = [0]
+
+
+def _next_frames() -> int:
+    index = min(FRAMES_COUNT[0], len(FRAMES_LIST) - 1)
+    FRAMES_COUNT[0] += 1
+    return FRAMES_LIST[index]
 ERROR = os.environ.get("STUB_ERROR", "")
 INSTALL_STATUSES = list(json.loads(os.environ.get("STUB_INSTALL_STATUSES", "[]")))
 INSTALL_POST = os.environ.get("STUB_INSTALL_POST", "ok")
 INSTALL_DETAIL = os.environ.get("STUB_INSTALL_DETAIL", "this host cannot serve it")
+#: The scripted Model Catalogue: repo id to its acceptance status object.
+LICENSES = json.loads(os.environ.get("STUB_LICENSES", "{}"))
+LICPOSTS = os.environ.get("STUB_LICENSE_POSTS", "")
 
 
 def _append(path, item):
@@ -173,13 +191,15 @@ def _append(path, item):
 
 
 def _canned_wav():
-    if not os.path.exists(CANNED):
-        with wave.open(CANNED, "wb") as writer:
+    frames = _next_frames()
+    key = f"{CANNED}-{frames}" if len(FRAMES_LIST) > 1 else CANNED
+    if not os.path.exists(key):
+        with wave.open(key, "wb") as writer:
             writer.setnchannels(1)
             writer.setsampwidth(2)
             writer.setframerate(24000)
-            writer.writeframes(b"\\x00\\x00" * 24000)  # 1 s of silence
-    with open(CANNED, "rb") as stream:
+            writer.writeframes(b"\\x00\\x00" * frames)
+    with open(key, "rb") as stream:
         return stream.read()
 
 
@@ -221,6 +241,18 @@ class Handler(BaseHTTPRequestHandler):
             _append(GETS, {"path": self.path})
             self.send_body(json.dumps({"profiles": PROFILES}).encode(), "application/json")
             return
+        if self.path.startswith("/models/licenses/acceptance/"):
+            repo = self.path[len("/models/licenses/acceptance/") :]
+            _append(GETS, {"path": self.path})
+            self.send_body(json.dumps(LICENSES[repo]).encode(), "application/json")
+            return
+        if self.path.startswith("/models/licenses/details/"):
+            repo = self.path[len("/models/licenses/details/") :]
+            _append(GETS, {"path": self.path})
+            self.send_body(
+                json.dumps({"acceptance": LICENSES[repo]}).encode(), "application/json"
+            )
+            return
         if self.path.startswith("/engines/sidecar/") and self.path.endswith("/install/status"):
             self.send_body(json.dumps(self.engine_status()).encode(), "application/json")
             return
@@ -245,6 +277,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_body(json.dumps({}).encode(), "application/json")
             return
+        if self.path == "/models/licenses/accept":
+            length = int(self.headers.get("Content-Length", "0"))
+            _append(LICPOSTS, json.loads(self.rfile.read(length).decode()))
+            self.send_body(json.dumps({}).encode(), "application/json")
+            return
         if self.path != "/v1/audio/speech":
             self.send_error(404)
             return
@@ -254,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    for path in (POLLS, BODIES, GETS, INSTALLS):
+    for path in (POLLS, BODIES, GETS, INSTALLS, LICPOSTS):
         open(path, "a", encoding="utf-8").close()  # the handlers read these before the first append
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", default="127.0.0.1")
@@ -316,6 +353,7 @@ def _fake_audio() -> Any:
         momentary=lambda _samples, _rate: [None],
         silences=lambda _samples, _rate: [],
         clipped_samples=lambda _samples: 0,
+        digital_dropout_ms=lambda _samples, _rate: 0.0,
     )
 
 
@@ -345,6 +383,97 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+STUB_AUDIOPREVIEW = r"""
+from __future__ import annotations
+
+import math
+import wave
+from pathlib import Path
+
+import numpy
+
+
+def read_wav(path: Path) -> tuple[numpy.ndarray, int]:
+    with wave.open(str(path), "rb") as reader:
+        rate = reader.getframerate()
+        frames = reader.getnframes()
+        channels = reader.getnchannels()
+        width = reader.getsampwidth()
+        raw = reader.readframes(frames)
+    if width == 2:
+        data = numpy.frombuffer(raw, dtype=numpy.int16).astype(numpy.float64) / 32768.0
+    elif width == 1:
+        data = (numpy.frombuffer(raw, dtype=numpy.uint8).astype(numpy.float64) - 128.0) / 128.0
+    else:
+        data = numpy.frombuffer(raw, dtype=numpy.int16).astype(numpy.float64) / 32768.0
+    if channels > 1:
+        data = data.reshape(-1, channels)
+    return data, int(rate)
+
+
+def duration_s(samples: numpy.ndarray, rate: int) -> float:
+    return len(samples) / rate if rate else 0.0
+
+
+def _mono(samples: numpy.ndarray) -> numpy.ndarray:
+    if samples.ndim == 1:
+        return samples
+    return samples.mean(axis=1)
+
+
+def peak_dbfs(samples: numpy.ndarray) -> float:
+    peak = float(numpy.max(numpy.abs(samples))) if len(samples) else 0.0
+    if peak <= 0.0:
+        return -160.0
+    return max(20.0 * math.log10(peak), -160.0)
+
+
+def waveform(_samples):
+    return {"bins": 1200, "min": [0.0] * 1200, "max": [0.0] * 1200}
+
+
+def integrated_lufs(_samples, _rate):
+    return -70.0
+
+
+def momentary(_samples, _rate):
+    return [None]
+
+
+def silences(_samples, _rate):
+    return []
+
+
+def clipped_samples(_samples):
+    return 0
+
+
+def digital_dropout_ms(samples: numpy.ndarray, rate: int) -> float:
+    if rate <= 0:
+        return 0.0
+    mono = _mono(samples)
+    nonzero = numpy.flatnonzero(mono)
+    if nonzero.size == 0:
+        return 0.0
+    first = int(nonzero[0])
+    last = int(nonzero[-1])
+    if last - first <= 1:
+        return 0.0
+    interior = mono[first + 1 : last]
+    zeros = interior == 0
+    if not zeros.any():
+        return 0.0
+    padded = numpy.concatenate(([False], zeros, [False]))
+    diff = numpy.diff(padded.astype(numpy.int8))
+    starts = numpy.flatnonzero(diff == 1)
+    ends = numpy.flatnonzero(diff == -1)
+    if starts.size == 0:
+        return 0.0
+    longest = int(numpy.max(ends - starts))
+    return longest * 1000.0 / rate
+"""
+
+
 def _stub_dir(tmp_path: Path) -> Path:
     """The PYTHONPATH stub: SDK, whisper, and the facet_lib name with textnorm."""
     folder = tmp_path / "stub"
@@ -357,7 +486,35 @@ def _stub_dir(tmp_path: Path) -> Path:
     (facet_lib / "textnorm.py").write_text(
         (ROOT / "lib" / "textnorm.py").read_text(encoding="utf-8"), encoding="utf-8"
     )
+    (facet_lib / "audiopreview.py").write_text(STUB_AUDIOPREVIEW, encoding="utf-8")
     return folder
+
+
+#: The catalogue fingerprints an omnivoice run forwards: repo id to digest.
+OMNI_FPS = {
+    "k2-fsa/OmniVoice": "fp-omni",
+    "eustlb/higgs-audio-v2-tokenizer": "fp-tok",
+}
+
+
+def _write_licenses(home: Path, fingerprints: dict[str, str]) -> None:
+    """The scratch acceptance with catalogue receipts matching the stub's digests."""
+    record = {
+        "model": "omnivoice",
+        "spdx": "CC-BY-NC",
+        "terms_url": "https://huggingface.co/k2-fsa/OmniVoice",
+        "commercial_use": False,
+        "by": "tester",
+        "at": "2026-01-01T00:00:00Z",
+        "method": "flag",
+        "backend": {
+            repo: {"fingerprint": digest, "at": "2026-01-02T00:00:00Z"}
+            for repo, digest in fingerprints.items()
+        },
+    }
+    path = home / "state" / "licenses.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "accepted": [record]}), encoding="utf-8")
 
 
 def _backend(
@@ -365,8 +522,8 @@ def _backend(
     states: list[str],
     error: str = "",
     profiles: list[dict[str, str]] | None = None,
-    install_statuses: list[dict[str, object]] | None = None,
-    install_post: str = "ok",
+    clip_frames: int = STUB_CLIP_FRAMES,
+    licenses: dict[str, str] | None = None,
 ) -> tuple[subprocess.Popen[str], str, dict[str, Path]]:
     port = _free_port()
     logs = tmp_path / "stub-logs"
@@ -377,6 +534,7 @@ def _backend(
         "get": logs / "gets.jsonl",
         "ins": logs / "installs.jsonl",
         "can": logs / "clip.wav",
+        "lic": logs / "license-posts.jsonl",
     }
     server = tmp_path / "stub-backend.py"
     server.write_text(STUB_BACKEND, encoding="utf-8")
@@ -391,8 +549,14 @@ def _backend(
         "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
         "STUB_ERROR": error,
         "STUB_PROFILES": json.dumps(profiles or []),
-        "STUB_INSTALL_STATUSES": json.dumps(install_statuses or []),
-        "STUB_INSTALL_POST": install_post,
+        "STUB_CLIP_FRAMES": str(clip_frames),
+        "STUB_LICENSES": json.dumps(
+            {
+                repo: {"accepted": True, "state": "accepted", "fingerprint": digest}
+                for repo, digest in (licenses or {}).items()
+            }
+        ),
+        "STUB_LICENSE_POSTS": str(files["lic"]),
     }
     process = subprocess.Popen(
         [sys.executable, str(server), "--port", str(port)],
@@ -435,6 +599,7 @@ def _piece_request(
     model: str = "voxcpm2",
     capability: str = "voicestudio.speak",
     voice: str = "narradora",
+    extra_inputs: dict[str, object] | None = None,
 ) -> Path:
     """Write the run request for one clip; the path of its result file."""
     out = tmp_path / "out"
@@ -443,11 +608,15 @@ def _piece_request(
     piece.mkdir()
     models = {"faster-whisper-small-verify": piece / "faster-whisper-small"}
     models["faster-whisper-small-verify"].mkdir()
+    clip_entry: dict[str, object] = {"name": "intro", "text": TEXT}
+    if capability != "voicestudio.clone":
+        clip_entry["seed"] = SEED
     inputs = {
         "voice": voice,
         "model": model,
         "language": "es",
-        "clip": [{"name": "intro", "text": TEXT, "seed": SEED}],
+        "clip": [clip_entry],
+        **(extra_inputs or {}),
     }
     request = _request(out, models, inputs, capability)
     (tmp_path / "run-request.json").write_text(json.dumps(request), encoding="utf-8")
@@ -462,6 +631,9 @@ class _Piece:
     capability: str = "voicestudio.speak"
     voice: str = "narradora"
     profiles: list[dict[str, str]] | None = None
+    extra_inputs: dict[str, object] | None = None
+    clip_frames: int | str = STUB_CLIP_FRAMES
+    licenses: dict[str, str] | None = None
 
 
 def _run_piece(
@@ -473,11 +645,23 @@ def _run_piece(
 ) -> subprocess.CompletedProcess[str]:
     """One `run` verb as a subprocess against the stub backend."""
     piece = piece or _Piece()
-    result_path = _piece_request(tmp_path, piece.model, piece.capability, piece.voice)
+    result_path = _piece_request(
+        tmp_path, piece.model, piece.capability, piece.voice, piece.extra_inputs
+    )
     stub_dir = _stub_dir(tmp_path)
     calls = tmp_path / "whisper-calls.jsonl"
     calls.touch()
-    process, url, _files = _backend(tmp_path, states, error, piece.profiles)
+    facet_home = tmp_path / "facet-home"
+    if piece.licenses is not None:
+        _write_licenses(facet_home, piece.licenses)
+    process, url, _files = _backend(
+        tmp_path,
+        states,
+        error,
+        piece.profiles,
+        clip_frames=piece.clip_frames,
+        licenses=piece.licenses,
+    )
     try:
         env = {
             **os.environ,
@@ -485,6 +669,7 @@ def _run_piece(
             "FACET_SERVER_URL": url,
             "STUB_CALLS": str(calls),
             "STUB_HEARD": json.dumps(heard),
+            "FACET_HOME": str(tmp_path / "facet-home"),
         }
         return subprocess.run(
             [
@@ -514,14 +699,26 @@ def _run_cycle(
     model: str = "voxcpm2",
     capability: str = "voicestudio.speak",
     voice: str = "narradora",
-    profiles: list[dict[str, str]] | None = None,
+    licenses: dict[str, str] | None = None,
 ) -> tuple[dict[str, object], str]:
     done = _run_piece(
         tmp_path,
         states,
         heard,
-        piece=_Piece(model=model, capability=capability, voice=voice, profiles=profiles),
+        piece=_Piece(model=model, capability=capability, voice=voice, licenses=licenses),
     )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return _result(tmp_path / "run-result.json"), done.stdout
+
+
+def _run_shaped(
+    tmp_path: Path,
+    states: list[str],
+    heard: list[str],
+    clip_frames: int | str,
+) -> tuple[dict[str, object], str]:
+    """One run with a stub clip length other than the passing one."""
+    done = _run_piece(tmp_path, states, heard, piece=_Piece(clip_frames=clip_frames))
     assert done.returncode == 0, done.stdout + done.stderr
     return _result(tmp_path / "run-result.json"), done.stdout
 
@@ -600,7 +797,113 @@ def test_a_clip_that_never_passes_keeps_the_last_attempt(tmp_path: Path) -> None
     assert verdict["passed"] is False
     assert verdict["metrics"]["wer"] > WER_MAX
     assert verdict["metrics"]["wer"] == asset["properties"]["wer"]
-    assert verdict["thresholds"] == {"wer_max": WER_MAX}
+    assert verdict["thresholds"] == {
+        "wer_max": WER_MAX,
+        "cps_es": 15.5,
+        "duration_min_ratio": 0.5,
+        "duration_max_ratio": 2.0,
+    }
+
+
+SHORT_FRAMES = int(STUB_CLIP_FRAMES * 0.3)
+LONG_FRAMES = int(STUB_CLIP_FRAMES * 2.5)
+#: The generation params one test sets, asserting the body carries them.
+PARAM_STEPS = 32
+PARAM_GUIDANCE = 3.5
+
+
+def test_a_short_clip_retries_and_keeps_the_last_attempt(tmp_path: Path) -> None:
+    """Good hearing but 0.3x duration: seeds 7, 8, 9, last kept, duration named."""
+    result, stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * MAX_TRIES, SHORT_FRAMES)
+    asset = result["assets"][0]
+    assert asset["properties"]["attempts"] == MAX_TRIES
+    assert asset["seed"] == SEED + MAX_TRIES - 1
+    assert asset["properties"]["wer"] == 0.0
+    assert "duration" in stdout
+    bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
+    assert [body["seed"] for body in bodies] == [SEED, SEED + 1, SEED + 2]
+
+
+def test_a_long_clip_retries_and_keeps_the_last_attempt(tmp_path: Path) -> None:
+    """Good hearing but 2.5x duration: seeds 7, 8, 9, last kept, duration named."""
+    result, stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * MAX_TRIES, LONG_FRAMES)
+    asset = result["assets"][0]
+    assert asset["properties"]["attempts"] == MAX_TRIES
+    assert asset["seed"] == SEED + MAX_TRIES - 1
+    assert "duration" in stdout
+
+
+def test_a_short_then_normal_clip_passes_on_the_second_attempt(tmp_path: Path) -> None:
+    """Short first, normal next: seed 8 kept, one REGENERATE, attempts 2."""
+    piece = _Piece(clip_frames=f"{SHORT_FRAMES},{STUB_CLIP_FRAMES}")
+    done = _run_piece(tmp_path, ["ready"], [TEXT, TEXT], piece=piece)
+    assert done.returncode == 0, done.stdout + done.stderr
+    asset = _result(tmp_path / "run-result.json")["assets"][0]
+    assert asset["seed"] == RETRY_SEED
+    assert asset["properties"]["attempts"] == REGEN_ATTEMPTS
+    assert "REGENERATE intro" in done.stdout
+    assert "duration" in done.stdout
+
+
+def test_generation_params_reach_the_request_only_when_set(tmp_path: Path) -> None:
+    """Set params ride the body; omitted params leave the body untouched."""
+    piece = _Piece(extra_inputs={"num-step": PARAM_STEPS, "guidance-scale": PARAM_GUIDANCE})
+    done = _run_piece(tmp_path, ["ready"], [TEXT], piece=piece)
+    assert done.returncode == 0, done.stdout + done.stderr
+    bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
+    assert len(bodies) == 1
+    assert bodies[0]["num_step"] == PARAM_STEPS
+    assert bodies[0]["guidance_scale"] == PARAM_GUIDANCE
+    asset = _result(tmp_path / "run-result.json")["assets"][0]
+    assert asset["params"]["num-step"] == PARAM_STEPS
+    assert asset["params"]["guidance-scale"] == PARAM_GUIDANCE
+
+
+def test_unset_generation_params_are_absent_from_the_request(tmp_path: Path) -> None:
+    """No piece params: the body carries neither key, params record None."""
+    _run_cycle(tmp_path, ["ready"], [TEXT])
+    bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
+    assert len(bodies) == 1
+    assert "num_step" not in bodies[0]
+    assert "guidance_scale" not in bodies[0]
+
+
+def test_verify_fails_a_bad_duration_with_good_hearing(tmp_path: Path) -> None:
+    """A 0.3x clip heard perfectly still fails verify with passed false."""
+    result, _stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * MAX_TRIES, SHORT_FRAMES)
+    assert result["assets"][0]["seed"] == SEED + MAX_TRIES - 1
+    verify_request = json.loads((tmp_path / "run-request.json").read_text(encoding="utf-8"))
+    verify_request["verb"] = "verify"
+    verify_request["assets"] = [str(tmp_path / "out" / "intro.wav")]
+    verify_path = tmp_path / "verify-duration-request.json"
+    verify_path.write_text(json.dumps(verify_request), encoding="utf-8")
+    verify_result = tmp_path / "verify-duration-result.json"
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(PACKAGE / "runner.py"),
+            "verify",
+            "--input",
+            str(verify_path),
+            "--result",
+            str(verify_result),
+        ],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(tmp_path / "stub"),
+            "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
+            "STUB_HEARD": json.dumps([TEXT]),
+        },
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    verdict = _result(verify_result)["assets"][0]
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["wer"] == 0.0
+    assert verdict["metrics"]["duration_s"] < verdict["metrics"]["expected_duration_s"]
 
 
 def test_the_stub_saw_the_piece_engine_voice_and_both_seeds(tmp_path: Path) -> None:
@@ -618,7 +921,7 @@ def test_the_stub_saw_the_piece_engine_voice_and_both_seeds(tmp_path: Path) -> N
 
 def test_an_omnivoice_piece_reaches_the_omnivoice_backend_voice(tmp_path: Path) -> None:
     """The approved narrator engine: model omnivoice on the narradora profile."""
-    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT], model="omnivoice")
+    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT], model="omnivoice", licenses=OMNI_FPS)
     asset = result["assets"][0]
     assert asset["properties"]["model"] == "omnivoice"
     assert asset["properties"]["voice"] == "narradora"
@@ -629,13 +932,14 @@ def test_an_omnivoice_piece_reaches_the_omnivoice_backend_voice(tmp_path: Path) 
     assert len(bodies) == 1
     assert bodies[0]["model"] == "omnivoice"
     assert bodies[0]["voice"] == "narradora"
+    assert _read_lines(tmp_path / "stub-logs" / "license-posts.jsonl") == []
 
 
 def test_an_omnivoice_piece_waits_for_model_status_ready_before_speaking(
     tmp_path: Path,
 ) -> None:
     """The engine imports in the background and races /health: status is the gate."""
-    _run_cycle(tmp_path, ["idle", "loading", "ready"], [TEXT], model="omnivoice")
+    _run_cycle(tmp_path, ["idle", "loading", "ready"], [TEXT], model="omnivoice", licenses=OMNI_FPS)
     polls = [str(state) for state in _read_lines(tmp_path / "stub-logs" / "polls.jsonl")]
     assert polls == ["idle", "loading", "ready"]
 
@@ -647,15 +951,20 @@ CLONE_PROFILES = [{"id": CLONE_ID, "name": "jheison", "kind": "clone"}]
 
 def test_a_clone_piece_speaks_the_local_profile_with_cosyvoice(tmp_path: Path) -> None:
     """`voicestudio.clone` picks the installed profile and the cosyvoice engine."""
-    result, _stdout = _run_cycle(
+    done = _run_piece(
         tmp_path,
         ["ready"],
         [TEXT],
-        model="cosyvoice",
-        capability="voicestudio.clone",
-        voice=CLONE_ID,
-        profiles=CLONE_PROFILES,
+        piece=_Piece(
+            model="cosyvoice",
+            capability="voicestudio.clone",
+            voice=CLONE_ID,
+            profiles=CLONE_PROFILES,
+        ),
     )
+    assert done.returncode == 0, done.stdout + done.stderr
+    result = _result(tmp_path / "run-result.json")
+    _stdout = done.stdout
     asset = result["assets"][0]
     assert asset["properties"]["model"] == "cosyvoice"
     assert asset["properties"]["voice"] == CLONE_ID
@@ -690,6 +999,53 @@ def test_a_clone_profile_not_installed_is_refused_naming_the_spec(tmp_path: Path
     gets = _read_lines(tmp_path / "stub-logs" / "gets.jsonl")
     assert [entry["path"] for entry in gets] == ["/profiles"]
     assert _read_lines(tmp_path / "stub-logs" / "bodies.jsonl") == []
+
+
+def test_a_clone_piece_refuses_a_profile_saved_without_its_transcript(
+    tmp_path: Path,
+) -> None:
+    """`run` refuses an empty ref_text before any engine work or synthesis POST."""
+    rows = [{"id": CLONE_ID, "name": "jheison", "kind": "clone", "ref_text": ""}]
+    done = _run_piece(
+        tmp_path,
+        ["ready"],
+        [TEXT],
+        piece=_Piece(
+            model="cosyvoice", capability="voicestudio.clone", voice=CLONE_ID, profiles=rows
+        ),
+    )
+    output = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert CLONE_ID in output
+    assert "no reference transcript" in output
+    assert "voicestudio.profile" in output
+    gets = [entry["path"] for entry in _read_lines(tmp_path / "stub-logs" / "gets.jsonl")]
+    assert "/engines/sidecar/cosyvoice/install/status" not in gets
+    assert _read_lines(tmp_path / "stub-logs" / "bodies.jsonl") == []
+
+
+def test_a_clone_profile_saved_without_its_transcript_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row with an empty ref_text names the voice and the profile recipe."""
+    module = _import_runner(monkeypatch, tmp_path)
+    rows = [{"id": CLONE_ID, "name": "jheison", "kind": "clone", "ref_text": ""}]
+    monkeypatch.setattr(module, "_profile_rows", lambda _url: rows)
+    with pytest.raises(ValueError, match=CLONE_ID) as caught:
+        module._check_clone_voice("http://127.0.0.1:3900", CLONE_ID)
+    assert "voicestudio.profile" in str(caught.value)
+
+
+def test_a_clone_profile_with_its_transcript_is_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row with a non-empty ref_text passes; a row without the key passes too."""
+    module = _import_runner(monkeypatch, tmp_path)
+    heard = [{"id": CLONE_ID, "name": "jheison", "kind": "clone", "ref_text": "hola"}]
+    monkeypatch.setattr(module, "_profile_rows", lambda _url: heard)
+    module._check_clone_voice("http://127.0.0.1:3900", CLONE_ID)
+    monkeypatch.setattr(module, "_profile_rows", lambda _url: CLONE_PROFILES)
+    module._check_clone_voice("http://127.0.0.1:3900", CLONE_ID)
 
 
 def test_a_broken_profile_listing_is_not_reported_as_a_missing_profile(
@@ -808,7 +1164,7 @@ def test_the_written_clip_is_a_real_wav_from_the_backend(tmp_path: Path) -> None
         assert reader.getnframes() == CLIP_FRAMES
     properties = result["assets"][0]["properties"]
     assert properties["sample_rate_hz"] == RATE_HZ
-    assert properties["duration_s"] == DURATION_S
+    assert properties["duration_s"] == round(DURATION_S, 3)
     assert properties["transcript"] == TEXT
     assert result["tool"]["name"] == "VoiceStudio"
 
@@ -860,16 +1216,27 @@ def test_numbers_folds_like_the_fold_rule_and_tildes_strip() -> None:
     assert numbers.words("2026", "es") == ["dos", "mil", "veintiseis"]
 
 
+def _import_preflight() -> Any:
+    """The preflight module by path: stdlib only, no runner SDK needed."""
+    spec = importlib.util.spec_from_file_location(
+        "voicestudio_preflight_cycle", PACKAGE / "preflight.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_a_persistently_idle_backend_proceeds_after_the_grace(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Nothing preloads for the whole grace: idle is then "nothing to preload"."""
-    module = _import_runner(monkeypatch, tmp_path)
-    monkeypatch.setattr(module, "READY_IDLE_GRACE_S", 0.3)
-    monkeypatch.setattr(module, "READY_POLL_S", 0.05)
+    preflight = _import_preflight()
+    monkeypatch.setattr(preflight, "READY_IDLE_GRACE_S", 0.3)
+    monkeypatch.setattr(preflight, "READY_POLL_S", 0.05)
     process, url, _files = _backend(tmp_path, ["idle"])
     try:
-        detail = module._wait_ready(url)
+        detail = preflight._wait_ready(url)
     finally:
         process.terminate()
         process.wait(timeout=10)
@@ -1092,137 +1459,9 @@ def test_a_broken_nvidia_smi_fails_gpu_and_vram_with_the_fix(tmp_path: Path) -> 
         assert checks[name]["fix"] == "install the NVIDIA driver"  # type: ignore[index]
 
 
-def _import_engines() -> Any:
-    """The provisioning helpers as their own module, stubbed per test."""
-    spec = importlib.util.spec_from_file_location(
-        "voicestudio_engines_unit", PACKAGE / "engines.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_an_already_installed_engine_returns_without_posting(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Status first: ``installed`` true means no POST and no wait."""
-    engines = _import_engines()
-
-    def fail_post(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("no POST when the engine is installed")
-
-    monkeypatch.setattr(
-        engines,
-        "_fetch_json",
-        lambda *_args, **_kwargs: {"installed": True, "install_dir": "/d/voxcpm2"},
-    )
-    monkeypatch.setattr(engines, "_post_json", fail_post)
-    assert engines._ensure_engine("http://127.0.0.1:3900", "voxcpm2") is None
-
-
-def test_a_missing_engine_installs_then_polls_to_installed(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Not installed: one POST, progress on each state change, return on installed."""
-    engines = _import_engines()
-    starting = [
-        {"id": "preflight", "state": "running", "detail": None},
-        {"id": "fetch_source", "state": "pending", "detail": None},
-    ]
-    fetching = [
-        {"id": "preflight", "state": "done", "detail": "uv found, disk space OK"},
-        {"id": "fetch_source", "state": "running", "detail": None},
-    ]
-    statuses = [
-        {"installed": False, "job": {"state": "running", "steps": starting}},
-        {"installed": False, "job": {"state": "running", "steps": starting}},
-        {"installed": False, "job": {"state": "running", "steps": fetching}},
-        {"installed": True, "install_dir": "/d/voxcpm2", "job": {"state": "succeeded"}},
-    ]
-    posts: list[tuple[object, ...]] = []
-
-    def scripted_fetch(*_args: object, **_kwargs: object) -> dict[str, object]:
-        return dict(statuses.pop(0))
-
-    def record_post(*args: object, **_kwargs: object) -> dict[str, object]:
-        posts.append(args)
-        return {}
-
-    monkeypatch.setattr(engines, "_fetch_json", scripted_fetch)
-    monkeypatch.setattr(engines, "_post_json", record_post)
-    monkeypatch.setattr(engines, "ENGINE_POLL_S", 0.0)
-    assert engines._ensure_engine("http://127.0.0.1:3900", "voxcpm2") is None
-    assert len(posts) == 1
-    progress = capsys.readouterr().err
-    assert "voicestudio: installing voxcpm2: running preflight" in progress
-    assert "voicestudio: installing voxcpm2: running fetch_source" in progress
-
-
-def test_a_409_names_the_machine_as_unservable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """409 on POST: the host cannot serve the engine, with the backend's sentence."""
-    engines = _import_engines()
-    monkeypatch.setattr(
-        engines, "_fetch_json", lambda *_args, **_kwargs: {"installed": False, "job": {}}
-    )
-
-    def conflict(*_args: object, **_kwargs: object) -> object:
-        raise engines._HttpError(
-            engines.HTTP_CONFLICT, json.dumps({"detail": "no CUDA on this host"})
-        )
-
-    monkeypatch.setattr(engines, "_post_json", conflict)
-    with pytest.raises(RuntimeError) as caught:
-        engines._ensure_engine("http://127.0.0.1:3900", "cosyvoice")
-    assert "cosyvoice: VoiceStudio cannot install it on this machine" in str(caught.value)
-    assert "no CUDA on this host" in str(caught.value)
-
-
-def test_a_job_error_raises_with_error_and_remediation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A failed install job carries what broke and what settles it."""
-    engines = _import_engines()
-    status = {
-        "installed": False,
-        "job": {
-            "state": "failed",
-            "steps": ["fetch"],
-            "error": "disk full",
-            "remediation": "free 10 GB",
-        },
-    }
-    monkeypatch.setattr(engines, "_fetch_json", lambda *_args, **_kwargs: status)
-    monkeypatch.setattr(engines, "_post_json", lambda *_args, **_kwargs: {})
-    monkeypatch.setattr(engines, "ENGINE_POLL_S", 0.0)
-    with pytest.raises(RuntimeError) as caught:
-        engines._ensure_engine("http://127.0.0.1:3900", "voxcpm2")
-    assert "disk full" in str(caught.value)
-    assert "free 10 GB" in str(caught.value)
-
-
-def test_an_install_that_never_finishes_raises_and_resumes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A patched clock past the budget: the run fails, the next run resumes the job."""
-    engines = _import_engines()
-    status = {"installed": False, "job": {"state": "running", "steps": ["fetch"]}}
-    monkeypatch.setattr(engines, "_fetch_json", lambda *_args, **_kwargs: status)
-    monkeypatch.setattr(engines, "_post_json", lambda *_args, **_kwargs: {})
-    monkeypatch.setattr(engines, "ENGINE_POLL_S", 0.0)
-    ticks = [1000.0, 1000.0 + 6000.0]
-    monkeypatch.setattr(engines.time, "monotonic", lambda: ticks.pop(0))
-    with pytest.raises(RuntimeError) as caught:
-        engines._ensure_engine("http://127.0.0.1:3900", "voxcpm2")
-    assert "install not finished after 5400 s" in str(caught.value)
-    assert "facet run again resumes it" in str(caught.value)
-
-
 def test_an_omnivoice_run_never_touches_the_sidecar_endpoints(tmp_path: Path) -> None:
     """``omnivoice`` is in-process: no status check, no install POST."""
-    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT], model="omnivoice")
+    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT], model="omnivoice", licenses=OMNI_FPS)
     assert result["assets"][0]["properties"]["model"] == "omnivoice"  # type: ignore[index]
     gets = _read_lines(tmp_path / "stub-logs" / "gets.jsonl")
     assert all("/engines/" not in entry["path"] for entry in gets)

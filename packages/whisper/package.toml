@@ -1,5 +1,5 @@
 name = "whisper"
-version = "0.1.5"
+version = "0.3.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "SYSTRAN (faster-whisper) · OpenAI (Whisper model)"
@@ -18,8 +18,8 @@ entry = "runner.py"
 
 [requirements]
 gpu = false
-ram_gb = 3
-disk_gb = 1
+ram_gb = 6
+disk_gb = 6
 exclusive = true
 platforms = ["linux"]
 
@@ -61,6 +61,26 @@ commercial_use = true
 requires_acceptance = false
 terms_url = "https://huggingface.co/Systran/faster-whisper-small"
 
+[[models]]
+id = "faster-whisper-medium-transcribe"
+hf_repo = "Systran/faster-whisper-medium"
+revision = "08e178d48790749d25932bbc082711ddcfdfbc4f"
+bytes = 1530571735
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Systran/faster-whisper-medium"
+
+[[models]]
+id = "faster-whisper-large-v3-transcribe"
+hf_repo = "Systran/faster-whisper-large-v3"
+revision = "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+bytes = 3090835702
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Systran/faster-whisper-large-v3"
+
 [capabilities.transcribe]
 summary = "Transcript, subtitles and timed words from an audio file on CPU, checked by confidence and optional reference text"
 kind = "text"
@@ -79,15 +99,25 @@ values = ["auto", "es", "en"]
 default = "auto"
 description = "Spoken language; auto detects it, es and en name it."
 
+[capabilities.transcribe.inputs.model]
+type = "enum"
+values = ["small", "medium", "large-v3"]
+default = "small"
+description = "Whisper model size; small is the default, medium and large-v3 are the larger models for noisier recordings."
+
 [capabilities.transcribe.inputs.name]
 type = "string"
 required = true
 pattern = "^[a-z0-9][a-z0-9-]*$"
-description = "Asset base name: writes <name>.txt, <name>.srt and <name>.json."
+description = "Asset base name of lowercase letters, digits and hyphens, starting with a letter or a digit (s02-audio-final, not S02-audio-final); writes <name>.txt, <name>.srt and <name>.json."
 
 [capabilities.transcribe.inputs.expect-text]
 type = "string"
 description = "What was said, when known; the word error rate is measured against it."
+
+[capabilities.transcribe.inputs.glossary]
+type = "string"
+description = "Names and terms spelled as they should appear, at most 400 characters; they bias the model's spelling, not what it hears."
 
 [capabilities.transcribe.verify]
 thresholds = { min_avg_logprob = -1.0, max_no_speech_share = 0.2, wer_max = 0.10 }

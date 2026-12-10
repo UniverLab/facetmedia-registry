@@ -1,0 +1,7 @@
+capability = "hyperframes.render"
+
+[inputs]
+composition = "motion-push/composition"
+prompt = "A slow push in over a still plate for the whole scene"
+seed = 0
+fps = 24

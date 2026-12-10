@@ -42,7 +42,8 @@ first and rejects the second — a waveform of 600 bins instead of 1200, a
 negative hole diameter, a `fields` value that is a list. A new kind adds the
 pair: `cad.json` is the lab's escuadra with two holes and its two views,
 `audio.json` a 9.6 s narration with its word alignment, `video.json` the lab's
-two-second fog clip, `generic.json` a short `text` asset.
+two-second fog clip, `post.json` a two-post text-only thread, `generic.json`
+a short `text` asset.
 
 ## Common fields
 
@@ -72,6 +73,9 @@ two-second fog clip, `generic.json` a short `text` asset.
 - `silences[].start_s`: silence start in seconds, >= 0.
 - `silences[].end_s`: silence end in seconds, >= 0.
 - `clipped_samples`: samples at or above -0.1 dBFS, integer >= 0.
+- `cut`: cut times, optional, for a capability that trims (convert).
+- `cut.requested`: the cut the piece wrote, `{start_s, end_s}` (either null).
+- `cut.applied`: the cut the run wrote, after snapping to words when a transcript was given.
 - `speech`: narration speech data, optional, for narration assets.
 - `speech.text`: reference narration text.
 - `speech.transcript`: recognised transcript of the narration.
@@ -102,6 +106,20 @@ two-second fog clip, `generic.json` a short `text` asset.
 - `drawing.audit`: drawing audit result.
 - `drawing.audit.errors`: audit error count, integer >= 0.
 - `drawing.audit.fixes`: audit fix count, integer >= 0.
+- `extrude`: extruded model facts, optional, when the asset has an extrude JSON.
+- `extrude.name`: asset base name.
+- `extrude.units`: model units, always `m`.
+- `extrude.total_volume_m3`: total mesh volume in cubic metres, >= 0.
+- `extrude.bbox_m`: overall bounding box [dx, dy, dz] in metres, null when empty.
+- `extrude.bounds_m`: overall bounds [xmin, ymin, zmin, xmax, ymax, zmax] in metres, null when empty.
+- `extrude.layers`: per-layer model facts.
+- `extrude.layers[].layer`: layer name.
+- `extrude.layers[].polygons`: region polygon count, integer >= 0.
+- `extrude.layers[].area_m2`: solid area in square metres, >= 0.
+- `extrude.layers[].volume_m3`: mesh volume in cubic metres, >= 0.
+- `extrude.layers[].bbox_m`: layer bounding box [dx, dy, dz] in metres.
+- `extrude.layers[].bounds_m`: layer bounds [xmin, ymin, zmin, xmax, ymax, zmax] in metres.
+- `extrude.warnings`: ignored entities, unmatched polygons and unused openings.
 - `views`: rendered views beside the asset, at least one.
 - `views[].file`: view file beside the asset (PNG/SVG).
 - `views[].label`: view label.
@@ -123,4 +141,29 @@ two-second fog clip, `generic.json` a short `text` asset.
 - `height`: clip height in pixels, integer >= 1.
 - `length`: frame count at the clip's frame rate, integer >= 1.
 - `fps`: frame rate in frames per second, integer >= 1.
+- `cut`: trim times, optional, for a capability that trims (transcode).
+- `cut.requested`: the trim the piece wrote, `{start_s, end_s}` (either null).
+- `cut.applied`: the trim the run wrote, after snapping to words when a transcript was given.
+
+## Post fields
+
+- `network`: the network the posts went to.
+- `account`: the account that sent them.
+- `state`: the state the network holds the posts in, one of `published`, `draft`,
+  `private`, `scheduled`, `unknown`.
+- `images`: every media file the posts carried, relative to the receipt; empty
+  for a text-only post or thread. facet serves exactly these names from the
+  receipt's directory, so a path that is absolute or climbs out with `..`
+  never reaches the viewer.
+- `posts`: the posts, in thread order, at least one.
+- `posts[].text`: the post's text, the only place it lives.
+- `posts[].url`: the post's public URL.
+- `posts[].media`: the media this post carried, in order.
+- `posts[].media[].file`: an entry of `images`.
+- `posts[].media[].alt`: the alt text the network holds, null when it has none.
+
+The receipt keeps only `{id, url}` per post; this preview is where the text and
+its media are read. `scripts/check-previews.py` cannot prove an entry of
+`images` exists or that a media `file` is one of them: a test beside the
+package's fixture does.
 

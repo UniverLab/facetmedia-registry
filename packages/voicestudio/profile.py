@@ -47,7 +47,7 @@ SILENCE_DBFS: Final[float] = -160.0
 #: Endpoint and multipart field the backend expects (ref_audio, not ref-audio).
 PROFILES_PATH: Final[str] = "/profiles"
 REF_FIELD: Final[str] = "ref_audio"
-#: A clone save transcribes the reference server-side; generous, but bounded.
+#: A clone save posts the reference and its transcript; generous, but bounded.
 PROFILE_TIMEOUT_S: Final[float] = 300.0
 
 
@@ -65,6 +65,7 @@ def post_profile(
     name: str,
     audio: bytes,
     *,
+    ref_text: str,
     instruct: str = "",
     language: str = "es",
 ) -> dict[str, Any]:
@@ -72,12 +73,15 @@ def post_profile(
     clean = name.strip()
     if not clean:
         raise RuntimeError("A voice profile needs a name.")
+    text = ref_text.strip()
+    if not text:
+        raise RuntimeError("A voice profile needs the reference transcript (ref_text).")
     fields = {
         "name": clean,
         "kind": "clone",
         "language": language,
         "instruct": instruct,
-        "ref_text": "",
+        "ref_text": text,
     }
     body, content_type = _multipart(fields, "reference.wav", audio)
     request = urllib.request.Request(

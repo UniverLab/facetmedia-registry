@@ -2,7 +2,8 @@
 
 Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
 environment at pull): ``run`` transcribes the audio with faster-whisper
-``small`` on CPU and writes the transcript, the subtitles and the timed JSON
+on CPU — ``small`` by default, ``medium`` or ``large-v3`` when the piece
+asks — and writes the transcript, the subtitles and the timed JSON
 sidecar; ``verify`` judges the transcript by the model's own confidence and,
 when the piece carries the reference text, by the word error rate against it;
 ``preview`` writes the generic preview file; ``doctor`` checks the tool at
@@ -35,8 +36,12 @@ from facet_runner_sdk import Request, Runner
 
 runner = Runner()
 
-#: The manifest's model id and what verify measured with, named for the record.
-MODEL_ID = "faster-whisper-small-transcribe"
+#: The manifest's model ids, one per ``model`` input value.
+MODEL_IDS = {
+    "small": "faster-whisper-small-transcribe",
+    "medium": "faster-whisper-medium-transcribe",
+    "large-v3": "faster-whisper-large-v3-transcribe",
+}
 VERIFIER = "faster-whisper-small@536b0662"
 #: The tool is pinned by the manifest and the lock.
 TOOL = {"name": "faster-whisper", "version": "1.2.1"}
@@ -53,6 +58,8 @@ THRESHOLDS = {
 }
 #: ``language`` values that let the model detect the language itself.
 AUTO_LANGUAGES = frozenset({"", "auto"})
+#: The glossary is a prompt, so it stays well inside Whisper's prompt window.
+GLOSSARY_LIMIT = 400
 #: Imports the doctor proves, with the distribution each comes from.
 DOCTOR_IMPORTS = (
     ("faster_whisper", "faster-whisper"),
@@ -69,22 +76,39 @@ def _manifest() -> dict[str, Any]:
     return tomllib.loads((Path(__file__).parent / "package.toml").read_text(encoding="utf-8"))
 
 
-def _model(req: Request) -> Any:
-    """faster-whisper small on CPU int8, loaded once per verb that needs it."""
+def _model_name(params: Mapping[str, Any]) -> str:
+    """The piece's ``model`` input, defaulted to ``small``."""
+    return str(params.get("model") or "small")
+
+
+def _model_id(params: Mapping[str, Any]) -> str:
+    """The manifest model id the piece's ``model`` input names; small by default."""
+    return MODEL_IDS[_model_name(params)]
+
+
+def _model(req: Request, model_id: str) -> Any:
+    """The named faster-whisper model on CPU int8, loaded once per verb."""
     faster_whisper = importlib.import_module("faster_whisper")
     return faster_whisper.WhisperModel(
-        str(req.model_path(MODEL_ID)), device="cpu", compute_type="int8"
+        str(req.model_path(model_id)), device="cpu", compute_type="int8"
     )
 
 
-def _transcribe(model: Any, path: Path, language: str) -> tuple[list[dict[str, Any]], Any]:
-    """The audio's segments and info: beam 5, VAD and word timestamps on."""
+def _transcribe(
+    model: Any, path: Path, language: str, glossary: str | None = None
+) -> tuple[list[dict[str, Any]], Any]:
+    """The audio's segments and info: beam 5, VAD and word timestamps on.
+
+    ``glossary`` reaches the model as its ``initial_prompt``, which biases the
+    spelling of the words it hears; ``None`` leaves the call as it was.
+    """
     segments, info = model.transcribe(
         str(path),
         language=None if language in AUTO_LANGUAGES else language,
         beam_size=5,
         vad_filter=True,
         word_timestamps=True,
+        initial_prompt=glossary,
     )
     return [_segment(segment) for segment in segments], info
 
@@ -116,16 +140,20 @@ def run(req: Request) -> dict[str, Any]:
     audio = Path(str(params["audio"]))
     name = str(params["name"])
     language = str(params.get("language", "auto"))
-    segments, info = _transcribe(_model(req), audio, language)
+    glossary = _glossary(params)
+    model = _model_name(params)
+    model_id = _model_id(params)
+    segments, info = _transcribe(_model(req, model_id), audio, language, glossary)
     transcript = "\n".join(str(segment["text"]).strip() for segment in segments).strip()
     sidecar = formats.to_json(
         str(info.language),
         float(info.language_probability),
         float(info.duration or 0.0),
         segments,
+        model,
     )
     _write(req.out_dir, name, transcript, formats.to_srt(segments), sidecar)
-    return {"tool": dict(TOOL), "assets": _assets(params, segments, sidecar, audio)}
+    return {"tool": dict(TOOL), "assets": _assets(params, segments, sidecar, audio, model)}
 
 
 def _write(out_dir: Path, name: str, transcript: str, srt: str, sidecar: dict[str, Any]) -> None:
@@ -142,6 +170,7 @@ def _assets(
     segments: Sequence[Mapping[str, Any]],
     sidecar: Mapping[str, Any],
     audio: Path,
+    model: str,
 ) -> list[dict[str, Any]]:
     """The transcript, the subtitles and the sidecar, each with its record data."""
     name = str(params["name"])
@@ -151,11 +180,12 @@ def _assets(
         "duration_s": sidecar["duration_s"],
         "segments": len(segments),
         "words": _word_count(segments),
+        "model": model,
     }
     shared = {
         "name": name,
         "properties": properties,
-        "params": _params(params),
+        "params": _params(params, model),
         "seed": None,
         "inputs": [str(audio)],
     }
@@ -166,17 +196,38 @@ def _assets(
     ]
 
 
-def _params(params: Mapping[str, Any]) -> dict[str, Any]:
+def _params(params: Mapping[str, Any], model: str) -> dict[str, Any]:
     """The piece's fields under their manifest names, reference text included."""
     resolved = {
         "audio": str(params["audio"]),
         "language": str(params.get("language", "auto")),
+        "model": model,
         "name": str(params["name"]),
     }
     expect = _expect_text(params)
     if expect is not None:
         resolved["expect-text"] = expect
+    glossary = _glossary(params)
+    if glossary is not None:
+        resolved["glossary"] = glossary
     return resolved
+
+
+def _glossary(params: Mapping[str, Any]) -> str | None:
+    """The names and terms that bias the spelling; ``None`` when absent.
+
+    Over the limit is a hard error: the glossary is a prompt, and a caller
+    that bloats it is asking for a silently truncated one.
+    """
+    value = params.get("glossary")
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if len(text) > GLOSSARY_LIMIT:
+        raise ValueError(f"glossary is {len(text)} characters, over the {GLOSSARY_LIMIT} limit")
+    return text
 
 
 def _expect_text(params: Mapping[str, Any]) -> str | None:
@@ -307,6 +358,7 @@ def _metrics(
         "words": words,
         "words_per_minute": round(words / minutes) if minutes else 0,
         "wer": wer,
+        "model": str(sidecar.get("model") or "small"),
     }
 
 
@@ -397,6 +449,7 @@ def _preview_data(path: Path, expect: str | None, requested: str) -> dict[str, A
         "no_speech_share": metrics["no_speech_share"],
         "words_per_minute": metrics["words_per_minute"],
         "wer": metrics["wer"],
+        "model": metrics["model"],
     }
     return {"preview": 1, "kind": "text", "summary": _summary(fields), "fields": fields}
 
@@ -487,7 +540,7 @@ def _doctor_transcribe(req: Request) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "doctor.wav"
             _write_silence(path)
-            segments, _info = _transcribe(_model(req), path, "auto")
+            segments, _info = _transcribe(_model(req, _model_id(req.inputs)), path, "auto")
     except Exception as exc:  # catch-all: the check reports, the verb survives
         elapsed = time.monotonic() - started
         return _doctor_verdict(

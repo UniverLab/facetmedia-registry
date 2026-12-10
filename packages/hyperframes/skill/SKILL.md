@@ -56,15 +56,17 @@ composition layout and the offline/runner split are in
 `references/composition.md`.
 
 Every capability ships a runnable sample under `examples/`: `render.toml` and
-`loop.toml` share `basic/composition`, and the other four use
-`<capability>/composition` with their inputs beside the piece file.
+`loop.toml` share `basic/composition`, the motion recipes are the extra render
+pieces `motion-words/composition` and `motion-push/composition`, and the other
+four use `<capability>/composition` with their inputs beside the piece file.
 
 ## Timeline rules
 
 Animation lives in one paused `gsap.timeline()` registered in
 `window.__timelines`, keyed by the composition's `data-composition-id`. The
 render seeks each frame by time, so counters tween `textContent` with `snap`,
-never `onUpdate`. See `references/timeline.md` for the snippets.
+never `onUpdate`. See `references/timeline.md` for the snippets, including
+`## Motion recipes`.
 
 ### hyperframes.render
 
@@ -300,6 +302,14 @@ the composition-side half of the check, never a replacement for it.
 - Pace to the length of the idea: a three-second idea gets short beats, not the
   rhythm of a twelve-second one.
 
+### Keep the scene moving
+
+No scene stands still for more than three seconds: at least one element keeps
+moving through the whole scene, from its first frame to its last. Check this
+on the scene's timeline — the last tween's end against `data-duration` —
+never by eye. Copy `examples/motion-words` for the word-by-word reveal,
+`examples/motion-push` for the slow push.
+
 ### Cause every transition
 
 A transition is caused by something already on screen — a button that zooms
@@ -312,6 +322,14 @@ scenes that have nothing to do with each other.
 Count holds in frames, never in odd fractions of a second: a hold of 0.067 s at
 15 fps drifts across the frame grid and steps unevenly. Seed every random
 offset so the same piece renders the same way twice.
+
+### Lock the visual grammar before coding scenes
+
+Define a token palette and one visual grammar before writing scene markup or
+tweens so colours, stroke weights and spacing stay consistent across cuts.
+Drive any procedural motion or particles from seeded deterministic randomness
+so re-renders match bit-for-bit, and keep surfaces clean — avoid
+muddy drop shadows or cluttered frames that compete with the focal beat.
 
 ### Write the brief so the motion survives
 
@@ -339,7 +357,9 @@ every composition here is a `gsap.timeline({ paused: true })`.
 
 `verify` probes the MP4 with `ffprobe`: a video stream with positive width,
 height, frame count and frame rate passes, and a `narrated` or `character`
-asset additionally needs an audio stream. For those two it also measures
+asset additionally needs an audio stream. It also runs the pinned tool's
+`lint --json` on the source composition: it fails when `errorCount` is above
+0, naming each error finding's code and location. For those two it also measures
 integrated loudness and true peak with the pinned `ffmpeg`, adds both to the
 metrics, and passes only within ±1 LU of `target-lufs` with true peak at or
 below -0.5 dBTP. `preview` writes the video kind's
@@ -350,6 +370,8 @@ timelines before the render. A person then watches the clip.
 The approved examples ship in `examples/`:
 
 - `render` and `loop`: `basic/composition` (`render.toml`, `loop.toml`).
+- `render` motion recipes: `motion-words/composition` (`motion-words.toml`),
+  `motion-push/composition` (`motion-push.toml`).
 - `diagram`: `diagram/` (`diagram.toml`).
 - `turntable`: `turntable/` (`turntable.toml`).
 - `character`: `character/` (`character.toml`).

@@ -324,6 +324,7 @@ def _profile_inputs(ref: Path, name: str = "jheison") -> dict[str, Any]:
     return {
         "name": name,
         "ref-audio": str(ref),
+        "ref-text": "  La hipótesis se sostuvo.  ",
         "instruct": "female, low pitch",
         "language": "es",
     }
@@ -394,16 +395,24 @@ def test_the_run_writes_the_receipt_with_the_returned_profile_id(
     assert asset["kind"] == "text"
     assert asset["mime"] == "application/json"
     assert asset["properties"]["profile_id"] == PROFILE_ID
+    assert asset["properties"]["ref_text"] == "La hipótesis se sostuvo."
+    assert asset["properties"]["ref_text_source"] == "given"
     assert asset["params"]["name"] == "jheison"
     assert asset["params"]["language"] == "es"
     receipt = json.loads((out / "jheison.profile.json").read_text(encoding="utf-8"))
-    assert receipt == {"id": PROFILE_ID, "name": "jheison", "language": "es"}
+    assert receipt == {
+        "id": PROFILE_ID,
+        "name": "jheison",
+        "language": "es",
+        "ref_text": "La hipótesis se sostuvo.",
+        "ref_text_source": "given",
+    }
 
 
 def test_the_post_carries_the_backend_contract_fields(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: _Backend
 ) -> None:
-    """kind=clone, language, ref_text="" and the ref_audio file part, once."""
+    """kind=clone, language, the trimmed ref_text and the ref_audio file part."""
     monkeypatch.setenv("FACET_SERVER_URL", backend.url)
     module = _import_runner(monkeypatch, tmp_path)
     _run_profile(module, backend, tmp_path)
@@ -412,11 +421,71 @@ def test_the_post_carries_the_backend_contract_fields(
     assert fields["name"] == "jheison"
     assert fields["kind"] == "clone"
     assert fields["language"] == "es"
-    assert fields["ref_text"] == ""
+    assert fields["ref_text"] == "La hipótesis se sostuvo."
     assert fields["instruct"] == "female, low pitch"
     audio = backend.posts[0]["files"]["ref_audio"]
     assert audio.startswith(b"RIFF")
     assert _wav_seconds(io.BytesIO(audio)) == pytest.approx(VALID_SECONDS, abs=0.05)
+
+
+def test_an_empty_ref_text_is_transcribed_and_posted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    backend: _Backend,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """No ref-text: the runner transcribes the reference and posts that."""
+    monkeypatch.setenv("FACET_SERVER_URL", backend.url)
+    module = _import_runner(monkeypatch, tmp_path)
+    monkeypatch.setattr(module, "_whisper", lambda _req: object())
+    monkeypatch.setattr(module, "_transcribe", lambda _model, _wav, _lang: " texto transcrito ")
+    take = _write_wav(tmp_path / "take.wav", VALID_SECONDS)
+    out = tmp_path / "out"
+    out.mkdir()
+    inputs = _profile_inputs(take)
+    inputs["ref-text"] = ""
+    result = module.run(_request(module.PROFILE_CAPABILITY, inputs, out))
+    assert len(backend.posts) == 1
+    assert backend.posts[0]["fields"]["ref_text"] == "texto transcrito"
+    assert result["assets"][0]["properties"]["ref_text_source"] == "transcribed"
+    receipt = json.loads((out / "jheison.profile.json").read_text(encoding="utf-8"))
+    assert receipt["ref_text"] == "texto transcrito"
+    assert receipt["ref_text_source"] == "transcribed"
+    printed = capsys.readouterr().out
+    assert "transcribed" in printed
+    assert "texto transcrito" in printed
+
+
+def test_an_unintelligible_reference_fails_before_any_post(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: _Backend
+) -> None:
+    """An empty transcript refuses the run: no POST, no receipt file."""
+    monkeypatch.setenv("FACET_SERVER_URL", backend.url)
+    module = _import_runner(monkeypatch, tmp_path)
+    monkeypatch.setattr(module, "_whisper", lambda _req: object())
+    monkeypatch.setattr(module, "_transcribe", lambda _model, _wav, _lang: "  ")
+    take = _write_wav(tmp_path / "take.wav", VALID_SECONDS)
+    out = tmp_path / "out"
+    out.mkdir()
+    inputs = _profile_inputs(take)
+    inputs["ref-text"] = ""
+    with pytest.raises(RuntimeError, match="no recognisable speech"):
+        module.run(_request(module.PROFILE_CAPABILITY, inputs, out))
+    assert backend.posts == []
+    assert list(out.iterdir()) == []
+
+
+def test_post_profile_refuses_an_empty_reference_transcript(backend: _Backend) -> None:
+    """post_profile with a blank ref_text raises before any POST."""
+    spec = importlib.util.spec_from_file_location(
+        "voicestudio_profile_unit", PACKAGE / "profile.py"
+    )
+    assert spec is not None and spec.loader is not None
+    profile_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(profile_module)
+    with pytest.raises(RuntimeError, match="reference transcript"):
+        profile_module.post_profile(backend.url, "jheison", b"RIFF", ref_text="  ")
+    assert backend.posts == []
 
 
 def test_a_relative_ref_audio_resolves_against_the_piece_dir(
@@ -566,7 +635,9 @@ def test_no_sample_bytes_land_beside_the_piece_or_in_the_package(
     assert not shipped
     assert not list(PACKAGE.rglob("*.profile.json"))
     receipt = json.loads((out / "jheison.profile.json").read_text(encoding="utf-8"))
-    assert set(receipt) == {"id", "name", "language"}
+    assert set(receipt) == {"id", "name", "language", "ref_text", "ref_text_source"}
+    assert receipt["ref_text"] == "La hipótesis se sostuvo."
+    assert receipt["ref_text_source"] == "given"
     assert result["assets"][0]["file"] == "jheison.profile.json"
 
 

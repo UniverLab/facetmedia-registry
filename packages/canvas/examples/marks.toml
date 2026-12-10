@@ -1,0 +1,6 @@
+capability = "canvas.marks"
+
+[inputs]
+review = "sample.review.json"
+round = 1
+name = "sample"

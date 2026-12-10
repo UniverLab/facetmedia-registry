@@ -51,6 +51,17 @@ function silenceText(silences) {
   return silences.map((silence) => `${silence.start_s}–${silence.end_s} s`).join(", ");
 }
 
+/** The cut as `requested → applied`, when the preview records one. */
+function cutText(cut) {
+  const start = (value) => (value === null || value === undefined ? "—" : `${value} s`);
+  const requested = cut.requested ?? {};
+  const applied = cut.applied ?? {};
+  const asked = `${start(requested.start_s)}–${start(requested.end_s)}`;
+  const wrote = `${start(applied.start_s)}–${start(applied.end_s)}`;
+  if (asked === wrote) return asked;
+  return `${asked} → ${wrote}`;
+}
+
 function statRows(preview, record) {
   const lufs = preview.loudness ?? {};
   const rows = [
@@ -65,6 +76,7 @@ function statRows(preview, record) {
     ["clipped samples", String(preview.clipped_samples ?? 0)],
     ["silences", silenceText(preview.silences ?? [])],
   );
+  if (preview.cut) rows.push(["cut", cutText(preview.cut)]);
   return rows;
 }
 

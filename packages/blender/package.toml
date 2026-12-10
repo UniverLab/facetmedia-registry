@@ -1,5 +1,5 @@
 name = "blender"
-version = "0.1.4"
+version = "0.1.9"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Blender project (Blender Foundation)"
@@ -198,3 +198,157 @@ description = "Pinned resolution; the lab default applies when omitted (2k for s
 
 [capabilities.assets.preview]
 viewer = "generic"
+
+[capabilities.views]
+summary = "Named cameras over an OBJ or GLB model, in clay or colour, without writing a Blender script (aerial, pedestrian, axo and camera views)"
+kind = "image"
+
+[capabilities.views.i18n.es]
+summary = "Cámaras nombradas sobre un modelo OBJ o GLB, en clay o color, sin escribir un script de Blender (vistas aérea, peatonal, axonométrica y de cámara)"
+
+[capabilities.views.inputs.model]
+type = "path"
+required = true
+description = "The model to render, an .obj or .glb resolved relative to the piece file; its layers are the OBJ usemtl names or the GLB material names."
+
+[capabilities.views.inputs.terrain]
+type = "path"
+description = "An optional .obj ground resolved relative to the piece file, rendered as darker grey clay."
+
+[capabilities.views.inputs.extra]
+type = "array"
+default = []
+description = "Extra models rendered with the model, one .glb or .obj each, resolved relative to the piece file."
+
+[capabilities.views.inputs.extra.items.model]
+type = "path"
+required = true
+description = "One extra model, a .glb or .obj."
+
+[capabilities.views.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>-<view>.png per view, <name>.blend and <name>.views.json."
+
+[capabilities.views.inputs.mode]
+type = "enum"
+values = ["clay", "colour"]
+default = "clay"
+description = "Clay renders every object matte light grey; colour dresses each layer from materials."
+
+[capabilities.views.inputs.materials]
+type = "array"
+default = []
+description = "Layer colours for colour mode; ignored in clay. A layer with no entry renders matte mid grey."
+
+[capabilities.views.inputs.materials.items.layer]
+type = "string"
+required = true
+description = "The layer this entry dresses, an OBJ usemtl name or a GLB material name."
+
+[capabilities.views.inputs.materials.items.colour]
+type = "string"
+required = true
+pattern = "^#[0-9a-fA-F]{6}$"
+description = "The layer colour as #rrggbb."
+
+[capabilities.views.inputs.materials.items.kind]
+type = "enum"
+values = ["matte", "glass", "metal"]
+default = "matte"
+description = "The layer finish: matte, see-through glass or reflective metal."
+
+[capabilities.views.inputs.lights]
+type = "array"
+default = []
+description = "Point lamps added at the given positions in both modes, over the clay sun and ambient occlusion."
+
+[capabilities.views.inputs.lights.items.position]
+type = "array"
+required = true
+min_items = 3
+max_items = 3
+items = { type = "number", description = "One coordinate in metres." }
+description = "Three metres [x, y, z] where the point lamp stands."
+
+[capabilities.views.inputs.lights.items.watts]
+type = "number"
+required = true
+description = "The point lamp energy in watts."
+
+[capabilities.views.inputs.lights.items.colour]
+type = "string"
+default = "#ffffff"
+pattern = "^#[0-9a-fA-F]{6}$"
+description = "The point lamp colour as #rrggbb."
+
+[capabilities.views.inputs.width]
+type = "integer"
+default = 1920
+min = 64
+max = 4096
+description = "Render width in pixels; facet owns the output size."
+
+[capabilities.views.inputs.height]
+type = "integer"
+default = 1080
+min = 64
+max = 4096
+description = "Render height in pixels; facet owns the output size."
+
+[capabilities.views.inputs.views]
+type = "array"
+required = true
+min_items = 1
+description = "At least one named view; each renders <name>-<view>.png from its own camera."
+
+[capabilities.views.inputs.views.items.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "The view name, unique in the piece: renders <name>-<view>.png."
+
+[capabilities.views.inputs.views.items.type]
+type = "enum"
+values = ["aerial", "pedestrian", "axo", "camera"]
+required = true
+description = "Aerial and axo look from above, pedestrian from eye height, camera from an explicit position."
+
+[capabilities.views.inputs.views.items.azimuth]
+type = "number"
+description = "Compass degrees around the model; 35 for aerial and pedestrian, 45 for axo, when omitted."
+
+[capabilities.views.inputs.views.items.elevation]
+type = "number"
+min = 5
+max = 85
+description = "Aerial height in degrees above the horizon, 35 when omitted; axo is fixed at 35.264."
+
+[capabilities.views.inputs.views.items.eye-height]
+type = "number"
+description = "Pedestrian camera height in metres, 1.6 when omitted."
+
+[capabilities.views.inputs.views.items.position]
+type = "array"
+min_items = 3
+max_items = 3
+items = { type = "number", description = "One coordinate in metres." }
+description = "Camera views only: three metres [x, y, z] where the camera stands."
+
+[capabilities.views.inputs.views.items.target]
+type = "array"
+min_items = 3
+max_items = 3
+items = { type = "number", description = "One coordinate in metres." }
+description = "Camera views only: three metres [x, y, z] the camera looks at."
+
+[capabilities.views.inputs.views.items.lens]
+type = "number"
+default = 28
+min = 8
+max = 200
+description = "Camera lens in millimetres; the other views frame the whole model at 28."
+
+[capabilities.views.preview]
+viewer = "image"

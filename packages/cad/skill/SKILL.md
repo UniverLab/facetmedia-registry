@@ -1,6 +1,6 @@
 ---
 name: cad
-description: 3D parts and 2D plans from CadQuery or ezdxf scripts, verified by volume, bounding box and DXF audit.
+description: 3D parts, 2D plans and printable plan sheets from CadQuery or ezdxf, verified by volume, bbox, DXF audit and PDF page size.
 ---
 # cad
 
@@ -9,12 +9,22 @@ CAD assets back, checked: `cad.solid` executes a CadQuery script and writes
 `<name>.step`, `<name>.stl` and `<name>.svg`, plus the optional `<name>.glb`
 the script writes (the `cad` kind, shown in the
 CAD viewer); `cad.drawing` executes an ezdxf script and writes `<name>.dxf`,
-`<name>.svg` and `<name>.png`. The part is verified by volume and bounding
-box; the plan by a clean DXF audit and its layers. CPU only.
+`<name>.svg` and `<name>.png`; `cad.sheets` turns one layered DXF into
+printable plan sheets (`<name>.pdf` plus `<name>-<n>.png` at 150 dpi, shown in
+the document viewer); `cad.extrude` turns the closed wall polylines of a
+layered DXF into a metre model (`<name>.obj`, `<name>.mtl`, `<name>.json` and
+a shaded `<name>.view.png`, shown in the CAD viewer). The part is verified by
+volume and bounding box; the plan by a clean DXF audit and its layers; the
+sheets by PDF page count/mm size and 150 dpi PNG dimensions; the model by a
+re-read OBJ that must be closed, non-degenerate and, without `window` levels
+or openings, within 0.1 % of area × height. CPU only.
 
 The script is the input and the source of truth: facet runs it unchanged, as
 `<env python> -I <script> <out_dir>/<name>`, and the script writes its files
-to `sys.argv[1]` plus the extension. Nothing is passed in beyond that stem.
+to `sys.argv[1]` plus the extension. In `cad.drawing`, optional `dxf` is
+also passed as `sys.argv[2]` and `FACET_BASE_DXF`, and optional `inputs` are
+passed in `FACET_INPUTS` (`os.pathsep`-separated); both are recorded in
+`provenance.inputs`.
 
 ## When to use
 
@@ -24,6 +34,10 @@ to `sys.argv[1]` plus the extension. Nothing is passed in beyond that stem.
   for printing, a line view to look at.
 - `cad.drawing` for 2D: a floor plan, a drill template, a panel layout —
   DXF for CAD, SVG and PNG to look at.
+- `cad.sheets` for plotting: turning one layered DXF into scaled, paper-sized
+  plan sheets (`<name>.pdf` and `<name>-<n>.png`), one sheet per layer state
+  or explicit layer list, with a title block. See `references/sheets.md` for
+  states, scale refusal and `fit`.
 - Not for FreeCAD or Blender modelling (out of scope for v0.1), and not for
   passing parameters into the script: to change the part, change the script.
 
@@ -94,6 +108,79 @@ Run a piece with `facet run cad.solid <piece.toml> --out build/`; without
 the script leaves out (a missing STL, SVG or PNG view), so writing only the
 required file is fine.
 
+Two printable sheets from the layered `examples/plan-layers.py` drawing
+(`examples/sheets-demo.toml`):
+
+```toml
+capability = "cad.sheets"
+
+[inputs]
+dxf = "plan-layers.dxf"
+name = "sheets-demo"
+project = "Estudio 5x4"
+
+[[inputs.sheets]]
+state = "architectural"
+scale = 50
+paper = "A2"
+orientation = "landscape"
+title = "Planta arquitectonica"
+code = "A-01"
+dim-layers = ["A-COTAS"]
+
+[[inputs.sheets]]
+state = "site"
+scale = 200
+paper = "A3"
+orientation = "landscape"
+title = "Planta de implantacion"
+code = "C-01"
+fit = true
+```
+
+## Extruded models (`cad.extrude`)
+
+`cad.extrude` reads one layered DXF (`dxf`) and writes `<name>.obj` (one `o`
+object, one `usemtl <layer>` per layer), `<name>.mtl`, `<name>.json` (per-layer
+polygon count, area, volume and bounds in metres) and `<name>.view.png` (a
+1200 px shaded isometric). Inputs are `dxf`, `name`, `levels` and `openings`;
+there is no script — the DXF is the input.
+
+- A level is `{ layer, z0, z1, window? }`: it extrudes the closed polylines of
+  `layer` between `z0` and `z1` metres. With `window = [x0, y0, x1, y1]` only
+  polygons whose centroid lies inside get that level; the first matching
+  window wins, and an item without `window` is the fallback layer default.
+- An opening is `{ layer, sill, head }`: each closed polyline on `layer` is a
+  hole through the walls it overlaps between `sill` and `head`. Each wall
+  prism is built in three slabs — full region below `sill`, region minus the
+  openings between `sill` and `head`, full region above `head` — so jambs,
+  sill and head faces stay closed. An opening that overlaps no wall is ignored
+  with a warning.
+- Region rule: closed polylines of one layer are unioned where they overlap
+  without containment (touching wall segments become one solid, no coplanar
+  faces), then depth decides — even depth is solid, odd depth is a hole in
+  its parent. A partition inside a wall's inner ring is covered by outer,
+  inner and itself, so it is solid again; open polylines, other entity types
+  and degenerate rings are ignored and counted in `warnings`.
+- `$INSUNITS` must be a known unit; coordinates and windows are metres. Bad
+  `z1 <= z0`, `head <= sill` or an unknown unit is `invalid_input`.
+
+The bundled demo `examples/extrude-demo.toml` extrudes the walls, door and
+window drawn by `examples/plan-layers.py`:
+
+```toml
+capability = "cad.extrude"
+
+[inputs]
+dxf = "plan-layers.dxf"
+name = "extrude-demo"
+levels = [ { layer = "A-MUROS", z0 = 0.0, z1 = 3.0 } ]
+openings = [
+  { layer = "A-PUERTAS", sill = 0.0, head = 2.1 },
+  { layer = "A-VENTANAS", sill = 0.9, head = 2.1 },
+]
+```
+
 ## Model for blender
 
 Blender reads glTF, not STEP. When the model is headed for blender, have the
@@ -117,17 +204,19 @@ piece; it never generates one itself.
 
 ## Judging the result
 
-- Set `expect-volume-mm3` (with `volume-rel-tol`, default 0.1 %) or
+- Set `expect-volume-mm3` (with `volume-rel-tol`, default 0.1 %),
   `expect-bbox-mm` (one `{ x, y, z }` item — `expect-bbox-mm = [{ x = 60,
-  y = 40, z = 50 }]` — with `bbox-abs-tol-mm`, default 0.01 mm) so `verify`
-  can fail: it re-imports the STEP, checks `isValid()`, at least one solid,
-  and the volume and bbox against those expectations. A wrong feature that
-  keeps the volume right shows up in `expect-bbox-mm`; one that keeps both
-  right shows up in the view.
-- Aim for exactly one solid in every part: a stray second body (a leftover
-  cutter, a duplicated feature) passes `verify` today but is a modelling
-  defect — read the `solids` count in the preview and delete the extra body
-  before calling the part done.
+  y = 40, z = 50 }]` — with `bbox-abs-tol-mm`, default 0.01 mm), or
+  `expect-solids` (default 1) so `verify` can fail: it re-imports the STEP,
+  checks `isValid()`, exactly `expect-solids` solids, and the volume and
+  bbox against those expectations. A wrong feature that keeps the volume
+  right shows up in `expect-bbox-mm`; one that keeps both right shows up in
+  the view.
+- `verify` requires exactly `expect-solids` solids (default 1), so a stray
+  second body (a leftover cutter, a duplicated feature) fails verification
+  and names the solid count found and expected. Read the `solids` count in
+  the preview and delete the extra body, or set `expect-solids` only when
+  the part is intentionally made of that many bodies.
 - `facet preview <name>.step` writes `solid` with `valid`, `volume_mm3`,
   `bbox_mm`, `faces`, `solids` and `holes`. To fix a misplaced feature,
   read `holes`: each has its `center_mm`, `diameter_mm` and `axis`, so a
@@ -145,8 +234,11 @@ piece; it never generates one itself.
   file still builds the same volume. On curved or lofted solids allow a
   wider volume drift (about a percent, not the default tenth of a percent),
   because the kernel's own measurement runs high on splines.
-- For drawings, `verify` audits the DXF with 0 errors and 0 fixes and
-  checks every `expect-layers` layer is defined; the preview's `drawing`
+- For drawings, `verify` checks header units (`$INSUNITS` set and
+  consistent with `$MEASUREMENT`, or exactly matching `units` when given),
+  collects undefined layer, linetype and text-style references before the
+  audit and fails naming them, audits the DXF with 0 errors and 0 fixes, and
+  checks every `expect-layers` layer is defined. The preview's `drawing`
   carries `units`, `entities`, `layers` with entity counts and the `audit`,
   so an empty layer (0 entities) or a missing one is visible at a glance.
 - Dimensions on a drawing must be measured from the geometry, never retyped:
@@ -156,9 +248,15 @@ piece; it never generates one itself.
   to match today.
 - The STL, SVG and PNG views pass when they parse: a corrupt mesh or view
   fails `verify` even when the STEP or DXF is perfect.
+- For `cad.sheets`, `verify` reopens `<name>.pdf` with `pypdf` (page count
+  equals the number of sheets and every page matches its paper size within
+  0.5 mm) and checks each `<name>-<n>.png` pixel size at 150 dpi. Look at
+  the PNGs and check `scale_asked` vs `scale_used` in the receipt when
+  `fit = true`.
 
 ## Pitfalls
 
+- Break `MTEXT` lines with `\P`, never `\n` — see references/drawing.md.
 - Place holes and features in **absolute coordinates** (a
   `cq.Solid.makeCylinder` at a known point, then `cut`): a hole positioned
   relative to a face that shifts does not change the volume, so nothing
@@ -190,13 +288,14 @@ piece; it never generates one itself.
   nothing under the short extension. Never call `show()` (or import a
   viewer) in a script either: it hangs with no display, and facet always
   runs headless with `-I`.
-- For drawings, name the unit in the file, not just in your head: the ezdxf
-  calls are unitless and the `$INSUNITS` header only tells CAD programs
-  what the numbers mean, so set it deliberately for the piece and confirm
-  the scale in the preview — an audit-clean file can still be drawn a
-  thousand times off. Define every layer, linetype and style the file
-  references, and keep the audit at 0 errors and 0 fixes: a fix the auditor
-  applies silently can hide a file another program refuses to open.
+- For drawings, name the unit in the file and in the piece: set `$INSUNITS`
+  and `$MEASUREMENT` in the script and declare `units` when the drawing has a
+  known scale. `verify` requires `$INSUNITS` to be set and consistent with
+  `$MEASUREMENT` (or to match `units` exactly when given), so a drawing at
+  the wrong or unset scale fails instead of passing. Define every layer,
+  linetype and style the file references: `verify` collects undefined
+  references before the audit and fails naming them, and the audit must stay
+  at 0 errors and 0 fixes.
 - Drawing practice that survives real shops lives in
   references/drawing.md: layers carry machine intent (cut vs marking),
   machine-read text goes down as outlines, cut profiles stay closed with no
@@ -210,14 +309,52 @@ piece; it never generates one itself.
 - The first `facet pull cad` downloads about 560 MB (cadquery-ocp and VTK
   are the bulk; unpacked the environment is about 5 GB); later runs are
   offline.
-- Keep the script beside the piece: `inputs = [script]` hashes it into every
-  record, so the record names exactly the code that made the part.
+- Keep the script beside the piece: `inputs = [script]` (plus any declared
+  `dxf` and `inputs` in `cad.drawing`) hashes it into every record, so the
+  record names every file that made the part or plan.
 - Where facet differs from common public advice: broad-fillet-last is the
   popular rule, but facet rounds primitives first because wide selectors
-  after booleans are the top crash source. Public guides assert exactly one
-  solid while facet's `verify` still accepts at least one, so count the
-  solids yourself. Public guides check DXF header units in tooling while
-  facet's `verify` does not, so set and eyeball the scale yourself.
+  after booleans are the top crash source. `verify` requires exactly
+  `expect-solids` solids (default 1), so set `expect-solids` when a part is
+  intentionally multi-body and read the count in the preview either way.
+  `verify` also checks DXF header units and fails on undefined layer,
+  linetype and text-style references before the audit, so declare `units`
+  and keep every referenced table entry defined.
 
-Sources for the practices above — one row per source, with what was taken
-from it — are listed in references/sources.md.
+## Layer standard
+
+`cad.drawing` scripts may `from facet_lib import archdraw` (the package
+declares `uses = ["archdraw"]`). `archdraw.LAYERS` is the architectural layer
+standard: each name maps to `(aci_color, lineweight_hundredths_mm, linetype,
+description)`. `archdraw.PLAN_STATES` maps `site`, `architectural`,
+`structural`, `roof`, `plumbing` and `electrical` to the layers on in that
+state. The helpers are `new_drawing()`, `ensure_layers(doc)`, `mtext(...)`,
+`wall_rings(...)` and `chain_dimensions(...)`; see references/drawing.md for
+the full table and signatures.
+
+Layers outside the standard are allowed — the standard is a convention, not a
+schema — but using it keeps drawings consistent across sessions. The small
+`examples/plan-layers.py` piece draws a room on it:
+
+```toml
+[inputs]
+script = "plan-layers.py"
+name = "plan-layers"
+units = "m"
+expect-layers = [
+  { layer = "A-MUROS" },
+  { layer = "A-COTAS" },
+  { layer = "A-TEXTOS" },
+]
+```
+
+- In `cad.sheets`, never expect the runner to silently rescale or grey out
+  layers on its own: by default an overflowing sheet is refused naming the
+  widest entity's layer and handle, the mm size needed and the largest fitting
+  scale in `1..2000` (set `fit = true` to rescale); `color` defaults to `mono`
+  (black, with `grey` or `colour` available at piece or per-sheet level) and
+  only layers listed in `dim-layers` are greyed; `$INSUNITS` must be set to a
+  known unit (`in`, `ft`, `mm`, `cm`, `m`); and no north arrow is drawn unless
+  `C-NORTE` in the DXF holds one. See `references/sheets.md`.
+- Sources for the practices above — one row per source, with what was taken
+  from it — are listed in references/sources.md.

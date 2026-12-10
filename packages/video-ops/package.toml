@@ -1,0 +1,627 @@
+name = "video-ops"
+version = "0.5.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "FFmpeg project · imageio (imageio-ffmpeg)"
+tool_name = "FFmpeg Video Ops"
+description = "Deterministic CPU video editing with bundled FFmpeg: H.264/AAC transcode, audio muxing, frame extraction, xfade/acrossfade concat transitions, libass subtitle burning, eq/fade color grading, alpha/PiP overlays, timelapse/slow-motion speed changes, vertical/square reframing, silence jumpcut removal, and stylized visual FX"
+facet = "video"
+uses = ["snapwords"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 2
+disk_gb = 0.5
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "FFmpeg"
+spdx = "GPL-3.0-or-later"
+
+[[licenses]]
+subject = "pillow"
+spdx = "MIT-CMU"
+
+[capabilities.transcode]
+summary = "Transcode a video to H.264/AAC MP4 with faststart, optional downscale, fps cap, and time trim"
+kind = "video"
+
+[capabilities.transcode.i18n.es]
+summary = "Transcodifica un video a MP4 H.264/AAC con faststart, escalado opcional, límite de fps y recorte temporal"
+
+[capabilities.transcode.inputs.video]
+type = "path"
+required = true
+description = "Source video file decodable by the bundled FFmpeg, resolved relative to the piece file."
+
+[capabilities.transcode.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.transcode.inputs.crf]
+type = "integer"
+default = 24
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.transcode.inputs.max-width]
+type = "integer"
+min = 240
+max = 3840
+description = "Maximum output width in pixels (downscales wider sources only, preserving even height)."
+
+[capabilities.transcode.inputs.fps]
+type = "integer"
+min = 1
+max = 60
+description = "Target output frame rate in frames per second; keeps source rate when omitted."
+
+[capabilities.transcode.inputs.start-s]
+type = "number"
+min = 0
+description = "Trim: keep from this timestamp in seconds onward."
+
+[capabilities.transcode.inputs.end-s]
+type = "number"
+min = 0
+description = "Trim: keep up to this timestamp in seconds."
+
+[capabilities.transcode.inputs.snap-words]
+type = "path"
+description = "A whisper.transcribe sidecar (<name>.json) with the recording's timed words; with a transcript the cut times move to word boundaries plus this margin."
+
+[capabilities.transcode.inputs.snap-margin-s]
+type = "number"
+default = 0.08
+min = 0
+max = 0.5
+description = "With a transcript the cut times move to word boundaries plus this margin."
+
+[capabilities.transcode.inputs.audio-bitrate-kbps]
+type = "integer"
+default = 128
+min = 64
+max = 320
+description = "AAC audio bitrate in kbps."
+
+[capabilities.transcode.preview]
+viewer = "video"
+
+[capabilities.mux-audio]
+summary = "Replace a video's audio track with an audio clip without re-encoding the video stream"
+kind = "video"
+
+[capabilities.mux-audio.i18n.es]
+summary = "Reemplaza la pista de audio de un video por un clip de audio sin recodificar el video"
+
+[capabilities.mux-audio.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file; its video stream is copied untouched."
+
+[capabilities.mux-audio.inputs.audio]
+type = "path"
+required = true
+description = "Replacement audio clip resolved relative to the piece file; encoded to AAC."
+
+[capabilities.mux-audio.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.mux-audio.inputs.audio-bitrate-kbps]
+type = "integer"
+default = 128
+min = 64
+max = 320
+description = "AAC audio bitrate in kbps."
+
+[capabilities.mux-audio.preview]
+viewer = "video"
+
+[capabilities.frame]
+summary = "Extract a single PNG or JPG thumbnail frame from a video at a given timestamp"
+kind = "image"
+
+[capabilities.frame.i18n.es]
+summary = "Extrae un fotograma PNG o JPG de un video en un instante dado"
+
+[capabilities.frame.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.frame.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.<format>."
+
+[capabilities.frame.inputs.at-s]
+type = "number"
+default = 0.0
+min = 0
+description = "Timestamp in seconds at which to extract the frame."
+
+[capabilities.frame.inputs.format]
+type = "enum"
+values = ["png", "jpg"]
+default = "png"
+description = "Output image format."
+
+[capabilities.frame.preview]
+viewer = "image"
+
+[capabilities.concat]
+summary = "Join 2+ clips with xfade visual transitions and acrossfade audio crossfades"
+kind = "video"
+
+[capabilities.concat.i18n.es]
+summary = "Une 2 o más clips con transiciones visuales xfade y fundidos cruzados de audio acrossfade"
+
+[capabilities.concat.inputs.clip]
+type = "array"
+min_items = 2
+required = true
+description = "Clips to join in order; each provides a video file."
+
+[capabilities.concat.inputs.clip.items.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.concat.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.concat.inputs.transition]
+type = "enum"
+values = ["cut", "fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "slideleft", "slideright", "smoothleft", "smoothright", "zoomin"]
+default = "fade"
+description = "Visual transition between clips (cut uses concat with no overlap)."
+
+[capabilities.concat.inputs.transition-s]
+type = "number"
+default = 0.5
+min = 0.1
+max = 3.0
+description = "Transition overlap duration in seconds (ignored when transition is cut)."
+
+[capabilities.concat.inputs.width]
+type = "integer"
+min = 240
+max = 3840
+description = "Target output width in pixels (defaults to the first clip's probed width)."
+
+[capabilities.concat.inputs.height]
+type = "integer"
+min = 240
+max = 2160
+description = "Target output height in pixels (defaults to the first clip's probed height)."
+
+[capabilities.concat.inputs.fps]
+type = "integer"
+default = 30
+min = 12
+max = 60
+description = "Output frame rate in frames per second."
+
+[capabilities.concat.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.concat.preview]
+viewer = "video"
+
+[capabilities.burn-subs]
+summary = "Burn SRT or VTT subtitles into a video with the libass subtitles filter"
+kind = "video"
+
+[capabilities.burn-subs.i18n.es]
+summary = "Incrusta subtítulos SRT o VTT en un video con el filtro subtitles de libass"
+
+[capabilities.burn-subs.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.burn-subs.inputs.subtitles]
+type = "path"
+required = true
+description = "Subtitle file (.srt or .vtt) resolved relative to the piece file."
+
+[capabilities.burn-subs.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.burn-subs.inputs.font-size]
+type = "integer"
+default = 22
+min = 10
+max = 72
+description = "Subtitle font size in points."
+
+[capabilities.burn-subs.inputs.margin-v]
+type = "integer"
+default = 36
+min = 0
+max = 300
+description = "Vertical margin in pixels from the bottom edge."
+
+[capabilities.burn-subs.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.burn-subs.preview]
+viewer = "video"
+
+[capabilities.grade]
+summary = "Apply deterministic color grading (eq) and optional fade-in/fade-out to a video"
+kind = "video"
+
+[capabilities.grade.i18n.es]
+summary = "Aplica gradación de color determinista (eq) y fundidos de entrada/salida opcionales a un video"
+
+[capabilities.grade.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.grade.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.grade.inputs.brightness]
+type = "number"
+default = 0.0
+min = -1.0
+max = 1.0
+description = "Brightness adjustment (-1.0 to 1.0, 0.0 unchanged)."
+
+[capabilities.grade.inputs.contrast]
+type = "number"
+default = 1.0
+min = 0.2
+max = 3.0
+description = "Contrast multiplier (1.0 unchanged)."
+
+[capabilities.grade.inputs.saturation]
+type = "number"
+default = 1.0
+min = 0.0
+max = 3.0
+description = "Saturation multiplier (1.0 unchanged, 0.0 grayscale)."
+
+[capabilities.grade.inputs.gamma]
+type = "number"
+default = 1.0
+min = 0.2
+max = 3.0
+description = "Gamma adjustment (1.0 unchanged)."
+
+[capabilities.grade.inputs.fade-in-s]
+type = "number"
+default = 0.0
+min = 0.0
+max = 10.0
+description = "Fade-in duration in seconds from the start (0 disables)."
+
+[capabilities.grade.inputs.fade-out-s]
+type = "number"
+default = 0.0
+min = 0.0
+max = 10.0
+description = "Fade-out duration in seconds to the end (0 disables)."
+
+[capabilities.grade.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.grade.preview]
+viewer = "video"
+
+[capabilities.overlay]
+summary = "Composite an alpha MOV, PNG logo, or PiP clip over base footage with corner/center/fullscreen placement"
+kind = "video"
+
+[capabilities.overlay.i18n.es]
+summary = "Superpone un MOV alfa, un logo PNG o un clip PiP sobre el video base con posición de esquina, centro o pantalla completa"
+
+[capabilities.overlay.inputs.base]
+type = "path"
+required = true
+description = "Base video file resolved relative to the piece file."
+
+[capabilities.overlay.inputs.overlay]
+type = "path"
+required = true
+description = "Overlay file resolved relative to the piece file: PNG, alpha-channel MOV, or video clip."
+
+[capabilities.overlay.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.overlay.inputs.position]
+type = "enum"
+values = ["top-left", "top-right", "bottom-left", "bottom-right", "center", "fullscreen"]
+default = "fullscreen"
+description = "Overlay placement on the base frame."
+
+[capabilities.overlay.inputs.scale-width]
+type = "integer"
+min = 32
+max = 3840
+description = "Optional width to scale the overlay preserving aspect (ignored when position is fullscreen)."
+
+[capabilities.overlay.inputs.margin-px]
+type = "integer"
+default = 24
+min = 0
+max = 400
+description = "Margin in pixels from the frame edge for corner and center placement."
+
+[capabilities.overlay.inputs.start-s]
+type = "number"
+default = 0.0
+min = 0
+description = "Overlay enable window start in seconds."
+
+[capabilities.overlay.inputs.end-s]
+type = "number"
+min = 0
+description = "Overlay enable window end in seconds; overlay runs to base end when omitted."
+
+[capabilities.overlay.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.overlay.preview]
+viewer = "video"
+
+[capabilities.speed]
+summary = "Change playback speed for timelapse or slow-motion with synchronized video and audio"
+kind = "video"
+
+[capabilities.speed.i18n.es]
+summary = "Cambia la velocidad de reproducción para timelapse o cámara lenta con video y audio sincronizados"
+
+[capabilities.speed.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.speed.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.speed.inputs.factor]
+type = "number"
+required = true
+min = 0.25
+max = 8.0
+description = "Speed factor: 2.0 is 2x faster timelapse, 0.5 is 2x slower."
+
+[capabilities.speed.inputs.keep-audio]
+type = "boolean"
+default = true
+description = "Chain atempo filters to keep audio pitch when the source has audio."
+
+[capabilities.speed.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.speed.preview]
+viewer = "video"
+
+[capabilities.reframe]
+summary = "Reframe 16:9 footage to vertical or square via center crop or blurred pillarbox"
+kind = "video"
+
+[capabilities.reframe.i18n.es]
+summary = "Reencuadra video 16:9 a vertical o cuadrado con recorte centrado o fondo desenfocado"
+
+[capabilities.reframe.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.reframe.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.reframe.inputs.aspect]
+type = "enum"
+values = ["9:16", "1:1", "4:5", "16:9"]
+required = true
+description = "Target aspect ratio."
+
+[capabilities.reframe.inputs.mode]
+type = "enum"
+values = ["crop", "blur-pad"]
+default = "crop"
+description = "Center crop to the target canvas, or blur-pad the full frame onto a blurred backdrop."
+
+[capabilities.reframe.inputs.width]
+type = "integer"
+default = 1080
+min = 360
+max = 3840
+description = "Target output width in pixels; height follows the aspect."
+
+[capabilities.reframe.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.reframe.preview]
+viewer = "video"
+
+[capabilities.jumpcut]
+summary = "Automatically remove silence/dead-air segments from a video and emit a .cuts.json EDL sidecar"
+kind = "video"
+
+[capabilities.jumpcut.i18n.es]
+summary = "Elimina automáticamente silencios y pausas muertas de un video y genera un archivo EDL .cuts.json"
+
+[capabilities.jumpcut.inputs.video]
+type = "path"
+required = true
+description = "Input A/V recording resolved relative to the piece file."
+
+[capabilities.jumpcut.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4 and <name>.cuts.json."
+
+[capabilities.jumpcut.inputs.threshold-db]
+type = "number"
+default = -35.0
+min = -60
+max = -10
+description = "Silence threshold in dB passed to silencedetect."
+
+[capabilities.jumpcut.inputs.min-silence-s]
+type = "number"
+default = 0.6
+min = 0.15
+max = 5.0
+description = "Minimum continuous silence duration in seconds to cut."
+
+[capabilities.jumpcut.inputs.margin-s]
+type = "number"
+default = 0.12
+min = 0.0
+max = 0.5
+description = "Speech padding in seconds kept before and after each cut."
+
+[capabilities.jumpcut.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.jumpcut.preview]
+viewer = "video"
+
+[capabilities.fx]
+summary = "Apply deterministic stylized visual finishes (film grain, chromatic aberration, halation, scanlines, vignette, seeded glitch)"
+kind = "video"
+
+[capabilities.fx.i18n.es]
+summary = "Aplica acabados visuales estilizados deterministas (grano de película, aberración cromática, halación, líneas de escaneo, viñeta y glitch con semilla)"
+
+[capabilities.fx.inputs.video]
+type = "path"
+required = true
+description = "Source video file resolved relative to the piece file."
+
+[capabilities.fx.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4."
+
+[capabilities.fx.inputs.preset]
+type = "enum"
+values = ["none", "film", "vhs", "glitch", "crt"]
+default = "none"
+description = "Curated preset starting point; any explicit knob overrides the preset value."
+
+[capabilities.fx.inputs.grain]
+type = "number"
+min = 0.0
+max = 1.0
+description = "Film grain intensity (0.0 to 1.0); inherits from preset when omitted."
+
+[capabilities.fx.inputs.chroma-px]
+type = "integer"
+min = 0
+max = 24
+description = "Chromatic aberration horizontal RGB shift in pixels; inherits from preset when omitted."
+
+[capabilities.fx.inputs.vignette]
+type = "number"
+min = 0.0
+max = 1.0
+description = "Vignette strength (0.0 to 1.0); inherits from preset when omitted."
+
+[capabilities.fx.inputs.halation]
+type = "number"
+min = 0.0
+max = 1.0
+description = "Halation glow intensity (0.0 to 1.0); inherits from preset when omitted."
+
+[capabilities.fx.inputs.scanlines]
+type = "boolean"
+description = "Enable CRT/VHS horizontal scanlines; inherits from preset when omitted."
+
+[capabilities.fx.inputs.glitch]
+type = "number"
+min = 0.0
+max = 1.0
+description = "Seeded deterministic glitch pulse intensity (0.0 to 1.0); inherits from preset when omitted."
+
+[capabilities.fx.inputs.seed]
+type = "integer"
+default = 42
+min = 0
+max = 999999
+description = "Deterministic seed for glitch pulse timing and film grain noise."
+
+[capabilities.fx.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.fx.preview]
+viewer = "video"

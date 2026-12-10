@@ -438,9 +438,17 @@ def test_verify_reads_the_gif_and_svg_back(tmp_path: Path) -> None:
 
 
 def _assert_schema(data: Mapping[str, Any], schema: Mapping[str, Any]) -> None:
-    """The preview schema's required keys, consts, patterns and minimums."""
-    assert set(data) == set(schema["required"]), (set(data), set(schema["required"]))
+    """The preview schema's required keys, consts, patterns and minimums.
+
+    A property the schema does not require is validated only when the preview
+    writes it, so an optional field (a cut) does not have to appear.
+    """
+    required = set(schema["required"])
+    assert required <= set(data), (set(data), required)
+    assert set(data) <= set(schema["properties"]), (set(data), set(schema["properties"]))
     for key, rules in schema["properties"].items():
+        if key not in data:
+            continue
         value = data[key]
         if "const" in rules:
             assert value == rules["const"], key

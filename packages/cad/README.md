@@ -34,6 +34,7 @@ the optional `<name>.glb`:
 | `volume-rel-tol` | number | no | `0.001` | relative tolerance on the volume, 0 to 0.1 |
 | `expect-bbox-mm` | array | no | — | expected bounding box as one item `{ x, y, z }` in mm; verify fails when any side is off by more than `bbox-abs-tol-mm` |
 | `bbox-abs-tol-mm` | number | no | `0.01` | absolute tolerance per side, in mm |
+| `expect-solids` | integer | no | `1` | exact solid count the result must contain |
 
 `cad.drawing` — 2D plan from an ezdxf script: DXF with an audit, SVG and PNG
 views:
@@ -43,6 +44,19 @@ views:
 | `script` | path | yes | — | ezdxf script; must write `<name>.dxf`, may write `.svg` and `.png` |
 | `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; the asset base name |
 | `expect-layers` | array | no | — | layers the DXF must define; each item is `{ layer = "..." }` |
+| `units` | string | no | — | one of `mm`, `cm`, `m`, `in`, `ft`; when given, verify checks `$INSUNITS` and `$MEASUREMENT` match it |
+| `dxf` | path | no | — | optional base DXF file passed as `argv[2]` and `FACET_BASE_DXF`, and recorded in provenance `inputs` |
+| `inputs` | array | no | `[]` | additional input paths passed in `FACET_INPUTS` (`os.pathsep`-separated) and recorded in provenance `inputs` |
+
+`cad.extrude` — 3D model from the closed polylines of a layered DXF (no
+script; the DXF is the input):
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `dxf` | path | yes | — | layered DXF whose closed wall polylines form the regions |
+| `name` | string | yes | — | matches `[a-z0-9][a-z0-9-]*`; writes `<name>.obj/.mtl/.json/.view.png` |
+| `levels` | array | yes | — | at least one `{ layer, z0, z1, window? }`; `window` is `[x0, y0, x1, y1]` in metres, first matching window wins, and a windowless level is the fallback |
+| `openings` | array | no | `[]` | `{ layer, sill, head }` holes through the walls they overlap, in metres |
 
 The core's field names never carry an underscore (`manifest._NAME_RE`), so
 the piece spells the expectations `expect-volume-mm3`, `expect-bbox-mm` and
@@ -52,10 +66,12 @@ the piece spells the expectations `expect-volume-mm3`, `expect-bbox-mm` and
 
 The lab's existing convention, which both example scripts already follow:
 
-- The script is run as `<env python> -I <script> <out_dir>/<name>`, with its
-  own directory as the working directory. It writes its files to that stem
-  plus an extension: `sys.argv[1]` is the stem, and `Path(sys.argv[1]
-  ).with_suffix(".step")` is the file.
+- The script is run as `<env python> -I <script> <out_dir>/<name>` (plus
+  `<dxf>` as `argv[2]` and `FACET_BASE_DXF` when `cad.drawing` declares `dxf`,
+  and `FACET_INPUTS` joined by `os.pathsep` when `cad.drawing` declares
+  non-empty `inputs`), with its own directory as the working directory. It
+  writes its files to that stem plus an extension: `sys.argv[1]` is the stem,
+  and `Path(sys.argv[1]).with_suffix(".step")` is the file.
 - For `cad.solid` it must write `<name>.step` and may write `<name>.stl`,
   `<name>.svg` and the optional `<name>.glb`. For `cad.drawing` it must
   write `<name>.dxf` and may write `<name>.svg` and `<name>.png`.
@@ -67,7 +83,9 @@ The lab's existing convention, which both example scripts already follow:
   runner error carrying the script's stderr tail. The script's own `print`
   output goes to the log.
 - Parameters are not passed into the script: the script is the source of
-  truth. To change the part, change the script.
+  truth. To change the part, change the script. `cad.extrude` has no script:
+  its input is the DXF named by `dxf`, and `levels`/`openings` carry the
+  heights in metres.
 
 The script runs with the caller's rights, exactly as `uv run` would. facet
 does not sandbox it further.
@@ -88,9 +106,16 @@ One `cad.solid` run writes three assets, four when the script writes a
 
 One `cad.drawing` run writes `<name>.dxf` (`image/vnd.dxf`), `<name>.svg`
 and `<name>.png` (`image/png`), sharing the DXF's properties: `entities`,
-`layers` (the defined layer names) and `units`.
+`layers` (the defined layer names) and `units`, and recording
+`inputs = [script, *(dxf if set), *inputs]` for provenance hashing.
 
-`tool` is `{"name": "cadquery", "version": "2.8.0"}` for a part and
+One `cad.extrude` run writes `<name>.obj` (`model/obj`, one `o` object and one
+`usemtl <layer>` per layer), `<name>.mtl`, `<name>.json` (units `m`, total
+volume, bounds and per-layer polygon count, area, volume and bounds, plus
+warnings) and `<name>.view.png` (shaded isometric, 1200 px wide). All four
+share the facts' properties: `units`, `total_volume_m3` and `warnings`.
+
+`tool` is `{"name": "cadquery", "version": "2.8.0"}` for a part,
 `{"name": "ezdxf", "version": "1.4.4"}` for a plan — the kernel that
 actually ran, pinned by the manifest and the lock.
 
@@ -98,20 +123,31 @@ actually ran, pinned by the manifest and the lock.
 
 `verify` re-imports the assets; nothing is trusted from the run:
 
-- **STEP**: `isValid()` is true, there is at least one solid, and when the
-  piece carries `expect-volume-mm3` the volume is within `volume-rel-tol`
-  (relative) and when it carries `expect-bbox-mm` (one `{ x, y, z }` item,
-  e.g. `expect-bbox-mm = [{ x = 60, y = 40, z = 50 }]`) every side is
-  within `bbox-abs-tol-mm` (absolute). The metrics carry `volume_mm3`,
-  `bbox_mm`, `faces`, `solids` and, when expected, `volume_diff_rel` and
-  `bbox_diff_mm`.
+- **STEP**: `isValid()` is true, the solid count matches `expect-solids`
+  exactly (default 1), and when the piece carries `expect-volume-mm3` the
+  volume is within `volume-rel-tol` (relative) and when it carries
+  `expect-bbox-mm` (one `{ x, y, z }` item, e.g.
+  `expect-bbox-mm = [{ x = 60, y = 40, z = 50 }]`) every side is within
+  `bbox-abs-tol-mm` (absolute). The metrics carry `volume_mm3`, `bbox_mm`,
+  `faces`, `solids`, `expected_solids` and, when expected, `volume_diff_rel`
+  and `bbox_diff_mm`. A wrong solid count names the count found and expected.
 - **STL and SVG**: non-empty and parseable — the STL meshes to at least one
   triangle, the SVG parses as XML.
 - **glb**: non-empty, glTF magic — the file starts with the `glTF` binary magic.
-- **DXF**: `ezdxf.readfile`, then `audit()` with 0 errors and 0 fixes, and
-  every `expect-layers` layer present. The metrics carry `entities`,
-  `layers`, `errors`, `fixes` and `missing_layers`.
+- **DXF**: `ezdxf.readfile`, then undefined layer, linetype and text-style
+  references are collected before `audit()` (the audit removes that
+  evidence). Verify fails when any are undefined, naming them. It requires
+  `$INSUNITS` to be set and `$MEASUREMENT` to agree with it; when `units`
+  is given, both must match the expected codes exactly. The audit must have
+  0 errors and 0 fixes, and every `expect-layers` layer must be present.
+  The metrics carry `entities`, `layers`, `errors`, `fixes`,
+  `missing_layers`, `undefined_refs`, `units_found` and `units_expected`.
 - **PNG**: opens with matplotlib's image reader.
+- **OBJ/MTL/JSON (`cad.extrude`)**: the OBJ is re-parsed per `usemtl` layer and
+  must be closed (every edge shared by exactly two faces), free of degenerate
+  faces, and — for a layer with no `openings` and no `window` levels — within
+  0.1 % of area × height; failures name the layer. The MTL must name exactly
+  the OBJ's materials and the JSON must carry consistent metre facts.
 
 The verification belongs to the STEP or the DXF asset; the derived views
 pass when they parse.
@@ -135,6 +171,8 @@ fix}`:
   `host_hint`.
 - `ezdxf` (quick): imports, with its version.
 - `matplotlib` (quick): imports with the Agg backend.
+- `shapely` (quick): imports, with its version.
+- `mapbox-earcut` (quick): imports for triangulation, with its version.
 - `step` (full): a 10 mm box exports to STEP in a temporary directory and
   reads back valid with one solid.
 - `dxf` (full): a single line exports to DXF and reads back with one entity
@@ -143,8 +181,9 @@ fix}`:
 ## Licences
 
 cadquery (Apache-2.0), cadquery-ocp (Apache-2.0), the OpenCASCADE kernel
-inside cadquery-ocp (LGPL-2.1-only WITH OCCT-exception-1.0), ezdxf (MIT)
-and matplotlib (PSF-2.0). No models: the input is a script, and the output
+inside cadquery-ocp (LGPL-2.1-only WITH OCCT-exception-1.0), ezdxf (MIT),
+matplotlib (PSF-2.0), shapely (BSD-3-Clause), numpy (BSD-3-Clause) and
+mapbox-earcut (ISC). No models: the input is a script, and the output
 is the caller's own geometry — the tool chain does not license it.
 
 ## Host libraries
@@ -177,19 +216,20 @@ expect-volume-mm3 = 20805
 ```
 
 `examples/floor-plan.py` and `examples/floor-plan.toml`: the lab's
-6 × 4.5 m study plan (ezdxf 1.4.4 + matplotlib), verified by its five layers
-and a clean audit:
+6 × 4.5 m study plan (ezdxf 1.4.4 + matplotlib), verified by its five layers,
+its units and a clean audit:
 
 ```toml
 [inputs]
 script = "floor-plan.py"
 name = "floor-plan"
+units = "m"
 expect-layers = [
-  { layer = "muros" },
-  { layer = "aberturas" },
-  { layer = "mobiliario" },
-  { layer = "cotas" },
-  { layer = "textos" },
+  { layer = "walls" },
+  { layer = "openings" },
+  { layer = "furniture" },
+  { layer = "dimensions" },
+  { layer = "labels" },
 ]
 ```
 
@@ -232,3 +272,5 @@ every file it names, into a fresh folder and runs it there:
 
 - `cad.drawing` — `examples/floor-plan.toml`: `facet example cad.drawing --run`
 - `cad.solid` — `examples/bracket.toml`: `facet example cad.solid --run`
+- `cad.sheets` — `examples/sheets-demo.toml`: `facet example cad.sheets --run`
+- `cad.extrude` — `examples/extrude-demo.toml`: `facet example cad.extrude --run`
