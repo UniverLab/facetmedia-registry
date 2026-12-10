@@ -1,8 +1,8 @@
-"""The texforge package teaches a long document, its staged project and its host.
+"""The letria package teaches a long document, its staged project and its host.
 
 The skill is the only place an agent learns the package, so these tests pin
 what a person reads: the front matter and the four headings the core requires
-in order, the capability id ``texforge.document`` with every input named, and
+in order, the capability id ``letria.document`` with every input named, and
 the person-installed binary rule. The manifest checks pin the public shape a
 pull and a `facet registry validate` rely on.
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "packages" / "texforge"
+PACKAGE = ROOT / "packages" / "letria"
 EXAMPLES = PACKAGE / "examples"
 REFERENCES = PACKAGE / "skill" / "references"
 SKILL = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
@@ -25,7 +25,7 @@ HEADINGS = ("## When to use", "## Pieces", "## Judging the result", "## Pitfalls
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
 INSTALL_LINE = (
-    "curl -fsSL https://raw.githubusercontent.com/UniverLab/texforge/main/scripts/install.sh | sh"
+    "curl -fsSL https://raw.githubusercontent.com/UniverLab/letria/main/scripts/install.sh | sh"
 )
 #: The one runnable piece the skill cites, by base name.
 EXAMPLE = "hello-world"
@@ -44,11 +44,11 @@ STAGED_KEYS = (
 )
 #: The exact argv the runner shells out to, in the reference's own lines.
 INVOCATIONS = (
-    "texforge build",
-    "texforge check",
-    "texforge pdf info",
-    "texforge pdf check",
-    "texforge preview --out <dir>",
+    "letria build",
+    "letria check",
+    "letria pdf info",
+    "letria pdf check",
+    "letria preview --out <dir>",
 )
 
 
@@ -64,9 +64,9 @@ def _front_matter() -> tuple[dict[str, str], str]:
 
 
 def test_skill_front_matter_and_headings_order() -> None:
-    """The core's contract: name=texforge, a 20-200 description, four headings."""
+    """The core's contract: name=letria, a 20-200 description, four headings."""
     meta, body = _front_matter()
-    assert meta["name"] == "texforge"
+    assert meta["name"] == "letria"
     assert DESCRIPTION_MIN <= len(meta["description"]) <= DESCRIPTION_MAX
     assert "\n" not in meta["description"]
     positions = [body.index(heading) for heading in HEADINGS]
@@ -75,7 +75,7 @@ def test_skill_front_matter_and_headings_order() -> None:
 
 def test_the_skill_names_the_capability_and_every_input() -> None:
     _, body = _front_matter()
-    assert "texforge.document" in body
+    assert "letria.document" in body
     for name in MANIFEST["capabilities"]["document"]["inputs"]:
         assert name in body, name
 
@@ -84,11 +84,12 @@ def test_the_skill_says_the_binary_is_person_installed() -> None:
     _, body = _front_matter()
     assert "person-installed" in body
     assert "0.10.0" in body
-    assert "texforge init" in body
+    assert "letria init" in body
+    assert "texforge" in body
 
 
 def test_the_manifest_declares_a_python_env_cli_runner() -> None:
-    assert MANIFEST["name"] == "texforge"
+    assert MANIFEST["name"] == "letria"
     assert MANIFEST["facet"] == "text"
     assert MANIFEST["engine"] == {"type": "python-env", "python": "3.12"}
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
@@ -100,7 +101,7 @@ def test_the_manifest_declares_a_python_env_cli_runner() -> None:
 
 
 def test_the_host_hint_is_the_install_line() -> None:
-    """A machine without texforge is told how to install it, the manifest's own."""
+    """A machine without letria is told how to install it, the manifest's own."""
     assert MANIFEST["requirements"]["host_hint"] == INSTALL_LINE
 
 
@@ -125,11 +126,11 @@ def test_the_readme_documents_the_staged_project_and_the_verify_rule() -> None:
     assert "[build]" in README
     assert 'title = "tesis"' in README
     assert 'template = "general"' in README
-    assert "texforge init" in README
-    assert "texforge check" in README
-    assert "texforge pdf info" in README
+    assert "letria init" in README
+    assert "letria check" in README
+    assert "letria pdf info" in README
     assert "warnings-only" in README or "never gated" in README
-    assert "texforge preview" in README
+    assert "letria preview" in README
     assert INSTALL_LINE in README
     assert "person-installed" in README
     assert "deck" in README
@@ -138,7 +139,7 @@ def test_the_readme_documents_the_staged_project_and_the_verify_rule() -> None:
 def test_the_package_is_registered_in_the_index() -> None:
     index = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
     names = [package["name"] for package in index["packages"]]
-    assert "texforge" in names
+    assert "letria" in names
 
 
 def test_the_package_has_its_own_uv_project() -> None:
@@ -176,7 +177,7 @@ def test_the_skill_teaches_the_document_discipline() -> None:
     assert "never parse intermediate files" in flat
     assert "keep content separate from style" in flat
     assert "acceptance is agent-side" in flat
-    assert "texforge pdf text" in body
+    assert "letria pdf text" in body
     assert "fonts embedded" in flat
     assert "fix error #1" in flat
     assert "escape the seven specials" in flat
@@ -184,7 +185,7 @@ def test_the_skill_teaches_the_document_discipline() -> None:
 
 
 def test_the_example_is_a_runnable_piece() -> None:
-    """The piece parses, stays inside ``texforge.document`` and ships its source."""
+    """The piece parses, stays inside ``letria.document`` and ships its source."""
     _, body = _front_matter()
     assert f"examples/{EXAMPLE}.toml" in body
     inputs = tomllib.loads((EXAMPLES / f"{EXAMPLE}.toml").read_text(encoding="utf-8"))["inputs"]

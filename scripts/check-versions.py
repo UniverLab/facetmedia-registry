@@ -56,7 +56,8 @@ def version_at(ref: str, name: str) -> str | None:
 def check(name: str, base: str) -> str | None:
     head_version = version_at("HEAD", name)
     if head_version is None:
-        return "package.toml missing or has no version"
+        present = git("ls-tree", "--name-only", "HEAD", f"packages/{name}/", quiet=True).strip()
+        return "package.toml missing or has no version" if present else None
     base_version = version_at(base, name)
     if base_version is None:
         return None

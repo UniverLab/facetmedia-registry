@@ -239,8 +239,8 @@ shot itself is a static camera.
 workflow = "wan22-i2v"
 
 [[inputs.image]]
-name = "texforge-anim-c"
-image = "texforge-plate.png"
+name = "letria-anim-c"
+image = "letria-plate.png"
 prompt = "The large spoked flywheel of the antique printing press spins clockwise continuously, making several full turns, its spokes clearly rotating; the foot treadle pumps up and down again and again; the round ink disc on top keeps turning. Constant steady mechanical motion through the whole clip. The image stays a 19th-century copperplate engraving: fine black ink hatching on flat cream paper, identical drawing style in every frame. Static camera, nothing else changes."
 negative = "static, still image, frozen, motionless, no movement, 3D render, CGI, photorealistic, metallic reflections, glossy metal, smooth shading, gradients, color change, oversaturated, camera movement, zoom, blur, text, subtitles, paper sheet, new objects, deformed machine, melting, morphing"
 seed = 11

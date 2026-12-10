@@ -47,7 +47,7 @@ name = "acestep"
 name = "moss"
 
 [[packages]]
-name = "texforge"
+name = "letria"
 
 [[packages]]
 name = "mermaid"

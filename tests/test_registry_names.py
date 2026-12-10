@@ -30,7 +30,7 @@ CAPABILITIES = {
     "pillow": ("base", "retouch"),
     "rembg": ("cutout", "paper"),
     "svganim": ("bake",),
-    "texforge": ("document",),
+    "letria": ("document",),
     "whisper-subs": ("subtitles",),
     "comfy": ("still", "edit", "clip"),
     "comfy-xl": ("still", "edit", "clip"),
@@ -61,7 +61,7 @@ OLD_IDENTIFIERS = {
     ),
     "rembg": ("papel", "foto", "lamina", "damero"),
     "svganim": ("guion", "datos"),
-    "texforge": ("documento", "principal", "nombre", "autor"),
+    "letria": ("documento", "principal", "nombre", "autor"),
     "whisper-subs": ("subtitulos", "origen", "formato"),
     "comfy": ("rapido",),
     "comfy-xl": ("rapido",),
@@ -75,7 +75,7 @@ NEW_INPUTS = {
     "pillow": ("image", "operations", "op", "format", "mode", "width", "height"),
     "rembg": ("photo", "plate"),
     "svganim": ("script", "data"),
-    "texforge": ("main", "name", "author"),
+    "letria": ("main", "name", "author"),
     "whisper-subs": ("source", "format"),
 }
 

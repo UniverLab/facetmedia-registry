@@ -1,20 +1,23 @@
-"""The texforge package runner: long LaTeX documents to a verified PDF.
+"""The letria package runner: long LaTeX documents to a verified PDF.
 
 Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
 environment at pull): ``run`` stages a scratch build dir and shells out to
-the person-installed ``texforge`` binary, ``verify`` lints the project and
+the person-installed ``letria`` binary, ``verify`` lints the project and
 counts the PDF's pages, ``preview`` rasterizes the PDF into per-page PNGs,
 ``doctor`` proves the binary is on ``PATH`` and recent enough.
 
-The runner never installs or bundles texforge, never runs the interactive
-``texforge init`` and never touches the texforge config directory or the
-host's ``~/.local/bin``: it writes ``project.toml`` itself, so a pull is only
-the environment and the binary is the machine's own.
+When only ``texforge`` is installed (the deprecated alias of ``letria``),
+the runner falls back to it. The runner never installs or bundles letria,
+never runs the interactive ``letria init`` and never touches the letria
+config directory or the host's ``~/.local/bin``: it writes ``project.toml``
+itself, so a pull is only the environment and the binary is the machine's
+own.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -30,20 +33,20 @@ from facet_runner_sdk import Request, Runner
 runner = Runner()
 
 #: The one capability this package serves.
-CAPABILITY = "texforge.document"
-#: The template texforge embeds; it is offline, so no network is ever needed.
+CAPABILITY = "letria.document"
+#: The template letria embeds; it is offline, so no network is ever needed.
 TEMPLATE = "general"
-#: The minimum ``texforge`` the runner drives, as a semver tuple.
-MIN_TEXFORGE = (0, 10, 0)
-MIN_TEXFORGE_TEXT = "0.10.0"
+#: The minimum ``letria`` the runner drives, as a semver tuple.
+MIN_LETRIA = (0, 10, 0)
+MIN_LETRIA_TEXT = "0.10.0"
 #: A build may compile a long document; the lint and the PDF probes are quick.
 BUILD_TIMEOUT_S = 900
 PROBE_TIMEOUT_S = 120
 #: How many trailing log lines a failed build keeps in its message.
 LOG_TAIL_LINES = 40
-#: The install line a machine without texforge is told to run.
+#: The install line a machine without letria is told to run.
 DEFAULT_HOST_HINT = (
-    "curl -fsSL https://raw.githubusercontent.com/UniverLab/texforge/main/scripts/install.sh | sh"
+    "curl -fsSL https://raw.githubusercontent.com/UniverLab/letria/main/scripts/install.sh | sh"
 )
 #: Asset base names, the manifest's own pattern, checked again runner-side.
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -66,11 +69,24 @@ def _tool() -> dict[str, str]:
 
 
 def _host_hint() -> str:
-    """What the manifest tells a machine missing texforge."""
+    """What the manifest tells a machine missing letria."""
     try:
         return str(_manifest()["requirements"]["host_hint"]) or DEFAULT_HOST_HINT
     except (OSError, ValueError, KeyError):
         return DEFAULT_HOST_HINT
+
+
+def _find_binary() -> str | None:
+    """The host binary: ``LETRIA_BIN``, then ``TEXFORGE_BIN``, then PATH.
+
+    ``letria`` wins when both are installed; ``texforge`` is only the
+    fallback for machines that still carry the deprecated alias.
+    """
+    for variable in ("LETRIA_BIN", "TEXFORGE_BIN"):
+        override = os.environ.get(variable, "").strip()
+        if override:
+            return override
+    return shutil.which("letria") or shutil.which("texforge")
 
 
 def _required(inputs: dict[str, Any], key: str) -> str:
@@ -103,7 +119,7 @@ def _main(req: Request, params: dict[str, str]) -> Path:
 
 
 def _sanitize(title: str) -> str:
-    """texforge's own title-to-filename rule, so the PDF is found by name."""
+    """letria's own title-to-filename rule, so the PDF is found by name."""
     folded = "".join(char if char.isalnum() else "-" for char in title.lower())
     return "-".join(part for part in folded.split("-") if part)
 
@@ -146,7 +162,7 @@ def _copy_sources(source: Path, stage: Path, out_dir: Path) -> None:
 
 
 def _write_project(stage: Path, params: dict[str, str], entry: str, bib: str | None) -> None:
-    """Write the project.toml texforge reads, instead of running ``init``."""
+    """Write the project.toml letria reads, instead of running ``init``."""
     lines = [
         "[document]",
         f"title = {_toml_string(params['name'])}",
@@ -166,7 +182,7 @@ def _staged(req: Request, params: dict[str, str]) -> Iterator[tuple[Path, str]]:
     """Stage the piece's sources and project.toml in a scratch dir, then clean up."""
     main = _main(req, params)
     source = main.parent
-    with tempfile.TemporaryDirectory(prefix="texforge-stage-") as folder:
+    with tempfile.TemporaryDirectory(prefix="letria-stage-") as folder:
         stage = Path(folder)
         _copy_sources(source, stage, req.out_dir)
         _write_project(stage, params, main.name, _bib_name(source))
@@ -174,10 +190,13 @@ def _staged(req: Request, params: dict[str, str]) -> Iterator[tuple[Path, str]]:
 
 
 def _run_tool(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    """One texforge invocation in the stage; an absent binary is a failure."""
+    """One letria invocation in the stage; an absent binary is a failure."""
+    exe = _find_binary()
+    if exe is None:
+        raise RuntimeError(f"letria {args[0]} cannot run: {_host_hint()}")
     try:
         return subprocess.run(
-            ["texforge", *args],
+            [exe, *args],
             cwd=str(cwd),
             capture_output=True,
             text=True,
@@ -185,11 +204,11 @@ def _run_tool(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str
             timeout=BUILD_TIMEOUT_S,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise RuntimeError(f"texforge {args[0]} cannot run: {exc}") from exc
+        raise RuntimeError(f"letria {args[0]} cannot run: {exc}") from exc
 
 
 def _output(done: subprocess.CompletedProcess[str]) -> str:
-    """Everything texforge printed, both streams, in order-free concatenation."""
+    """Everything letria printed, both streams, in order-free concatenation."""
     return f"{done.stdout}{done.stderr}"
 
 
@@ -199,34 +218,34 @@ def _tail(text: str) -> str:
 
 
 def _require_ok(done: subprocess.CompletedProcess[str], what: str) -> None:
-    """A non-zero texforge exit becomes a runner error carrying the log tail."""
+    """A non-zero letria exit becomes a runner error carrying the log tail."""
     if done.returncode != 0:
         raise RuntimeError(
-            f"{what} failed (texforge exited {done.returncode}):\n{_tail(_output(done))}"
+            f"{what} failed (letria exited {done.returncode}):\n{_tail(_output(done))}"
         )
 
 
 def _built_pdf(stage: Path, name: str) -> Path:
-    """The PDF texforge wrote: it names the build after the sanitized title."""
+    """The PDF letria wrote: it names the build after the sanitized title."""
     path = stage / f"{_sanitize(name)}.pdf"
     if not path.is_file():
-        raise RuntimeError(f"texforge build wrote no {path.name} in the stage")
+        raise RuntimeError(f"letria build wrote no {path.name} in the stage")
     return path
 
 
 def _place_pdf(asset: Path, stage: Path, name: str) -> None:
-    """Put the built PDF where ``texforge pdf`` and ``preview`` look for it."""
+    """Put the built PDF where ``letria pdf`` and ``preview`` look for it."""
     shutil.copy2(asset, stage / f"{_sanitize(name)}.pdf")
 
 
 def _parse_pages(text: str) -> int | None:
-    """The ``pages: N`` line ``texforge pdf info`` prints, or ``None``."""
+    """The ``pages: N`` line ``letria pdf info`` prints, or ``None``."""
     match = _PAGES_RE.search(text)
     return int(match.group(1)) if match else None
 
 
 def _warnings(text: str) -> int:
-    """How many warnings ``texforge pdf check`` reported."""
+    """How many warnings ``letria pdf check`` reported."""
     match = _WARNINGS_RE.search(text)
     if match is not None:
         return int(match.group(1))
@@ -260,7 +279,7 @@ def run(req: Request) -> dict[str, Any]:
     params = _params(dict(req.inputs))
     target = req.out_dir / f"{params['name']}.pdf"
     with _staged(req, params) as (stage, _entry):
-        _require_ok(_run_tool(["build"], stage), "texforge build")
+        _require_ok(_run_tool(["build"], stage), "letria build")
         shutil.copy2(_built_pdf(stage, params["name"]), target)
     return {"tool": _tool(), "assets": [_asset(params, target)]}
 
@@ -276,7 +295,7 @@ def _verdict(path: Path, page_count: int, warnings: int, exit_code: int) -> dict
             "fidelity_exit": exit_code,
         },
         "thresholds": {"page_count_min": 1},
-        "verifier": "texforge-check-pdf-info",
+        "verifier": "letria-check-pdf-info",
     }
 
 
@@ -284,12 +303,12 @@ def _verify_one(req: Request, params: dict[str, str], path: Path) -> dict[str, A
     """Lint, then count pages; a broken ref/cite or no page is a runner failure."""
     with _staged(req, params) as (stage, _entry):
         _place_pdf(path, stage, params["name"])
-        _require_ok(_run_tool(["check"], stage), "texforge check")
+        _require_ok(_run_tool(["check"], stage), "letria check")
         info = _run_tool(["pdf", "info"], stage)
-        _require_ok(info, "texforge pdf info")
+        _require_ok(info, "letria pdf info")
         page_count = _parse_pages(_output(info))
         if page_count is None or page_count <= 0:
-            raise RuntimeError(f"texforge pdf info reported no pages:\n{_tail(_output(info))}")
+            raise RuntimeError(f"letria pdf info reported no pages:\n{_tail(_output(info))}")
         warnings, exit_code = _fidelity(stage)
     return _verdict(path, page_count, warnings, exit_code)
 
@@ -315,12 +334,12 @@ def _preview_data(path: Path, pages: list[str]) -> dict[str, Any]:
 
 @contextmanager
 def _preview_staged(params: dict[str, str], asset: Path) -> Iterator[Path]:
-    """The minimal project ``texforge preview`` reads: project.toml and the PDF.
+    """The minimal project ``letria preview`` reads: project.toml and the PDF.
 
     The core runs ``preview`` from the asset's own directory, so the original
     sources need not sit beside it; only the compiled PDF and its title matter.
     """
-    with tempfile.TemporaryDirectory(prefix="texforge-preview-") as folder:
+    with tempfile.TemporaryDirectory(prefix="letria-preview-") as folder:
         stage = Path(folder)
         _write_project(stage, params, Path(params["main"]).name, None)
         _place_pdf(asset, stage, params["name"])
@@ -334,10 +353,10 @@ def _preview_one(req: Request, params: dict[str, str], path: Path) -> dict[str, 
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     with _preview_staged(params, path) as stage:
-        _require_ok(_run_tool(["preview", "--out", str(out_dir)], stage), "texforge preview")
+        _require_ok(_run_tool(["preview", "--out", str(out_dir)], stage), "letria preview")
     names = sorted(entry.name for entry in out_dir.glob("page-*.png"))
     if not names:
-        raise RuntimeError("texforge preview wrote no page PNGs")
+        raise RuntimeError("letria preview wrote no page PNGs")
     pages = [f"{PREVIEW_DIR}/{name}" for name in names]
     preview_name = f"{path.name}.preview.json"
     data = _preview_data(path, pages)
@@ -355,11 +374,11 @@ def preview(req: Request) -> dict[str, Any]:
 
 def _doctor_check(ok: bool, detail: str, fix: str) -> dict[str, Any]:
     """One doctor check; a failure names what fixes the machine."""
-    return {"name": "texforge", "ok": ok, "detail": detail, "fix": "" if ok else fix}
+    return {"name": "letria", "ok": ok, "detail": detail, "fix": "" if ok else fix}
 
 
 def _parse_version(text: str) -> tuple[int, int, int] | None:
-    """The first semver triple in ``texforge --version``'s output."""
+    """The first semver triple in ``letria --version``'s output."""
     match = _VERSION_RE.search(text)
     if match is None:
         return None
@@ -371,12 +390,10 @@ def _parse_version(text: str) -> tuple[int, int, int] | None:
 def doctor(req: Request) -> dict[str, Any]:
     """The binary on PATH, at least 0.10.0; otherwise the host hint installs it."""
     hint = _host_hint()
-    exe = shutil.which("texforge")
+    exe = _find_binary()
     if exe is None:
         return {
-            "checks": [
-                _doctor_check(False, f"texforge {MIN_TEXFORGE_TEXT}+ not found on PATH", hint)
-            ]
+            "checks": [_doctor_check(False, f"letria {MIN_LETRIA_TEXT}+ not found on PATH", hint)]
         }
     try:
         done = subprocess.run(
@@ -387,23 +404,23 @@ def doctor(req: Request) -> dict[str, Any]:
             timeout=PROBE_TIMEOUT_S,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"checks": [_doctor_check(False, f"texforge --version cannot run: {exc}", hint)]}
+        return {"checks": [_doctor_check(False, f"letria --version cannot run: {exc}", hint)]}
     text = _output(done)
     version = _parse_version(text)
     if version is None:
         return {
             "checks": [
-                _doctor_check(False, f"texforge --version printed no version: {text.strip()}", hint)
+                _doctor_check(False, f"letria --version printed no version: {text.strip()}", hint)
             ]
         }
     found = ".".join(str(part) for part in version)
-    if version < MIN_TEXFORGE:
+    if version < MIN_LETRIA:
         return {
             "checks": [
-                _doctor_check(False, f"texforge {found} is older than {MIN_TEXFORGE_TEXT}", hint)
+                _doctor_check(False, f"letria {found} is older than {MIN_LETRIA_TEXT}", hint)
             ]
         }
-    return {"checks": [_doctor_check(True, f"texforge {found} at {exe}", "")]}
+    return {"checks": [_doctor_check(True, f"letria {found} at {exe}", "")]}
 
 
 runner.main()

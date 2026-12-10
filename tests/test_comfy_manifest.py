@@ -528,8 +528,8 @@ def _assert_valid_clip_entry(entry: dict[str, object]) -> None:
 def test_a_clip_piece_with_a_negative_validates() -> None:
     _assert_valid_clip_entry(
         {
-            "name": "texforge-anim-c",
-            "image": "texforge-plate.png",
+            "name": "letria-anim-c",
+            "image": "letria-plate.png",
             "prompt": PLATE_PROMPT,
             "negative": PLATE_NEGATIVE,
             "seed": 11,
@@ -570,11 +570,11 @@ def test_the_skill_plate_example_validates() -> None:
         entry
         for piece in pieces
         for entry in piece.get("inputs", {}).get("image", [])
-        if entry.get("name") == "texforge-anim-c"
+        if entry.get("name") == "letria-anim-c"
     ]
     assert len(matches) == 1
     entry = matches[0]
-    assert entry["image"] == "texforge-plate.png"
+    assert entry["image"] == "letria-plate.png"
     assert entry["prompt"] == PLATE_PROMPT
     assert entry["negative"] == PLATE_NEGATIVE
     assert (entry["seed"], entry["width"], entry["height"], entry["length"]) == (11, 1280, 736, 49)

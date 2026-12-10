@@ -1,6 +1,6 @@
 # The staged project and the invocations
 
-`packages/texforge/runner.py` ports the shapes below from the texforge
+`packages/letria/runner.py` ports the shapes below from the letria
 sources: the `[document]`/`[build]` keys are `src/domain/project.rs`, and each
 command is `src/commands/{build,check,pdf,preview}.rs`. Nothing here is
 summarized: the keys and the command lines are the real ones.
@@ -28,7 +28,7 @@ bibliography = "refs.bib"
   `main.tex` above, or `hello-world.tex` when `main` names that file.
 - `bibliography` is written only when a `.bib` file sits beside the piece; with
   no `.bib` beside it the key is absent and no bibliography is read.
-- `texforge init` never runs: it is interactive and would overwrite the file
+- `letria init` never runs: it is interactive and would overwrite the file
   the runner just wrote. Do not stage a `project.toml` of your own either.
 
 ## The general template
@@ -42,22 +42,25 @@ does not download anything.
 ## The invocations the runner runs
 
 ```bash
-texforge build
-texforge check
-texforge pdf info
-texforge pdf check
-texforge preview --out <dir>
+letria build
+letria check
+letria pdf info
+letria pdf check
+letria preview --out <dir>
 ```
 
-- `texforge build` compiles the staged project from `[build] entry`; the runner
+- `letria build` compiles the staged project from `[build] entry`; the runner
   allows it 900 s. It names the PDF after the sanitized title, so `name`
   decides the file: `tesis` gives `tesis.pdf`.
-- `texforge check` is the linter, and `verify` gates on it: a broken `\ref`, a
+- `letria check` is the linter, and `verify` gates on it: a broken `\ref`, a
   missing `\cite` or a missing `\input` is an error and fails the run.
-- `texforge pdf info` prints the page count as `pages: N`; `verify` passes only
+- `letria pdf info` prints the page count as `pages: N`; `verify` passes only
   when `N` is at least 1.
-- `texforge pdf check` is the source-to-PDF fidelity probe. It prints
+- `letria pdf check` is the source-to-PDF fidelity probe. It prints
   `WARNINGS (N)` and is recorded as warnings only: it never gates.
-- `texforge preview --out <dir>` rasterizes the PDF into `page-NN.png`, one
+- `letria preview --out <dir>` rasterizes the PDF into `page-NN.png`, one
   image per page in `<dir>`; the runner collects them into `preview/page-NN.png`
   and writes the document preview beside the asset.
+
+When only the deprecated `texforge` alias is installed, the runner falls
+back to it and runs the same invocations under that name.
