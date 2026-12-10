@@ -373,3 +373,87 @@ def test_ref_snap_boundary_handles_float_representation() -> None:
     }
     body = marks.round_marks(_review([entry]))
     assert body["marks"][0]["ref"]["x"] == {"axis": "1", "offset": 0.5, "between": None}
+
+
+PLAN_GRID = {
+    "x": [{"label": "1", "at": 0}, {"label": "2", "at": 8}],
+    "y": [{"label": "A", "at": 0}, {"label": "B", "at": 6}],
+    "snap": 0.5,
+}
+PLAN_EXPECTED_LABEL = "from axis 2 + 1.91 m, axis B + 1.52 m to on axis 2, on axis B"
+
+
+def _unit_segment(
+    kind: str,
+    ident: str,
+    points: list[tuple[float, float]],
+    **extra: Any,
+) -> dict[str, Any]:
+    """An arrow or line whose points sit at the given unit coordinates."""
+    sx, sy = points[0]
+    px = ORIGIN[0] + sx * SCALE
+    py = ORIGIN[1] + sy * SCALE
+    rel = [[round((ux - sx) * SCALE, 6), round((uy - sy) * SCALE, 6)] for ux, uy in points]
+    return _element(kind, ident, x=px, y=py, points=rel, **extra)
+
+
+def _plan_round(elements: list[dict[str, Any]]) -> dict[str, Any]:
+    """One metre-unit round carrying ``PLAN_GRID``."""
+    entry = _round(1, elements)
+    entry["unit"] = "m"
+    entry["grid"] = {
+        "x": list(PLAN_GRID["x"]),
+        "y": list(PLAN_GRID["y"]),
+        "snap": PLAN_GRID["snap"],
+    }
+    return entry
+
+
+def test_arrow_ref_resolves_endpoints_and_bindings() -> None:
+    arrow = _unit_segment(
+        "arrow",
+        "arr-1",
+        [(9.914, 7.518), (8.001, 6.003)],
+        startBinding={"elementId": "box-start", "focus": 0.0, "gap": 4.0},
+        endBinding={"elementId": "box-end", "focus": 0.0, "gap": 4.0},
+    )
+    plain = _unit_segment("arrow", "arr-2", [(9.914, 7.518), (8.001, 6.003)])
+    body = marks.round_marks(_review([_plan_round([arrow, plain])]))
+    ref_bound = body["marks"][0]["ref"]
+    assert ref_bound["start"] == {
+        "x": {"axis": "2", "offset": 1.914, "between": None},
+        "y": {"axis": "B", "offset": 1.518, "between": None},
+        "label": "axis 2 + 1.91 m, axis B + 1.52 m",
+    }
+    assert ref_bound["end"] == {
+        "x": {"axis": "2", "offset": 0.001, "between": None},
+        "y": {"axis": "B", "offset": 0.003, "between": None},
+        "label": "on axis 2, on axis B",
+    }
+    assert ref_bound["label"] == PLAN_EXPECTED_LABEL
+    assert ref_bound["start_target"] == "box-start"
+    assert ref_bound["end_target"] == "box-end"
+    assert "x" not in ref_bound and "y" not in ref_bound
+    ref_plain = body["marks"][1]["ref"]
+    assert ref_plain["label"] == PLAN_EXPECTED_LABEL
+    assert "start_target" not in ref_plain and "end_target" not in ref_plain
+
+
+def test_two_point_line_resolves_endpoints_and_degenerate_line_uses_bbox() -> None:
+    line = _unit_segment("line", "line-2pt", [(0.0, 0.0), (8.0, 6.0)])
+    polyline_arrow = _unit_segment("arrow", "arr-3pt", [(0.0, 0.0), (4.0, 3.0), (8.0, 6.0)])
+    single = _unit_segment("line", "line-1pt", [(8.0, 6.0)])
+    stroke = _unit_segment("freedraw", "stroke-2pt", [(0.0, 0.0), (8.0, 6.0)])
+    body = marks.round_marks(_review([_plan_round([line, polyline_arrow, single, stroke])]))
+    line_ref = body["marks"][0]["ref"]
+    assert line_ref["start"]["label"] == "on axis 1, on axis A"
+    assert line_ref["end"]["label"] == "on axis 2, on axis B"
+    assert line_ref["label"] == "from on axis 1, on axis A to on axis 2, on axis B"
+    poly_ref = body["marks"][1]["ref"]
+    assert poly_ref["end"]["label"] == "on axis 2, on axis B"
+    single_ref = body["marks"][2]["ref"]
+    assert "start" not in single_ref and "end" not in single_ref
+    assert single_ref["label"] == "on axis 2, on axis B"
+    stroke_ref = body["marks"][3]["ref"]
+    assert "start" not in stroke_ref and "end" not in stroke_ref
+    assert stroke_ref["label"] == "bay 1-2 / A-B"

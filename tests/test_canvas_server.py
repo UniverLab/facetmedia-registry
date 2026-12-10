@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import http.client
 import json
+import struct
 import sys
 import urllib.error
 import urllib.request
@@ -538,3 +539,118 @@ def test_rounds_without_a_grid_record_a_null_grid(session: server.CanvasServer) 
     assert _save(session, [])[0] == HTTPStatus.OK
     stored = json.loads((session.store.directory / "shot.review.json").read_text())
     assert stored["rounds"][0]["grid"] is None
+
+
+A2_WIDTH = 3507.0
+A2_HEIGHT = 2480.0
+A2_ORIGIN = [1329.0, 1488.0]
+A2_SCALE = 100.0
+LABEL_MARGIN = 8.0
+LABEL_X_OFFSET = 6.0
+LABEL_BOTTOM_PAD = 24.0
+
+
+def _png_bytes(width: int, height: int) -> bytes:
+    """Minimal PNG header bytes carrying an IHDR width and height."""
+    return (
+        server.PNG_MAGIC
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + struct.pack(">II", width, height)
+        + b"\x08\x02\x00\x00\x00"
+    )
+
+
+def _jpeg_bytes(width: int, height: int, sof_marker: int = 0xC0) -> bytes:
+    """Minimal JPEG bytes with an APP0 segment followed by a SOF header."""
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof = bytes([0xFF, sof_marker]) + struct.pack(">HBHH", 11, 8, height, width) + b"\x01\x11\x00"
+    return b"\xff\xd8" + app0 + sof + b"\xff\xd9"
+
+
+def test_grid_elements_fit_image_bounds_and_place_labels_inside() -> None:
+    grid = {
+        "x": [{"label": "1", "at": 0.0}, {"label": "2", "at": 8.0}],
+        "y": [
+            {"label": "BOT", "at": -10.0},
+            {"label": "A", "at": 0.0},
+            {"label": "B", "at": 6.0},
+            {"label": "TOP", "at": 14.88},
+        ],
+        "snap": 0.5,
+    }
+    elements = server.grid_elements(
+        grid, A2_ORIGIN, A2_SCALE, y_up=True, image_size=(A2_WIDTH, A2_HEIGHT)
+    )
+    by_id = {item["id"]: item for item in elements}
+    x_line = by_id["ag-grid-x-1"]
+    assert x_line["y"] == 0.0
+    assert x_line["height"] == A2_HEIGHT
+    assert x_line["points"] == [[0.0, 0.0], [0.0, A2_HEIGHT]]
+    y_line = by_id["ag-grid-y-A"]
+    assert y_line["x"] == 0.0
+    assert y_line["width"] == A2_WIDTH
+    assert y_line["points"] == [[0.0, 0.0], [A2_WIDTH, 0.0]]
+    for item in elements:
+        if item["type"] == "text":
+            assert 0.0 <= item["x"] <= A2_WIDTH
+            assert 0.0 <= item["y"] <= A2_HEIGHT
+    assert by_id["ag-grid-x-2-label"]["x"] == A2_ORIGIN[0] + 8.0 * A2_SCALE + LABEL_X_OFFSET
+    assert by_id["ag-grid-x-2-label"]["y"] == LABEL_MARGIN
+    assert by_id["ag-grid-y-TOP-label"]["x"] == LABEL_MARGIN
+    assert by_id["ag-grid-y-TOP-label"]["y"] == LABEL_MARGIN
+    assert by_id["ag-grid-y-B-label"]["y"] == A2_ORIGIN[1] - 6.0 * A2_SCALE - 18.0
+    assert by_id["ag-grid-y-BOT-label"]["y"] == A2_HEIGHT - LABEL_BOTTOM_PAD
+
+
+def test_grid_elements_without_image_size_keeps_default_span() -> None:
+    elements = server.grid_elements(GRID, A2_ORIGIN, 1.0, y_up=False, image_size=None)
+    by_id = {item["id"]: item for item in elements}
+    half = server.GRID_SPAN_PX / 2
+    assert by_id["ag-grid-x-1"]["height"] == server.GRID_SPAN_PX
+    assert by_id["ag-grid-x-1"]["y"] == A2_ORIGIN[1] - half
+    assert by_id["ag-grid-x-1-label"]["y"] == A2_ORIGIN[1] - half
+    assert by_id["ag-grid-y-A"]["width"] == server.GRID_SPAN_PX
+    assert by_id["ag-grid-y-A"]["x"] == A2_ORIGIN[0] - half
+    assert by_id["ag-grid-y-A-label"]["x"] == A2_ORIGIN[0] + half
+
+
+def test_image_size_reads_png_and_jpeg_and_rejects_others(tmp_path: Path) -> None:
+    assert server._image_size(None) is None
+    assert server._image_size(tmp_path / "missing.png") is None
+    png = tmp_path / "plan.png"
+    png.write_bytes(_png_bytes(int(A2_WIDTH), int(A2_HEIGHT)))
+    assert server._image_size(png) == (A2_WIDTH, A2_HEIGHT)
+    jpg_sof0 = tmp_path / "plan_sof0.jpg"
+    jpg_sof0.write_bytes(_jpeg_bytes(int(A2_WIDTH), int(A2_HEIGHT), sof_marker=0xC0))
+    assert server._image_size(jpg_sof0) == (A2_WIDTH, A2_HEIGHT)
+    jpg_sof2 = tmp_path / "plan_sof2.jpg"
+    jpg_sof2.write_bytes(_jpeg_bytes(int(A2_WIDTH), int(A2_HEIGHT), sof_marker=0xC2))
+    assert server._image_size(jpg_sof2) == (A2_WIDTH, A2_HEIGHT)
+    svg = tmp_path / "plan.svg"
+    svg.write_text("<svg width='10' height='10'/>", encoding="utf-8")
+    assert server._image_size(svg) is None
+    corrupt = tmp_path / "corrupt.jpg"
+    corrupt.write_bytes(b"\xff\xd8\xff\xda\x00\x00")
+    assert server._image_size(corrupt) is None
+
+
+def test_scene_endpoint_sizes_grid_to_png_image_bounds(tmp_path: Path) -> None:
+    image = tmp_path / "sheet.png"
+    image.write_bytes(_png_bytes(int(A2_WIDTH), int(A2_HEIGHT)))
+    store = server.ReviewStore(
+        tmp_path, "sheet", image.name, "m", A2_SCALE, list(A2_ORIGIN), None, True, dict(GRID)
+    )
+    app = server.CanvasServer(image, store, TOKEN, port=0)
+    thread = app.start_background()
+    try:
+        _, by_id = _scene_ids(app)
+        assert by_id["ag-grid-x-1"]["y"] == 0.0
+        assert by_id["ag-grid-x-1"]["height"] == A2_HEIGHT
+        assert by_id["ag-grid-y-A"]["x"] == 0.0
+        assert by_id["ag-grid-y-A"]["width"] == A2_WIDTH
+        assert _save(app, [{"id": "ag-grid-x-1", "type": "line"}])[0] == HTTPStatus.OK
+    finally:
+        app.finish()
+        app.shutdown()
+        thread.join(timeout=10)

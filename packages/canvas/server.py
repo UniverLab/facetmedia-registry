@@ -30,13 +30,14 @@ import mimetypes
 import os
 import secrets
 import socket
+import struct
 import threading
 import time
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 #: Header carrying the session token after the page address did.
 TOKEN_HEADER = "X-Facet-Token"
@@ -60,6 +61,86 @@ GRID_PREFIX = "ag-grid-"
 GRID_COLOR = "#868e96"
 #: Reference axis lines run this long in canvas pixels, centred on origin.
 GRID_SPAN_PX = 4000.0
+#: Margin in pixels for grid axis labels placed inside image bounds.
+GRID_LABEL_MARGIN = 8.0
+#: Horizontal offset in pixels from a vertical axis line to its label.
+GRID_LABEL_X_OFFSET = 6.0
+#: Upward offset in pixels from a horizontal axis line to its inside label.
+GRID_LABEL_Y_OFFSET = 18.0
+#: Bottom padding in pixels so a horizontal axis label stays inside the image.
+GRID_LABEL_Y_BOTTOM_PAD = 24.0
+#: Bytes needed to read a PNG signature, IHDR tag, and big-endian dimensions.
+PNG_IHDR_BYTES = 24
+#: JPEG start-of-image marker and header scanning bounds.
+JPEG_SOI = b"\xff\xd8"
+JPEG_SOF_MARKERS = frozenset({0xC0, 0xC2})
+JPEG_STANDALONE_MARKERS = frozenset({0xD8, *range(0xD0, 0xD8)})
+JPEG_EOI = 0xD9
+JPEG_SOS = 0xDA
+JPEG_MIN_SEGMENT_LEN = 2
+JPEG_SOF_MIN_LEN = 7
+JPEG_SOF_HEADER_BYTES = 5
+
+
+def _next_jpeg_marker(fh: BinaryIO) -> int | None:
+    """Read the next JPEG marker byte after ``0xFF`` padding, or ``None``."""
+    byte = fh.read(1)
+    while byte and byte != b"\xff":
+        byte = fh.read(1)
+    if not byte:
+        return None
+    marker = fh.read(1)
+    while marker == b"\xff":
+        marker = fh.read(1)
+    return marker[0] if marker else None
+
+
+def _read_sof_size(fh: BinaryIO, length: int) -> tuple[float, float] | None:
+    """Read ``(width, height)`` from a JPEG SOF0/SOF2 payload, or ``None``."""
+    if length < JPEG_SOF_MIN_LEN:
+        return None
+    sof = fh.read(JPEG_SOF_HEADER_BYTES)
+    if len(sof) < JPEG_SOF_HEADER_BYTES:
+        return None
+    height, width = struct.unpack(">HH", sof[1:5])
+    return (float(width), float(height)) if width > 0 and height > 0 else None
+
+
+def _jpeg_size(fh: BinaryIO) -> tuple[float, float] | None:
+    """Pixel ``(width, height)`` from a JPEG stream's SOF0/SOF2 marker."""
+    fh.seek(len(JPEG_SOI))
+    while (marker := _next_jpeg_marker(fh)) is not None:
+        if marker == 0 or marker in JPEG_STANDALONE_MARKERS:
+            continue
+        if marker in (JPEG_EOI, JPEG_SOS):
+            break
+        raw_len = fh.read(JPEG_MIN_SEGMENT_LEN)
+        if len(raw_len) < JPEG_MIN_SEGMENT_LEN:
+            break
+        (length,) = struct.unpack(">H", raw_len)
+        if length < JPEG_MIN_SEGMENT_LEN:
+            break
+        if marker in JPEG_SOF_MARKERS:
+            return _read_sof_size(fh, length)
+        fh.seek(length - JPEG_MIN_SEGMENT_LEN, os.SEEK_CUR)
+    return None
+
+
+def _image_size(path: Path | None) -> tuple[float, float] | None:
+    """Pixel ``(width, height)`` from a PNG or JPEG header, or ``None``."""
+    if path is None:
+        return None
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(PNG_IHDR_BYTES)
+            if len(head) >= PNG_IHDR_BYTES and head[:8] == PNG_MAGIC and head[12:16] == b"IHDR":
+                width, height = struct.unpack(">II", head[16:24])
+                return (float(width), float(height)) if width > 0 and height > 0 else None
+            if head[:2] == JPEG_SOI:
+                return _jpeg_size(fh)
+    except (OSError, ValueError, struct.error):
+        return None
+    return None
 
 
 def _grid_axes(grid: dict[str, Any], key: str) -> list[dict[str, Any]]:
@@ -78,26 +159,21 @@ def _grid_axes(grid: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return sorted(axes, key=lambda axis: axis["at"])
 
 
-def grid_elements(
-    grid: dict[str, Any] | None,
-    origin: list[float],
+def _grid_x_elements(
+    axes: list[dict[str, Any]],
+    ox: float,
+    oy: float,
     scale: float,
-    y_up: bool = False,
+    image_size: tuple[float, float] | None,
 ) -> list[dict[str, Any]]:
-    """Locked Excalidraw axis lines and labels for one reference grid.
-
-    Each ``x`` axis draws a vertical dashed line at ``origin[0] + at * scale``
-    and each ``y`` axis a horizontal one at ``origin[1] +/- at * scale``
-    (flipped about the origin when ``y_up`` holds). Every id starts with
-    ``ag-grid-`` so saves keep them and ``marks`` skips them.
-    """
-    if not grid:
-        return []
-    ox = float(origin[0]) if len(origin) > 0 else 0.0
-    oy = float(origin[1]) if len(origin) > 1 else 0.0
+    """Vertical dashed lines and labels for ``x`` grid axes."""
     half = GRID_SPAN_PX / 2
+    if image_size is not None:
+        line_y, line_span, label_y = 0.0, float(image_size[1]), GRID_LABEL_MARGIN
+    else:
+        line_y, line_span, label_y = oy - half, GRID_SPAN_PX, oy - half
     elements: list[dict[str, Any]] = []
-    for axis in _grid_axes(grid, "x"):
+    for axis in axes:
         label = str(axis["label"])
         px = ox + float(axis["at"]) * scale
         elements.append(
@@ -105,10 +181,10 @@ def grid_elements(
                 "id": f"{GRID_PREFIX}x-{label}",
                 "type": "line",
                 "x": px,
-                "y": oy - half,
+                "y": line_y,
                 "width": 0.0,
-                "height": GRID_SPAN_PX,
-                "points": [[0.0, 0.0], [0.0, GRID_SPAN_PX]],
+                "height": line_span,
+                "points": [[0.0, 0.0], [0.0, line_span]],
                 "strokeColor": GRID_COLOR,
                 "strokeStyle": "dashed",
                 "locked": True,
@@ -118,8 +194,8 @@ def grid_elements(
             {
                 "id": f"{GRID_PREFIX}x-{label}-label",
                 "type": "text",
-                "x": px + 6.0,
-                "y": oy - half,
+                "x": px + GRID_LABEL_X_OFFSET,
+                "y": label_y,
                 "text": label,
                 "originalText": label,
                 "fontSize": 20,
@@ -127,18 +203,46 @@ def grid_elements(
                 "locked": True,
             }
         )
-    for axis in _grid_axes(grid, "y"):
+    return elements
+
+
+def _grid_y_elements(
+    axes: list[dict[str, Any]],
+    origin: tuple[float, float],
+    scale: float,
+    y_up: bool,
+    image_size: tuple[float, float] | None,
+) -> list[dict[str, Any]]:
+    """Horizontal dashed lines and labels for ``y`` grid axes."""
+    ox, oy = origin
+    half = GRID_SPAN_PX / 2
+    if image_size is not None:
+        img_w, img_h = float(image_size[0]), float(image_size[1])
+        line_x, line_span, label_x = 0.0, img_w, GRID_LABEL_MARGIN
+    else:
+        img_h = 0.0
+        line_x, line_span, label_x = ox - half, GRID_SPAN_PX, ox + half
+    elements: list[dict[str, Any]] = []
+    for axis in axes:
         label = str(axis["label"])
         py = oy - float(axis["at"]) * scale if y_up else oy + float(axis["at"]) * scale
+        label_y = (
+            max(
+                GRID_LABEL_MARGIN,
+                min(img_h - GRID_LABEL_Y_BOTTOM_PAD, py - GRID_LABEL_Y_OFFSET),
+            )
+            if image_size is not None
+            else py + GRID_LABEL_X_OFFSET
+        )
         elements.append(
             {
                 "id": f"{GRID_PREFIX}y-{label}",
                 "type": "line",
-                "x": ox - half,
+                "x": line_x,
                 "y": py,
-                "width": GRID_SPAN_PX,
+                "width": line_span,
                 "height": 0.0,
-                "points": [[0.0, 0.0], [GRID_SPAN_PX, 0.0]],
+                "points": [[0.0, 0.0], [line_span, 0.0]],
                 "strokeColor": GRID_COLOR,
                 "strokeStyle": "dashed",
                 "locked": True,
@@ -148,8 +252,8 @@ def grid_elements(
             {
                 "id": f"{GRID_PREFIX}y-{label}-label",
                 "type": "text",
-                "x": ox + half,
-                "y": py + 6.0,
+                "x": label_x,
+                "y": label_y,
                 "text": label,
                 "originalText": label,
                 "fontSize": 20,
@@ -158,6 +262,32 @@ def grid_elements(
             }
         )
     return elements
+
+
+def grid_elements(
+    grid: dict[str, Any] | None,
+    origin: list[float],
+    scale: float,
+    y_up: bool = False,
+    image_size: tuple[float, float] | None = None,
+) -> list[dict[str, Any]]:
+    """Locked Excalidraw axis lines and labels for one reference grid.
+
+    Each ``x`` axis draws a vertical dashed line at ``origin[0] + at * scale``
+    and each ``y`` axis a horizontal one at ``origin[1] +/- at * scale``
+    (flipped about the origin when ``y_up`` holds). When ``image_size`` is
+    given as ``(width, height)``, lines span the image bounds and labels sit
+    inside the top and left edges; otherwise lines span ``GRID_SPAN_PX``
+    centred on ``origin``. Every id starts with ``ag-grid-`` so saves keep
+    them and ``marks`` skips them.
+    """
+    if not grid:
+        return []
+    ox = float(origin[0]) if len(origin) > 0 else 0.0
+    oy = float(origin[1]) if len(origin) > 1 else 0.0
+    return _grid_x_elements(_grid_axes(grid, "x"), ox, oy, scale, image_size) + _grid_y_elements(
+        _grid_axes(grid, "y"), (ox, oy), scale, y_up, image_size
+    )
 
 
 def load_scene(path: Path) -> dict[str, Any]:
@@ -508,10 +638,11 @@ class CanvasHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "no scene"})
                 return
         if store.grid:
+            image_size = _image_size(self._session().image_path)
             scene = {
                 **scene,
                 "elements": list(scene["elements"])
-                + grid_elements(store.grid, store.origin, store.scale, store.y_up),
+                + grid_elements(store.grid, store.origin, store.scale, store.y_up, image_size),
             }
         self._send_json(HTTPStatus.OK, scene)
 
@@ -666,7 +797,11 @@ class CanvasServer(ThreadingHTTPServer):
             kept.update(
                 str(item["id"])
                 for item in grid_elements(
-                    self.store.grid, self.store.origin, self.store.scale, self.store.y_up
+                    self.store.grid,
+                    self.store.origin,
+                    self.store.scale,
+                    self.store.y_up,
+                    _image_size(self.image_path),
                 )
                 if isinstance(item.get("id"), str)
             )

@@ -72,9 +72,13 @@ Each mark is `{"id", "kind", "author", "text", "bbox", "points"}` where
 `x` and `y` for arrows, lines and strokes), and every coordinate is
 `(pixel - origin) / scale` rounded to 3 decimals (or `(origin[1] - y) / scale`
 for Y when `y_up` is true; `<name>.marks.json` also records `"y_up"`).
-Injected reference grid overlays (`ag-grid-*` ids) are skipped from
-`marks`; when the round carries a non-empty `grid`, each mark also
-carries `"ref"` (`{"x", "y", "label"}` from its `bbox` midpoint) and
+Injected reference grid overlays (`ag-grid-*` ids, sized to the image
+bounds with inside labels for PNG/JPEG sheets or `4000` px around
+`origin` otherwise) are skipped from `marks`; when the round carries a
+non-empty `grid`, each mark also carries `"ref"` (`{"start", "end",
+"label"}` from endpoints — plus optional `"start_target"` /
+`"end_target"` bindings — for arrows and lines with at least two
+points, or `{"x", "y", "label"}` from its `bbox` midpoint otherwise) and
 `<name>.marks.json` includes `"grid"`.
 
 The gallery shows a `Mark up` button on every image card while this

@@ -22,6 +22,10 @@ AGENT_PREFIX = "ag-"
 GRID_PREFIX = "ag-grid-"
 #: Points and origins are [x, y] pairs.
 PAIR_AXES = 2
+#: Minimum points on an arrow/line to resolve endpoints instead of bbox midpoint.
+ENDPOINT_MIN_POINTS = 2
+#: Offset below which a coordinate rounds to ``0.00`` and reads as on-axis.
+ON_AXIS_EPS = 0.005
 
 
 def convert_pixel(pixel: float, scale: float, origin: list[float]) -> float:
@@ -180,7 +184,7 @@ def _axis_phrase(ref: dict[str, Any], unit: str) -> str:
     between = ref["between"]
     if isinstance(between, list) and len(between) == PAIR_AXES:
         return f"between {between[0]} and {between[1]}"
-    if ref["offset"] == 0:
+    if abs(float(ref["offset"])) < ON_AXIS_EPS:
         return f"on axis {ref['axis']}"
     sign = "+" if float(ref["offset"]) >= 0 else "-"
     return f"axis {ref['axis']} {sign} {abs(float(ref['offset'])):.2f} {unit}"
@@ -223,11 +227,39 @@ def _grid_of(entry: dict[str, Any]) -> dict[str, Any] | None:
     return grid
 
 
-def _mark_ref(mark: dict[str, Any], grid: dict[str, Any], unit: str) -> dict[str, Any]:
-    """The mark's grid reference from its bbox midpoint, in the unit."""
-    box = mark["bbox"]
-    cx = (float(box[0][0]) + float(box[1][0])) / 2
-    cy = (float(box[0][1]) + float(box[1][1])) / 2
+def _point_ref(
+    x: float,
+    y: float,
+    x_axes: list[dict[str, Any]],
+    y_axes: list[dict[str, Any]],
+    snap: float,
+    unit: str,
+) -> dict[str, Any]:
+    """One unit-space point's grid reference, with axis refs and label."""
+    x_ref = _axis_ref(x, x_axes, snap) if x_axes else None
+    y_ref = _axis_ref(y, y_axes, snap) if y_axes else None
+    return {"x": x_ref, "y": y_ref, "label": _ref_label(x_ref, y_ref, unit)}
+
+
+def _binding_target(element: dict[str, Any] | None, key: str) -> str | None:
+    """The bound element id when ``element[key]`` holds a string ``elementId``."""
+    if not isinstance(element, dict):
+        return None
+    binding = element.get(key)
+    if isinstance(binding, dict):
+        target = binding.get("elementId")
+        if isinstance(target, str) and target:
+            return target
+    return None
+
+
+def _mark_ref(
+    mark: dict[str, Any],
+    grid: dict[str, Any],
+    unit: str,
+    element: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The mark's grid reference: endpoints for arrows/lines, bbox midpoint otherwise."""
     raw_snap = grid.get("snap", 0.5)
     snap = (
         float(raw_snap)
@@ -236,9 +268,30 @@ def _mark_ref(mark: dict[str, Any], grid: dict[str, Any], unit: str) -> dict[str
     )
     x_axes = _axis_list(grid.get("x"))
     y_axes = _axis_list(grid.get("y"))
-    x_ref = _axis_ref(cx, x_axes, snap) if x_axes else None
-    y_ref = _axis_ref(cy, y_axes, snap) if y_axes else None
-    return {"x": x_ref, "y": y_ref, "label": _ref_label(x_ref, y_ref, unit)}
+    points = mark.get("points")
+    if (
+        mark.get("kind") in ("arrow", "line")
+        and isinstance(points, list)
+        and len(points) >= ENDPOINT_MIN_POINTS
+    ):
+        start_ref = _point_ref(float(points[0][0]), float(points[0][1]), x_axes, y_axes, snap, unit)
+        end_ref = _point_ref(float(points[-1][0]), float(points[-1][1]), x_axes, y_axes, snap, unit)
+        ref: dict[str, Any] = {
+            "start": start_ref,
+            "end": end_ref,
+            "label": f"from {start_ref['label']} to {end_ref['label']}",
+        }
+        start_target = _binding_target(element, "startBinding")
+        if start_target is not None:
+            ref["start_target"] = start_target
+        end_target = _binding_target(element, "endBinding")
+        if end_target is not None:
+            ref["end_target"] = end_target
+        return ref
+    box = mark["bbox"]
+    cx = (float(box[0][0]) + float(box[1][0])) / 2
+    cy = (float(box[0][1]) + float(box[1][1])) / 2
+    return _point_ref(cx, cy, x_axes, y_axes, snap, unit)
 
 
 def round_marks(
@@ -257,18 +310,19 @@ def round_marks(
     elements = picked.get("elements")
     if not isinstance(elements, list):
         raise ValueError(f"round {number} holds no elements")
-    marks: list[dict[str, Any]] = []
+    paired: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for element in elements:
         if not isinstance(element, dict):
             continue
         mark = mark_of(element, scale, origin, y_up=effective_y_up)
         if mark is not None:
-            marks.append(mark)
+            paired.append((mark, element))
+    marks = [mark for mark, _ in paired]
     body: dict[str, Any] = {"round": number, "unit": unit, "marks": marks, "y_up": effective_y_up}
     grid = _grid_of(picked)
     if grid is not None:
-        for mark in marks:
-            mark["ref"] = _mark_ref(mark, grid, unit)
+        for mark, element in paired:
+            mark["ref"] = _mark_ref(mark, grid, unit, element=element)
         body["grid"] = grid
     return body
 

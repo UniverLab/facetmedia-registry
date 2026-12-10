@@ -73,12 +73,14 @@ starts with `ag-` and `person` otherwise; `bbox` is `[[min_x, min_y],
 to 3 decimals (or `(origin[1] - y) / scale` for Y when `y_up` is true).
 For plan sheets, pass `grid-x` and/or `grid-y` (lists of `{label, at}` in
 `unit`) and optional `grid-snap` (default `0.5`) on `canvas.review`:
-each axis draws one locked dashed line plus a bubble label whose ids
-start with `ag-grid-`, so a save keeps them and `canvas.marks` never
-reports them as marks. With a grid on the round, each mark carries `ref`
-(`{x, y, label}` naming the nearest axis or bay from the `bbox`
-midpoint) and the payload carries the round's `grid`; rounds without a
-grid keep the old shape.
+each axis draws one locked dashed line plus a bubble label (fitted to
+the image bounds for PNG/JPEG sheets) whose ids start with `ag-grid-`,
+so a save keeps them and `canvas.marks` never reports them as marks.
+With a grid on the round, each mark carries `ref` (`{start, end, label}`
+plus optional `start_target`/`end_target` bindings for arrows and lines
+with at least two points, or `{x, y, label}` from the `bbox` midpoint
+for text, shapes, strokes and single-point lines) and the payload
+carries the round's `grid`; rounds without a grid keep the old shape.
 
 ## Judging the result
 

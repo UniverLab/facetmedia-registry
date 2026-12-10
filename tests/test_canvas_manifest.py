@@ -47,7 +47,7 @@ def test_the_registry_lists_canvas() -> None:
 
 def test_the_package_is_a_light_stdlib_python_env() -> None:
     assert MANIFEST["name"] == "canvas"
-    assert MANIFEST["version"] == "0.3.0"
+    assert MANIFEST["version"] == "0.3.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["engine"]["type"] == "python-env"
