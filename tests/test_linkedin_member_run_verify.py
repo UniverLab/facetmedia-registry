@@ -296,11 +296,32 @@ def _req(verb: str, files: dict[str, Path], data: dict[str, Any] | None = None) 
     return STUB.Request(payload)
 
 
+def _source(name: str) -> dict[str, Any]:
+    return {"generated": False, "id": f"sha256:{name}", "path": name}
+
+
+def _verify_req(
+    files: dict[str, Path],
+    post_id: str,
+    sources: list[dict[str, Any]],
+    inputs: dict[str, Any] | None = None,
+) -> Any:
+    return _req(
+        "verify",
+        files,
+        {
+            "inputs": inputs or {},
+            "sources": sources,
+            "post": {"posts": [{"id": post_id, "url": "https://x"}], "state": "published"},
+        },
+    )
+
+
 def test_run_single_image_uses_person_urn_and_answers_published_receipt(
     files: dict[str, Path], fake: FakeLinkedInMember
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.3"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.4"}
     post = result["post"]
     assert post["network"] == "linkedin-member"
     assert post["account"] == "Ada Lovelace"
@@ -374,14 +395,16 @@ def test_verify_passes_when_matching_and_returns_unknown_when_forbidden(
     files: dict[str, Path], fake: FakeLinkedInMember
 ) -> None:
     run_res = RUNNER.runner._verbs["run"](_req("run", files))
-    req = _req("verify", files, {"post": run_res["post"]})
+    sources = [{"generated": False, "id": "sha256:0", "path": "banco.png"}]
+    req = _req("verify", files, {"sources": sources, "post": run_res["post"]})
     result = RUNNER.runner._verbs["verify"](req)
     assert result["state"] == "published"
-    assert result["media"] == [{"file": "banco.png", "alt": "La escuadra sobre el banco."}]
+    assert result["media"] == [{"id": "urn:li:image:img1"}]
 
     fake.read_forbidden = True
     forbidden_res = RUNNER.runner._verbs["verify"](req)
     assert forbidden_res["state"] == "unknown"
+    assert forbidden_res["media"] == [{"id": "sha256:0"}]
     assert forbidden_res["warnings"]
 
 
@@ -600,7 +623,7 @@ def test_run_video_uploads_chunks_polls_and_creates_post(
     clip.write_bytes(payload)
     req = _req("run", files, {"inputs": {"text": "Video update", "video": "demo-clip.mp4"}})
     result = RUNNER.runner._verbs["run"](req)
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.3"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.4"}
     assert result["post"]["state"] == "published"
     assert fake.video_inits == [(AUTHOR, len(payload))]
     assert [chunk for _, chunk in fake.video_chunks] == [b"01234567", b"89ABCDEF"]
@@ -636,11 +659,14 @@ def test_verify_and_preview_video_post(files: dict[str, Path], fake: FakeLinkedI
     video_inputs = {"text": "Video update", "video": "clip.mp4", "video-title": "My Clip"}
     run_res = RUNNER.runner._verbs["run"](_req("run", files, {"inputs": video_inputs}))
 
-    verify_req = _req("verify", files, {"inputs": video_inputs, "post": run_res["post"]})
+    sources = [{"generated": False, "id": "sha256:clip", "path": "clip.mp4"}]
+    verify_req = _req(
+        "verify", files, {"inputs": video_inputs, "sources": sources, "post": run_res["post"]}
+    )
     verify_res = RUNNER.runner._verbs["verify"](verify_req)
     assert verify_res == {
         "state": "published",
-        "media": [{"file": "clip.mp4", "title": "My Clip"}],
+        "media": [{"id": "urn:li:video:vid1"}],
     }
 
     receipt = files["dir"] / "video.post.json"
@@ -651,6 +677,69 @@ def test_verify_and_preview_video_post(files: dict[str, Path], fake: FakeLinkedI
     data = json.loads(preview_file.read_text(encoding="utf-8"))
     assert data["images"] == []
     assert data["posts"][0]["media"] == [{"file": "clip.mp4", "title": "My Clip"}]
+
+
+def test_verify_reads_a_video_post_back_with_empty_piece_inputs(
+    files: dict[str, Path], fake: FakeLinkedInMember
+) -> None:
+    post_id = "urn:li:share:9100"
+    fake.posts[post_id] = {"commentary": "Video update", "images": ["urn:li:video:vid1"]}
+    request = _verify_req(files, post_id, [_source("clip.mp4")])
+    assert request.inputs == {}
+    result = RUNNER.runner._verbs["verify"](request)
+    assert result == {"state": "published", "media": [{"id": "urn:li:video:vid1"}]}
+
+
+def test_verify_reads_back_every_image_of_a_multi_image_post(
+    files: dict[str, Path], fake: FakeLinkedInMember
+) -> None:
+    post_id = "urn:li:share:9101"
+    urns = [f"urn:li:image:img{n}" for n in (1, 2, 3)]
+    fake.posts[post_id] = {"commentary": "Tres vistas", "images": urns}
+    sources = [_source(f"vista{n}.png") for n in (1, 2, 3)]
+    result = RUNNER.runner._verbs["verify"](_verify_req(files, post_id, sources))
+    assert result == {"state": "published", "media": [{"id": urn} for urn in urns]}
+
+
+def test_verify_with_empty_inputs_passes_a_text_only_post(
+    files: dict[str, Path], fake: FakeLinkedInMember
+) -> None:
+    post_id = "urn:li:share:9102"
+    fake.posts[post_id] = {"commentary": "Solo texto", "images": []}
+    result = RUNNER.runner._verbs["verify"](_verify_req(files, post_id, []))
+    assert result == {"state": "published", "media": []}
+
+
+def test_verify_fails_when_the_post_read_back_another_media_count(
+    files: dict[str, Path], fake: FakeLinkedInMember
+) -> None:
+    post_id = "urn:li:share:9103"
+    fake.posts[post_id] = {"commentary": "Solo texto", "images": []}
+    with pytest.raises(ValueError, match="another media count"):
+        RUNNER.runner._verbs["verify"](_verify_req(files, post_id, [_source("banco.png")]))
+
+
+def test_verify_forbidden_read_back_is_unknown_with_one_media_per_source(
+    files: dict[str, Path], fake: FakeLinkedInMember
+) -> None:
+    fake.read_forbidden = True
+    sources = [_source("a.png"), _source("b.png")]
+    result = RUNNER.runner._verbs["verify"](_verify_req(files, "urn:li:share:9104", sources))
+    assert result["state"] == "unknown"
+    assert result["media"] == [{"id": "sha256:a.png"}, {"id": "sha256:b.png"}]
+    assert len(result["media"]) == len(sources)
+    assert result["warnings"]
+
+
+def test_verify_fails_when_the_post_read_back_another_text(
+    files: dict[str, Path], fake: FakeLinkedInMember
+) -> None:
+    post_id = "urn:li:share:9105"
+    fake.posts[post_id] = {"commentary": "Video update", "images": ["urn:li:video:vid1"]}
+    with pytest.raises(ValueError, match="another text"):
+        RUNNER.runner._verbs["verify"](
+            _verify_req(files, post_id, [_source("clip.mp4")], {"text": "Other"})
+        )
 
 
 def test_upload_video_chunk_missing_etag_and_wait_for_video_errors(

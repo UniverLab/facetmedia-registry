@@ -211,7 +211,7 @@ def _environment(
     env = {
         **os.environ,
         "PYTHONPATH": str(stub_dir),
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "PATH": str(bin_dir),
     }
     env.pop("LETRIA_BIN", None)
     env.pop("TEXFORGE_BIN", None)
