@@ -69,6 +69,7 @@ facet auth login linkedin-member
 - `facet run <piece> --dry-run` validates `text`, `images`, and `video` locally without network calls and reports `account = "@not-read"`.
 - A real run uploads each image through the Images API, or uploads an `.mp4` video through the Videos API (`initializeUpload`, chunk PUTs, `finalizeUpload`, then poll until `AVAILABLE`) with `urn:li:person:{member-id}` as the owner, creates the post with `PUBLIC` visibility, and reads it back via `GET /rest/posts/{urn}`.
 - Accepted posts are public at once (LinkedIn keeps no drafts), and an existing receipt is never re-sent.
+- `facet check` needs no piece: `verify` reads the post back (`GET /rest/posts/{urn}`) and counts its media — each `content.multiImage.images` entry plus a `content.media` image or video — against the receipt's sources, comparing commentary only when the request carries a `text`; a forbidden read-back still passes with state `unknown` and the warning.
 - When the read-back succeeds, the receipt state is `published`. When LinkedIn refuses the read-back as forbidden (HTTP 403), the receipt still keeps the post URN and public feed URL (`https://www.linkedin.com/feed/update/{urn}`) with state `unknown` and a warning — do not re-send. If the video status read-back is forbidden (403), the runner records a warning and proceeds to create the post.
 
 ## Token expiry and `doctor`
