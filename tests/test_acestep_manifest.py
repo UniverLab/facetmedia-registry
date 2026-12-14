@@ -25,6 +25,8 @@ EXAMPLE = PACKAGE / "examples" / "baroque-allegro.toml"
 RAM_GB = 16
 DISK_GB = 24
 MAX_DURATION = 30
+MIN_TARGET_DURATION = 30
+MAX_TARGET_DURATION = 300
 DURATION_TOLERANCE_S = 1.0
 PEAK_DBFS_MIN = -40.0
 SERVER_TIMEOUT_S = 600
@@ -98,6 +100,7 @@ def test_the_bed_inputs_are_caption_name_and_duration() -> None:
         "caption",
         "name",
         "duration",
+        "target-duration",
         "seed",
         "steps",
         "guidance",
@@ -113,6 +116,14 @@ def test_the_bed_inputs_are_caption_name_and_duration() -> None:
     assert INPUTS["duration"]["type"] == "number"
     assert INPUTS["duration"]["required"] is True
     assert INPUTS["duration"]["max"] == MAX_DURATION
+    assert INPUTS["target-duration"]["type"] == "number"
+    assert INPUTS["target-duration"]["required"] is False
+    assert INPUTS["target-duration"]["min"] == MIN_TARGET_DURATION
+    assert INPUTS["target-duration"]["max"] == MAX_TARGET_DURATION
+    assert "default" not in INPUTS["target-duration"]
+    target_desc = INPUTS["target-duration"]["description"]
+    assert "30" in target_desc and "300" in target_desc
+    assert "1.2 s" in target_desc and "-50 dB" in target_desc
     assert INPUTS["seed"]["type"] == "integer"
     assert INPUTS["seed"]["default"] == DEFAULT_SEED
     assert INPUTS["seed"]["min"] == DEFAULT_SEED

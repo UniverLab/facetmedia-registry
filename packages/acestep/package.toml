@@ -1,5 +1,5 @@
 name = "acestep"
-version = "0.1.5"
+version = "0.2.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "ace-step (ACE-Step 1.5)"
@@ -80,6 +80,13 @@ type = "number"
 required = true
 max = 30
 description = "Seconds of music to compose, at most 30."
+
+[capabilities.bed.inputs.target-duration]
+type = "number"
+required = false
+min = 30
+max = 300
+description = "Target length in seconds (above 30 and up to 300) to build a bed longer than 30 s from one 30 s render, by chaining its musical body with 1 s crossfades and a 1.2 s fade out. Requires duration = 30. Verification fails when a silence of 0.5 s or more starts before target minus 1.2 s. Known limit: the body is cut only at silence, so a decaying ACE-Step outro that stays above -50 dB can repeat mid-bed."
 
 [capabilities.bed.inputs.seed]
 type = "integer"

@@ -25,7 +25,8 @@ sung music forever.
 ## Pieces
 
 One bed per piece: a `caption`, a `name` and a `duration` in seconds, with
-optional `seed`, `steps`, `guidance`, `bpm`, `key` and `time-signature`.
+optional `target-duration`, `seed`, `steps`, `guidance`, `bpm`, `key` and
+`time-signature`.
 
 ```toml
 [inputs]
@@ -36,6 +37,17 @@ duration = 30
 
 `name` matches `[a-z0-9][a-z0-9-]*` and writes `<name>.wav` beside the piece.
 `duration` is at most 30.
+
+For beds longer than 30 s:
+
+- `target-duration` (seconds, above 30 and up to 300) builds a bed longer than
+  30 s from one 30 s render, by chaining its musical body with 1 s crossfades
+  and a 1.2 s fade out.
+- `duration` must then be 30 (and `ffmpeg` must be on `PATH`).
+- Verification fails when a silence of 0.5 s or more (below -50 dB) starts
+  before the target minus 1.2 s.
+- Known limit: the body is cut only at silence, so a decaying ACE-Step outro
+  that stays above -50 dB can repeat mid-bed.
 
 A bed is reproducible from its `seed`: the same seed regenerates the same
 bed. `seed` defaults to 0 and is always sent with `use_random_seed = false`;
@@ -100,7 +112,9 @@ because a bed only has to sit under a narration line.
 ## Judging the result
 
 `verify` opens the WAV and passes when its duration is within 1 s of
-`duration` and its peak sits above -40 dBFS, reporting both. The run
+`duration` (or `target-duration` when set) and its peak sits above -40 dBFS,
+reporting both. When `target-duration` is set, `verify` also fails if a
+silence of 0.5 s or more starts before `target-duration` minus 1.2 s. The run
 normalises the bed to -16 LUFS and records `duration_s`, `sample_rate_hz`,
 `lufs` and `peak_dbfs`; the preview serves the waveform and loudness in the
 audio viewer.
