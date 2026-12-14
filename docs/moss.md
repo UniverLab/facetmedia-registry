@@ -18,7 +18,7 @@ User-facing notes for the `moss` package (`moss.sfx`), which generates 48 kHz mo
 
 ## Loudness normalisation and `verify`
 
-During `run`, the runner normalises the generated audio toward `target-lufs` while capping gain at the `-1.0 dBFS` sample peak ceiling (`peak_cap_dbfs = -1.0`). No limiter or compressor is added.
+During `run`, the runner levels the generated audio to `target-lufs` with `ffmpeg`: a double 60 Hz high-pass, gentle compression, loudness normalisation to the target, and a `0.89` peak ceiling at 48 kHz, then up to four trim passes to land within 0.1 LUFS. A cue whose loudness cannot be measured (digital silence) warns `cue loudness could not be measured (silence)`; a cue the ceiling holds below the target warns `cue leveled to <measured> LUFS, target <target>, after <n> trim passes`. The asset records `post: "levelled"` with `lufs_before` and `lufs_after` (`null` when not finite).
 
 `verify` re-measures integrated loudness (`lufs`) and peak level (`peak_dbfs`) on `<name>.wav` and passes a cue if and only if:
 

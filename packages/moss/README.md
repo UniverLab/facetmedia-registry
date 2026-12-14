@@ -26,16 +26,30 @@ stage) and refuses with a plain error — reported as `runner_failed` — when
 it cannot fit the card. `doctor` checks the GPU, the ~10 GB of RAM the CPU
 stage needs, the pinned source checkout and the model files.
 
-## The normalization rule
+## Levelling
 
-Every effect is normalised to its declared `target-lufs` (default **-23**,
-the level for beds under voice; pass a louder target up to -10 for hits).
-`verify` passes while the measured integrated loudness sits within
-`lufs_tol = 1.0` LU of the target. A transient-heavy effect (footsteps,
-knocks, hits) may land below the target, held at the -1 dBFS peak ceiling
-the normaliser caps gain at: `verify` fails it and records
-`peak_limited: true` plus `metrics.reason`. No limiter or compressor is
-added; the transients stay as generated.
+Every effect is levelled to its declared `target-lufs` (default **-23.0**,
+the level for beds under voice; pass a louder target up to -10 for hits)
+with the `ffmpeg` binary, in this order: a double 60 Hz high-pass dropping
+the 10 to 20 Hz rumble MOSS renders, a gentle compressor (`acompressor`),
+a loudness normalisation to the target (`loudnorm` at `TP=-1.5`, `LRA=11`),
+and a true-peak ceiling (`alimiter` at `0.89`), rendered at 48 kHz. The cue
+then measures within **0.1 LUFS** of the target; when it does not, up to
+**four** trim passes add the missing gain (`volume` plus the same limiter
+ceiling) until one lands within 0.1 LUFS, and the closest candidate wins
+when none does.
+
+A cue whose loudness cannot be measured (digital silence) keeps the first
+pass and warns `cue loudness could not be measured (silence)`. A cue the
+ceiling holds below the target warns `cue leveled to <measured> LUFS,
+target <target>, after <n> trim passes`. Either warning rides in the run
+result's top-level `warnings` list, next to `tool` and `assets`.
+
+The asset records `post: "levelled"` with `lufs_before` (the generated
+audio before any stage) and `lufs_after` (the returned cue); each is JSON
+`null` when it is not finite. `verify` still passes a cue within
+`lufs_tol = 1.0` LU of the target, and still records `peak_limited: true`
+plus `metrics.reason` on a peak-limited cue below it.
 
 ## Steps, guidance and seed
 
