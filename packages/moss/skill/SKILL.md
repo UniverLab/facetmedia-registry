@@ -82,8 +82,8 @@ right) and render the final at 100.
 
 `verify` measures the WAV's integrated loudness and passes while it sits
 within 1 LU of `target-lufs`. A transient-heavy effect may sit below the
-target, held at the -1 dBFS peak ceiling; `verify` accepts it and records
-`peak_limited: true`. No limiter is added. The run normalises every
+target, held at the -1 dBFS peak ceiling; `verify` fails it and records
+`peak_limited: true` plus `metrics.reason`. No limiter is added. The run normalises every
 effect to that target and records `duration_s`, `sample_rate_hz`, `lufs`,
 `peak_dbfs` and `peak_limited`; `facet preview <name>.wav --json` writes
 the waveform and momentary loudness for the audio viewer.

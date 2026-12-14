@@ -1,9 +1,10 @@
-"""Peak-limited verify for moss.sfx: quiet at the ceiling passes, recorded.
+"""Peak-limited verify for moss.sfx: below-target cues fail, recorded.
 
 The normaliser caps gain so the peak stays at or below ``PEAK_CAP_DBFS``
 (-1.0 dBFS); a transient-heavy effect reaches that ceiling before its
-loudness target and lands below ``target-lufs``. ``_verify_one`` accepts
-such a file and records ``peak_limited: true`` instead of failing it.
+loudness target and lands below ``target-lufs``. ``_verify_one`` fails
+such a file and records ``peak_limited: true`` plus a ``metrics.reason``
+naming the measured LUFS, the target, the tolerance and the peak limit.
 Synthetic samples only: a fake audio object returns canned loudness and
 peak, so no model runs here.
 """
@@ -81,31 +82,55 @@ def _verdict(lufs: float, peak: float) -> dict[str, Any]:
     return runner._verify_one(audio, Path("pasos-madera.wav"), {"target-lufs": TARGET})
 
 
+def test_far_below_target_at_the_ceiling_fails_as_peak_limited() -> None:
+    verdict = _verdict(-33.9, -1.0)
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["peak_limited"] is True
+    reason = verdict["metrics"]["reason"]
+    assert "-33.90" in reason
+    assert "-23.0" in reason
+    assert "1.0" in reason
+    assert "peak-limited" in reason
+    assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
+
+
+def test_exactly_at_target_minus_tol_passes() -> None:
+    verdict = _verdict(-24.0, -3.0)
+    assert verdict["passed"] is True
+    assert verdict["metrics"]["peak_limited"] is False
+    assert "reason" not in verdict["metrics"]
+    assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
+
+
+def test_just_outside_tol_at_the_ceiling_fails() -> None:
+    verdict = _verdict(-24.1, -1.0)
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["peak_limited"] is True
+    reason = verdict["metrics"]["reason"]
+    assert "-24.10" in reason
+    assert "-23.0" in reason
+    assert "1.0" in reason
+    assert "peak-limited" in reason
+    assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
+
+
 def test_within_tolerance_passes_without_peak_limited() -> None:
     verdict = _verdict(-23.0, -3.0)
     assert verdict["passed"] is True
     assert verdict["metrics"]["peak_limited"] is False
+    assert "reason" not in verdict["metrics"]
     assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
 
 
-def test_quiet_at_the_ceiling_passes_as_peak_limited() -> None:
-    verdict = _verdict(-24.11, -1.0)
-    assert verdict["passed"] is True
-    assert verdict["metrics"]["peak_limited"] is True
-    assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
-
-
-def test_quiet_below_the_ceiling_fails() -> None:
-    verdict = _verdict(-26.0, -3.0)
+def test_above_tolerance_fails() -> None:
+    verdict = _verdict(-21.9, -3.0)
     assert verdict["passed"] is False
     assert verdict["metrics"]["peak_limited"] is False
-    assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
-
-
-def test_too_loud_fails_even_at_the_ceiling() -> None:
-    verdict = _verdict(-20.0, -1.0)
-    assert verdict["passed"] is False
-    assert verdict["metrics"]["peak_limited"] is False
+    reason = verdict["metrics"]["reason"]
+    assert "-21.90" in reason
+    assert "-23.0" in reason
+    assert "1.0" in reason
+    assert "peak-limited" not in reason
     assert verdict["thresholds"]["peak_cap_dbfs"] == -1.0
 
 

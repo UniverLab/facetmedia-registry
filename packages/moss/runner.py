@@ -281,12 +281,16 @@ def _clip_for(clips: dict[str, dict[str, Any]], path: Path) -> dict[str, Any]:
 
 
 def _is_peak_limited(lufs: float, peak: float, target: float, cap: float) -> bool:
-    """A transient-heavy effect the normaliser held at the peak ceiling."""
+    """Whether the normaliser held a below-target cue at the peak ceiling.
+
+    Informational only: a peak-limited cue below target fails with
+    ``metrics.reason``.
+    """
     return lufs < target - LUFS_TOL and peak >= cap - 0.1
 
 
 def _verify_one(audio: Any, path: Path, params: dict[str, Any]) -> dict[str, Any]:
-    """One WAV passes within ``lufs_tol`` of target, or peak-limited below it."""
+    """One WAV passes within ``lufs_tol`` of target; below-target peak-limited fails."""
     cap = audio.PEAK_CAP_DBFS
     thresholds = {"lufs_tol": LUFS_TOL, "peak_cap_dbfs": cap}
     target = float(params["target-lufs"])
@@ -303,17 +307,23 @@ def _verify_one(audio: Any, path: Path, params: dict[str, Any]) -> dict[str, Any
             "verifier": VERIFIER,
         }
     peak_limited = _is_peak_limited(lufs, peak, target, cap)
-    passed = abs(lufs - target) <= LUFS_TOL or peak_limited
+    passed = abs(lufs - target) <= LUFS_TOL
+    metrics: dict[str, Any] = {
+        "lufs": round(lufs, 2),
+        "target_lufs": target,
+        "peak_dbfs": round(peak, 2),
+        "duration_s": round(audio.duration_s(samples, rate), 3),
+        "peak_limited": peak_limited,
+    }
+    if not passed:
+        reason = f"{lufs:.2f} LUFS vs target {target} LUFS ±{LUFS_TOL}"
+        if peak_limited:
+            reason += " (peak-limited at cap)"
+        metrics["reason"] = reason
     return {
         "file": path.name,
         "passed": passed,
-        "metrics": {
-            "lufs": round(lufs, 2),
-            "target_lufs": target,
-            "peak_dbfs": round(peak, 2),
-            "duration_s": round(audio.duration_s(samples, rate), 3),
-            "peak_limited": peak_limited and passed,
-        },
+        "metrics": metrics,
         "thresholds": thresholds,
         "verifier": VERIFIER,
     }
