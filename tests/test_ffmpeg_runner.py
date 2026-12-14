@@ -432,6 +432,55 @@ def test_mix_tracks_target_and_keeps_the_peak_ceiling(tmp_path: Path) -> None:
     assert float(properties["peak_dbfs"]) <= TP + MARGIN
 
 
+def test_mix_forwards_highpass_hz_for_bed_layers(tmp_path: Path) -> None:
+    voice = tmp_path / "voice.wav"
+    bed = tmp_path / "bed.wav"
+    _write_wav(voice, _sine(seconds=1.0, hz=220.0, amplitude=0.5))
+    _write_wav(bed, _noise(seconds=1.2, amplitude=0.2))
+    out = tmp_path / "out"
+    out.mkdir()
+    stub = _stub_dir(tmp_path)
+    expected_hz = 60
+    inputs = {
+        "name": "voice-over-bed",
+        "layer": [
+            {"audio": str(voice), "role": "voice", "start-s": 0.0, "gain-db": 0.0},
+            {
+                "audio": str(bed),
+                "role": "bed",
+                "start-s": 0.0,
+                "gain-db": -6.0,
+                "highpass-hz": expected_hz,
+            },
+        ],
+        "ducking": True,
+        "duck-db": -12.0,
+    }
+    result = _invoke(tmp_path, stub, _base_request(out, "ffmpeg.mix", inputs), "mix-hp")
+    layers = result["assets"][0]["params"]["layer"]
+    assert "highpass-hz" not in layers[0]
+    assert layers[1]["highpass-hz"] == expected_hz
+
+
+def test_mix_refuses_highpass_hz_on_voice_layer(tmp_path: Path) -> None:
+    voice = tmp_path / "voice.wav"
+    _write_wav(voice, _sine(seconds=1.0, hz=220.0, amplitude=0.5))
+    out = tmp_path / "out"
+    out.mkdir()
+    stub = _stub_dir(tmp_path)
+    inputs = {
+        "name": "voice-only",
+        "layer": [
+            {"audio": str(voice), "role": "voice", "highpass-hz": 60},
+        ],
+    }
+    stderr = _invoke_expecting_failure(
+        tmp_path, stub, _base_request(out, "ffmpeg.mix", inputs), "mix-hp-voice"
+    )
+    assert "layer 0" in stderr
+    assert "bed" in stderr
+
+
 def _clean_request(out: Path, audio: Path, name: str, **fields: object) -> dict[str, object]:
     inputs: dict[str, object] = {
         "audio": str(audio),

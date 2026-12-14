@@ -1,5 +1,5 @@
 name = "ffmpeg"
-version = "0.3.1"
+version = "0.4.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "FFmpeg project · imageio (imageio-ffmpeg)"
@@ -203,6 +203,12 @@ type = "number"
 default = 0.0
 min = 0
 description = "Layer start offset in seconds from the mix start."
+
+[capabilities.mix.inputs.layer.items.highpass-hz]
+type = "integer"
+min = 20
+max = 200
+description = "Optional high-pass cutoff in Hz (bed layers only, including SFX) to cut sub-bass before the master alimiter so it does not eat headroom; 60 is a good starting point for MOSS sound effects."
 
 [capabilities.mix.inputs.ducking]
 type = "boolean"

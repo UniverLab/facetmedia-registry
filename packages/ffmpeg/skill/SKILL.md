@@ -71,6 +71,9 @@ start-s = 2.0
 [[inputs.layer]]
 audio = "bed.flac"
 role = "bed"
+# Optional high-pass (20-200 Hz, bed layers only, including SFX) to trim sub-bass
+# before the master alimiter eats headroom; 60 works well for MOSS sound effects:
+# highpass-hz = 60
 ```
 
 Cut the first 5 seconds to Ogg Opus (`examples/convert.toml`):
@@ -161,6 +164,11 @@ A mix already ends in a limiter set to -1 dBFS, and `verify` wants the peak
 at or below -0.9 dBFS. When a mix lands over the ceiling, the fix is the
 bed, not the limiter: lower that layer's `gain-db` or deepen `duck-db` and
 re-run.
+
+Sub-bass rumble in beds and SFX also eats that master `alimiter` headroom
+before you hear it: set `highpass-hz` (20 to 200 Hz, `bed` layers only —
+voice layers refuse it) on the layer to trim low-end energy before mixing,
+with `60` as a good starting point for MOSS sound effects.
 
 Divergence: facet's default target is -16 LUFS rather than the streaming
 -14, because the clip here is a voice under narration with a bed beneath

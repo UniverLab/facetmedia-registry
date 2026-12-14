@@ -408,17 +408,22 @@ def _clean_params(piece: Mapping[str, Any], channel: str) -> dict[str, Any]:
     }
 
 
+def _layer_from_param(layer: Mapping[str, Any]) -> dict[str, Any]:
+    """One mix layer in snake_case, with highpass_hz passed raw for graph validation."""
+    resolved: dict[str, Any] = {
+        "audio": Path(str(layer["audio"])),
+        "role": str(layer["role"]),
+        "gain_db": float(layer.get("gain-db", 0.0)),
+        "start_s": float(layer.get("start-s", 0.0)),
+    }
+    if layer.get("highpass-hz") is not None:
+        resolved["highpass_hz"] = layer["highpass-hz"]
+    return resolved
+
+
 def _layers(params: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The piece's layers in snake_case, as the filtergraph builders read them."""
-    return [
-        {
-            "audio": Path(str(layer["audio"])),
-            "role": str(layer["role"]),
-            "gain_db": float(layer.get("gain-db", 0.0)),
-            "start_s": float(layer.get("start-s", 0.0)),
-        }
-        for layer in params.get("layer", [])
-    ]
+    return [_layer_from_param(layer) for layer in params.get("layer", [])]
 
 
 def _run_mix(params: Mapping[str, Any], out_dir: Path) -> list[dict[str, Any]]:
@@ -444,19 +449,24 @@ def _run_mix(params: Mapping[str, Any], out_dir: Path) -> list[dict[str, Any]]:
     return [_asset(name, out.name, MIME["wav"], properties, _mix_params(params), inputs)]
 
 
+def _layer_to_param(layer: Mapping[str, Any]) -> dict[str, Any]:
+    """One mix layer under its manifest names; optional highpass-hz only when given."""
+    resolved: dict[str, Any] = {
+        "audio": str(layer["audio"]),
+        "role": str(layer["role"]),
+        "gain-db": float(layer.get("gain-db", 0.0)),
+        "start-s": float(layer.get("start-s", 0.0)),
+    }
+    if layer.get("highpass-hz") is not None:
+        resolved["highpass-hz"] = int(layer["highpass-hz"])
+    return resolved
+
+
 def _mix_params(params: Mapping[str, Any]) -> dict[str, Any]:
     """The mix's piece fields under their manifest names; target only when given."""
     resolved: dict[str, Any] = {
         "name": str(params["name"]),
-        "layer": [
-            {
-                "audio": str(layer["audio"]),
-                "role": str(layer["role"]),
-                "gain-db": float(layer.get("gain-db", 0.0)),
-                "start-s": float(layer.get("start-s", 0.0)),
-            }
-            for layer in params.get("layer", [])
-        ],
+        "layer": [_layer_to_param(layer) for layer in params.get("layer", [])],
         "ducking": bool(params.get("ducking", True)),
         "duck-db": float(params.get("duck-db", -12.0)),
     }
