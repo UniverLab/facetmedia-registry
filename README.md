@@ -31,7 +31,7 @@ the core:
 
 | Facet | Package | What it does |
 |-------|---------|--------------|
-| audio | acestep | Instrumental beds from an English caption with ACE-Step 1.5, at most 30 s per piece, reproducible from a seed with optional tempo, key, metre (one of 2/4, 3/4, 4/4 or 6/8), steps and guidance over the server's defaults, checked by duration and peak |
+| audio | acestep | Instrumental beds from an English caption with ACE-Step 1.5, 30 s per piece or up to 300 s with `target-duration` chaining one 30 s render, reproducible from a seed with optional tempo, key, metre (one of 2/4, 3/4, 4/4 or 6/8), steps and guidance over the server's defaults, checked by duration, peak and a silence check |
 | audio | ffmpeg | Clean, normalise, mix and convert audio clips with FFmpeg, with loudness and duration verified |
 | audio | deepfilter | Studio-grade 48 kHz neural voice noise suppression on CPU with the pinned DeepFilterNet3 static binary, checked by duration, peak and loudness |
 | audio | moss | Described sound effects from an English description with MOSS-SoundEffect v2 on a staged CPU/GPU memory path, about 40 s per effect at 100 steps, at most 30 s, levelled with FFmpeg (rumble filter, compression, loudnorm, 0.89 limiter and up to four trim passes) to a loudness target (default -23.0 LUFS), reproducible from a seed with optional steps and guidance over the defaults, checked by integrated loudness |
