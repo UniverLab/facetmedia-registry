@@ -16,7 +16,7 @@ Exactly one of `video` and `photos` must be set.
 
 - `facet run <piece> --dry-run` validates inputs locally without network calls, sets `account = "@not-read"`, and warns that drafts land in the inbox and that the caption must be pasted in the TikTok app.
 - A real run uploads video chunks (or submits photo URLs) and records a receipt with `state = "draft"` and one `{ id, url }` entry holding TikTok's `publish_id`.
-- `verify` checks `/v2/post/publish/status/fetch/` and passes when TikTok reports `SEND_TO_USER_INBOX` (failing on `FAILED` with TikTok's `fail_reason`).
+- `verify` polls `/v2/post/publish/status/fetch/` for up to three minutes while TikTok reports `PROCESSING_UPLOAD` or `PROCESSING_DOWNLOAD`, passing when TikTok reports `SEND_TO_USER_INBOX` and failing on `FAILED` with TikTok's `fail_reason`; a draft may stay `processing` for a few minutes past that wait, and `facet check` confirms it later.
 
 ## Authentication scopes and `user_info` fallback
 

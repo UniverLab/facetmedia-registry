@@ -31,7 +31,10 @@ vendored client, no SDK — so it runs anywhere the facet lock runs.
 Exactly one of `video` and `photos` must be set. The receipt's post
 carries state `draft`, one `{id, url}` entry with TikTok's `publish_id`,
 and the account's profile URL — a draft has no URL of its own until the
-user posts it.
+user posts it. A draft may stay `processing` for a few minutes while
+TikTok handles the upload: the run waits up to three minutes for
+`SEND_TO_USER_INBOX`, and if it is still `processing`, `facet check`
+confirms it later.
 
 The bundled `examples/inbox.toml` is the same shape with its clip beside
 it; dry-run it with `facet run inbox.toml --dry-run`.

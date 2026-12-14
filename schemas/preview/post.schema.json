@@ -32,7 +32,7 @@
     },
     "state": {
       "type": "string",
-      "enum": ["published", "draft", "private", "scheduled", "unknown"],
+      "enum": ["published", "draft", "private", "scheduled", "processing", "unknown"],
       "description": "The state the network holds the posts in."
     },
     "images": {

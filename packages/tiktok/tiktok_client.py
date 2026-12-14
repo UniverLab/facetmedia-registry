@@ -62,6 +62,10 @@ USER_INFO = "/v2/user/info/"
 TOKEN_URL = "/v2/oauth/token/"
 #: The status that means TikTok moved the draft to the account's inbox.
 INBOX_STATUS = "SEND_TO_USER_INBOX"
+#: The status that means TikTok is still processing the uploaded video.
+PROCESSING_UPLOAD_STATUS = "PROCESSING_UPLOAD"
+#: The status that means TikTok is still pulling or processing photos.
+PROCESSING_DOWNLOAD_STATUS = "PROCESSING_DOWNLOAD"
 #: The status that means TikTok refused the upload.
 FAILED_STATUS = "FAILED"
 #: The error code TikTok answers when the access token expired.

@@ -150,7 +150,7 @@ a short `text` asset.
 - `network`: the network the posts went to.
 - `account`: the account that sent them.
 - `state`: the state the network holds the posts in, one of `published`, `draft`,
-  `private`, `scheduled`, `unknown`.
+  `private`, `scheduled`, `processing`, `unknown`.
 - `images`: every media file the posts carried, relative to the receipt; empty
   for a text-only post or thread. facet serves exactly these names from the
   receipt's directory, so a path that is absolute or climbs out with `..`

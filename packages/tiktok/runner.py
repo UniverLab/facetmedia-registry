@@ -7,8 +7,9 @@ must ride a domain the TikTok app verified, and shows what will land in
 the inbox. ``run`` uploads one video in chunks or one photo set by URL,
 then answers the receipt's ``post`` object with state ``draft`` and the
 account's profile URL, since a draft has no URL of its own. ``verify``
-reads the publish status back and passes only when TikTok reports the
-draft reached the inbox. ``preview`` writes the post schema's preview
+polls the publish status while TikTok processes the upload, answering
+``draft`` once it reaches the inbox or ``processing`` on timeout.
+``preview`` writes the post schema's preview
 beside the receipt. ``doctor`` checks the secrets at ``quick`` and the
 account plus the ``video.upload`` grant at ``full``. ``auth`` runs the
 lab's OAuth sign-in and stores the tokens through facet's secrets store.
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Mapping
 from http import HTTPStatus
@@ -57,6 +59,12 @@ DOMAIN_WARNING = (
     "photo URLs must ride a domain the TikTok app verified, "
     "over https with no redirect, or TikTok refuses the upload"
 )
+#: Backoff delays (seconds) between status polls while TikTok processes a draft.
+POLL_DELAYS_S = (2, 4, 8, 16)
+#: Steady polling delay (seconds) after the initial backoff steps.
+POLL_STEADY_S = 30
+#: Maximum total time (seconds) spent waiting for TikTok to settle a draft.
+POLL_TIMEOUT_S = 180
 
 
 def _manifest() -> dict[str, Any]:
@@ -363,26 +371,78 @@ def _is_video_piece(inputs: Mapping[str, Any]) -> bool:
     return inputs.get("video") is not None
 
 
-@runner.verb("verify")
-def verify(req: Request) -> dict[str, Any]:
+def _sleep(seconds: float) -> None:
+    """Pause between status polls; tests replace this to avoid real waits."""
+    time.sleep(seconds)
+
+
+def _publish_id(req: Request) -> str:
+    """Extract the receipt's first publish id or refuse when missing."""
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
     first = refs[0]
     if not isinstance(first, dict) or not isinstance(first.get("id"), str):
         raise ValueError("the receipt names no publish id")
-    publish_id = str(first["id"])
-    outcome, _ = _with_token(lambda token: tiktok_client.publish_status(token, publish_id))
-    status, reason = outcome
+    return str(first["id"])
+
+
+def _verify_media(inputs: Mapping[str, Any], publish_id: str) -> list[dict[str, Any]]:
+    """The media list returned by verify for either a draft or processing upload."""
+    if _is_video_piece(inputs):
+        return [{"file": f"{publish_id}.video", "alt": None}]
+    return []
+
+
+def _status_outcome(
+    status: str,
+    reason: str,
+    inputs: Mapping[str, Any],
+    publish_id: str,
+) -> dict[str, Any] | None:
+    """Interpret one publish-status read; return None while TikTok is still processing."""
     if status == tiktok_client.FAILED_STATUS:
         detail = f": {reason}" if reason else ""
         raise ValueError(f"TikTok reports the upload failed{detail}")
-    if status != tiktok_client.INBOX_STATUS:
-        raise ValueError(f"the draft is not in the inbox yet: {status}")
-    media: list[dict[str, Any]] = []
-    if _is_video_piece(dict(req.inputs)):
-        media = [{"file": f"{publish_id}.video", "alt": None}]
-    return {"state": "draft", "media": media}
+    if status == tiktok_client.INBOX_STATUS:
+        return {"state": "draft", "media": _verify_media(inputs, publish_id)}
+    if status in (
+        tiktok_client.PROCESSING_UPLOAD_STATUS,
+        tiktok_client.PROCESSING_DOWNLOAD_STATUS,
+    ):
+        return None
+    raise ValueError(f"the draft is not in the inbox yet: {status}")
+
+
+def _read_publish_status(token: str, publish_id: str) -> tuple[str, str]:
+    """Read the publish status once with a working token."""
+    try:
+        return tiktok_client.publish_status(token, publish_id)
+    except TikTokError as exc:
+        raise ValueError(f"TikTok refused: {exc}") from exc
+
+
+@runner.verb("verify")
+def verify(req: Request) -> dict[str, Any]:
+    publish_id = _publish_id(req)
+    inputs = dict(req.inputs)
+    outcome, token = _with_token(lambda tok: tiktok_client.publish_status(tok, publish_id))
+    status, reason = outcome
+    result = _status_outcome(status, reason, inputs, publish_id)
+    if result is not None:
+        return result
+    waited = 0
+    step = 0
+    while waited < POLL_TIMEOUT_S:
+        delay = POLL_DELAYS_S[step] if step < len(POLL_DELAYS_S) else POLL_STEADY_S
+        _sleep(delay)
+        waited += delay
+        step += 1
+        status, reason = _read_publish_status(token, publish_id)
+        result = _status_outcome(status, reason, inputs, publish_id)
+        if result is not None:
+            return result
+    return {"state": "processing", "media": _verify_media(inputs, publish_id)}
 
 
 @runner.verb("preview")
