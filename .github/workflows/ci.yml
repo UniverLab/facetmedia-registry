@@ -36,6 +36,10 @@ jobs:
       - name: Ruff check
         run: uv run ruff check .
 
+      # moss.sfx levelling and acestep.bed shell out to ffmpeg.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Tests
         run: uv run pytest -q
 
