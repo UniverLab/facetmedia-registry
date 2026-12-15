@@ -1,0 +1,11 @@
+# An accent echo over one quote's window: four echoes mark the quote, ringing past the end of the window.
+capability = "ffmpeg.fx"
+
+[inputs]
+room = "accent"
+
+[[inputs.clip]]
+name = "voice-quote-accent"
+audio = "voice.flac"
+start-s = 0.55
+end-s = 1.50
