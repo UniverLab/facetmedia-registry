@@ -1,5 +1,5 @@
 name = "ffmpeg"
-version = "0.4.0"
+version = "0.5.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "FFmpeg project · imageio (imageio-ffmpeg)"
@@ -298,4 +298,57 @@ max = 320
 description = "Bitrate for the lossy formats (mp3, ogg)."
 
 [capabilities.convert.preview]
+viewer = "audio"
+
+[capabilities.fx]
+summary = "Add a room reverb (small or medium, generated impulse response) to a whole clip or a time window, verified"
+kind = "audio"
+
+[capabilities.fx.i18n.es]
+summary = "Añade reverberación de sala (pequeña o mediana, respuesta impulsiva generada) a un clip entero o a una ventana de tiempo, verificada"
+
+[capabilities.fx.inputs.room]
+type = "enum"
+values = ["small", "medium"]
+required = true
+description = "Room size: small (0.25 s reverberation) or medium (0.55 s)."
+
+[capabilities.fx.inputs.wet]
+type = "number"
+default = 0.3
+min = 0.05
+max = 1.0
+description = "Level of the reverberated copy relative to the dry signal."
+
+[capabilities.fx.inputs.clip]
+type = "array"
+min_items = 1
+required = true
+description = "Clips to reverberate; each writes <name>.wav at the clip's rate and channels."
+
+[capabilities.fx.inputs.clip.items.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name."
+
+[capabilities.fx.inputs.clip.items.audio]
+type = "path"
+required = true
+description = "Clip to reverberate; any format the bundled FFmpeg decodes."
+
+[capabilities.fx.inputs.clip.items.start-s]
+type = "number"
+min = 0
+description = "Window start in seconds; the reverb covers the whole clip when omitted. Given with end-s."
+
+[capabilities.fx.inputs.clip.items.end-s]
+type = "number"
+min = 0
+description = "Window end in seconds; its reverb tail rings on past it. Given with start-s."
+
+[capabilities.fx.verify]
+thresholds = { duration_tol_s = 0.02, lufs_tol = 1.0, lufs_max_gain = 3.0, peak_max_dbfs = -1.0, window_diff_max_dbfs = -50.0 }
+
+[capabilities.fx.preview]
 viewer = "audio"

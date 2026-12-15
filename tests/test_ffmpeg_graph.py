@@ -462,5 +462,29 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(graph.LOSSY, {"mp3", "ogg"})
 
 
+class FxFiltergraphTest(unittest.TestCase):
+    """The reverb graph: convolution with the dry path on, wet as a volume step, the tail kept."""
+
+    def test_whole_clip_convolves_the_clip_and_keeps_the_tail(self) -> None:
+        text = graph.fx_filtergraph(0.3, 0.25, sample_rate_hz=16000)
+        self.assertIn("apad=pad_dur=0.35", text)
+        self.assertIn(
+            "[w][1:a]afir=dry=1:wet=1:gtype=none:irnorm=-1:irfmt=mono,volume=0.3[wet]", text
+        )
+        self.assertIn("amix=inputs=2:normalize=0:duration=first[out]", text)
+
+    def test_window_places_the_reverb_at_start_with_fades(self) -> None:
+        text = graph.fx_filtergraph(0.3, 0.25, window=(0.5, 1.0), sample_rate_hz=16000)
+        self.assertIn("atrim=start=0.5:end=1", text)
+        self.assertIn("afade=t=in:st=0:d=0.03", text)
+        self.assertIn("afade=t=out:st=0.47:d=0.03", text)
+        self.assertIn("adelay=8000S:all=1", text)
+
+    def test_finalize_lowers_by_the_given_gain_in_16_bit(self) -> None:
+        args = graph.fx_finalize_args(Path("raw.wav"), Path("out.wav"), -2.5)
+        self.assertEqual(args[args.index("-af") + 1], "volume=-2.5dB")
+        self.assertEqual(args[args.index("-c:a") + 1], "pcm_s16le")
+
+
 if __name__ == "__main__":
     unittest.main()

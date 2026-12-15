@@ -1,0 +1,12 @@
+# A small room reverb over one quote's window: the reverb rings past the end of the window.
+capability = "ffmpeg.fx"
+
+[inputs]
+room = "small"
+wet = 0.3
+
+[[inputs.clip]]
+name = "voice-quote-reverb"
+audio = "voice.flac"
+start-s = 0.55
+end-s = 1.50
