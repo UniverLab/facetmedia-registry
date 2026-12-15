@@ -36,7 +36,15 @@ FX_IR_SEED = 19830101
 FX_IR_ENERGY = 0.7
 FX_WET_MIN = 0.05
 FX_WET_MAX = 1.0
-FX_DEFAULT_WET = 0.3
+#: Four-tap echo marking a quote: delay in s, gain relative to the dry voice.
+FX_ACCENT_ECHOES: tuple[tuple[float, float], ...] = (
+    (0.045, 0.235),
+    (0.080, 0.165),
+    (0.125, 0.106),
+    (0.190, 0.059),
+)
+#: The default wet per room: rooms sit under the voice, accent marks a quote at unity.
+FX_ROOM_WET: dict[str, float] = {"small": 0.3, "medium": 0.3, "accent": 1.0}
 #: A render whose peak passes the trigger is lowered to the render ceiling.
 FX_RENDER_TRIGGER_DBFS = -1.002
 FX_RENDER_CEILING_DBFS = -1.002
@@ -64,12 +72,24 @@ class _Clip:
     window: tuple[float, float] | None
 
 
+def _accent_ir(rate: int) -> numpy.ndarray:
+    """The accent room: four unit impulses at the echo delays, with the echo gains."""
+    last = max(delay for delay, _ in FX_ACCENT_ECHOES)
+    ir = numpy.zeros(int(round(last * rate)) + 1)
+    for delay, gain in FX_ACCENT_ECHOES:
+        ir[int(round(delay * rate))] = gain
+    return ir
+
+
 def generate_ir(room: str, rate: int) -> numpy.ndarray:
     """The room's impulse response: pre-delay silence, then decaying seeded noise.
 
     The noise decays 60 dB over the reverberation time and is scaled to unit
     energy times ``FX_IR_ENERGY``; the same room and rate always give the same samples.
+    The accent room instead returns four unit impulses at the echo delays.
     """
+    if room == "accent":
+        return _accent_ir(rate)
     rt60, pre_s = FX_ROOMS[room]
     rng = numpy.random.default_rng(FX_IR_SEED)
     t = numpy.arange(int(round(rt60 * rate))) / rate
@@ -79,11 +99,13 @@ def generate_ir(room: str, rate: int) -> numpy.ndarray:
     return ir / numpy.linalg.norm(ir) * FX_IR_ENERGY
 
 
-def _room_and_wet(params: Mapping[str, Any]) -> tuple[str, float]:
+def room_and_wet(params: Mapping[str, Any]) -> tuple[str, float]:
+    """The room and its wet: the room's default applies when wet is absent or None."""
     room = str(params.get("room", ""))
-    if room not in FX_ROOMS:
-        raise ValueError(f"room must be one of small, medium (got {room!r})")
-    wet = float(params.get("wet", FX_DEFAULT_WET))
+    if room not in FX_ROOM_WET:
+        raise ValueError(f"room must be one of small, medium, accent (got {room!r})")
+    raw = params.get("wet")
+    wet = float(raw) if raw is not None else FX_ROOM_WET[room]
     if not FX_WET_MIN <= wet <= FX_WET_MAX:
         raise ValueError(f"wet must be from {FX_WET_MIN} to {FX_WET_MAX} (got {wet:g})")
     return room, wet
@@ -159,7 +181,7 @@ def _render(
 
 def render_clips(params: Mapping[str, Any], out_dir: Path, ffmpeg: FFmpegCall) -> list[Path]:
     """Validate every clip, then render each to ``<name>.wav`` in ``out_dir``."""
-    room, wet = _room_and_wet(params)
+    room, wet = room_and_wet(params)
     raw_clips = [dict(clip) for clip in params.get("clip", [])]
     if not raw_clips:
         raise ValueError("ffmpeg.fx needs at least one clip")

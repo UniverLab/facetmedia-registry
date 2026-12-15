@@ -555,7 +555,7 @@ def _convert_params(
 def _run_fx(params: Mapping[str, Any], out_dir: Path) -> list[dict[str, Any]]:
     """Reverb each clip, whole or windowed, into ``<name>.wav``; the record keeps the piece."""
     room = str(params["room"])
-    wet = float(params.get("wet", fx.FX_DEFAULT_WET))
+    _, wet = fx.room_and_wet(params)
     outs = fx.render_clips(params, out_dir, _ffmpeg)
     assets = []
     for out in outs:
@@ -836,7 +836,7 @@ def _summary(cap: str, params: Mapping[str, Any], duration: float, lufs: float, 
     """One line like ``mix · 15.0 s · -16.1 LUFS · peak -1.0 dBFS · bed ducked -12 dB``."""
     text = f"{cap} · {duration:.1f} s · {lufs:.1f} LUFS · peak {peak:.1f} dBFS"
     if cap == "fx":
-        wet = float(params.get("wet", fx.FX_DEFAULT_WET))
+        _, wet = fx.room_and_wet(params)
         text += f" · {params.get('room', '')} room · wet {wet:g}"
     if cap == "mix" and _ducked(params):
         text += f" · bed ducked {float(params.get('duck-db', -12.0)):g} dB"

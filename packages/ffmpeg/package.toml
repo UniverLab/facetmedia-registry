@@ -1,5 +1,5 @@
 name = "ffmpeg"
-version = "0.5.0"
+version = "0.6.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "FFmpeg project · imageio (imageio-ffmpeg)"
@@ -301,24 +301,23 @@ description = "Bitrate for the lossy formats (mp3, ogg)."
 viewer = "audio"
 
 [capabilities.fx]
-summary = "Add a room reverb (small or medium, generated impulse response) to a whole clip or a time window, verified"
+summary = "Add a room reverb (small or medium, generated impulse response) or an accent echo marking a quote to a whole clip or a time window, verified"
 kind = "audio"
 
 [capabilities.fx.i18n.es]
-summary = "Añade reverberación de sala (pequeña o mediana, respuesta impulsiva generada) a un clip entero o a una ventana de tiempo, verificada"
+summary = "Añade reverberación de sala (pequeña o mediana, respuesta impulsiva generada) o un eco de acento que marca una cita a un clip entero o a una ventana de tiempo, verificada"
 
 [capabilities.fx.inputs.room]
 type = "enum"
-values = ["small", "medium"]
+values = ["small", "medium", "accent"]
 required = true
-description = "Room size: small (0.25 s reverberation) or medium (0.55 s)."
+description = "small (0.25 s) and medium (0.55 s) are rooms; accent (four echoes, 45-190 ms) marks a quote."
 
 [capabilities.fx.inputs.wet]
 type = "number"
-default = 0.3
 min = 0.05
 max = 1.0
-description = "Level of the reverberated copy relative to the dry signal."
+description = "Level of the reverberated copy relative to the dry signal. Default 0.3 for small and medium, 1.0 for accent."
 
 [capabilities.fx.inputs.clip]
 type = "array"

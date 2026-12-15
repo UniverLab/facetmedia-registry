@@ -68,6 +68,13 @@ elif op == "verify":
     tmp = Path(req["tmp"]); tmp.mkdir(parents=True, exist_ok=True)
     result = fx.verify_fx(req["params"], Path(req["path"]), tmp, ff)
     print(json.dumps(result))
+elif op == "ir":
+    ir = fx.generate_ir(req["room"], req["rate"])
+    nz = [(int(i), float(v)) for i, v in enumerate(ir) if float(v) != 0.0]
+    print(json.dumps({"len": len(ir), "nonzero": nz}))
+elif op == "wet":
+    room, wet = fx.room_and_wet(req["params"])
+    print(json.dumps({"room": room, "wet": wet}))
 elif op == "stats":
     samples, rate = audiopreview.read_wav(Path(req["path"]))
     windows = [[rms_db(samples[int(a * rate):int(b * rate)]) for a, b in req["windows"]]]
@@ -127,10 +134,25 @@ def _run(tmp_path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def _render(tmp_path: Path, clips: list[dict[str, Any]], room: str = "small", wet: float = 0.3):
+def _render(
+    tmp_path: Path,
+    clips: list[dict[str, Any]],
+    room: str = "small",
+    wet: float | None = None,
+):
     out = tmp_path / "out"
-    params = {"room": room, "wet": wet, "clip": clips}
+    params: dict[str, Any] = {"room": room, "clip": clips}
+    if wet is not None:
+        params["wet"] = wet
     return _run(tmp_path, {"op": "render", "out": str(out), "params": params}), out, params
+
+
+def _ir(tmp_path: Path, room: str, rate: int) -> dict[str, Any]:
+    return _run(tmp_path, {"op": "ir", "room": room, "rate": rate})
+
+
+def _wet(tmp_path: Path, params: dict[str, Any]) -> dict[str, Any]:
+    return _run(tmp_path, {"op": "wet", "params": params})
 
 
 def _stats(tmp_path: Path, path: Path, windows: list[list[float]]) -> dict[str, Any]:
@@ -238,7 +260,7 @@ def test_a_silent_clip_is_refused(tmp_path: Path) -> None:
 def test_an_unknown_room_is_refused(tmp_path: Path) -> None:
     src = _write_wav(tmp_path / "hit.wav", _burst(2.0, 0.2, 0.3))
     result, _, _ = _render(tmp_path, [{"name": "hit", "audio": str(src)}], room="hall")
-    assert "room must be one of small, medium" in result["error"]
+    assert "room must be one of small, medium, accent" in result["error"]
 
 
 def test_medium_rings_longer_than_small(tmp_path: Path) -> None:
@@ -256,6 +278,138 @@ def test_a_loud_clip_is_lowered_to_minus_one_dbfs(tmp_path: Path) -> None:
     _, out, _ = _render(tmp_path, [{"name": "loud", "audio": str(src)}], wet=1.0)
     peak = _stats(tmp_path, out / "loud.wav", [[0.0, 0.1]])["peak_dbfs"]
     assert PEAK_LOW_DBFS <= peak <= PEAK_HIGH_DBFS
+
+
+@pytest.mark.parametrize(
+    ("rate", "taps", "length"),
+    [
+        (16000, [720, 1280, 2000, 3040], 3041),
+        (48000, [2160, 3840, 6000, 9120], 9121),
+    ],
+)
+def test_generate_ir_accent_has_four_unit_taps(
+    tmp_path: Path, rate: int, taps: list[int], length: int
+) -> None:
+    result = _ir(tmp_path, "accent", rate)
+    assert result["len"] == length
+    assert [index for index, _ in result["nonzero"]] == taps
+    gains = [gain for _, gain in result["nonzero"]]
+    assert gains == pytest.approx([0.235, 0.165, 0.106, 0.059])
+
+
+def _click(seconds: float, at: float, amplitude: float = 0.5) -> list[float]:
+    """Silence with one single-sample click, so each echo stands alone."""
+    total = int(seconds * RATE)
+    samples = [0.0] * total
+    samples[int(at * RATE)] = amplitude
+    return samples
+
+
+#: The echo delays of the accent room, in seconds.
+ACCENT_DELAYS = [0.045, 0.080, 0.125, 0.190]
+#: Each echo's level relative to the click, in dB.
+ACCENT_LEVELS_DB = [-12.58, -15.65, -19.49, -24.58]
+#: Each echo must land within this of its reference level.
+ECHO_LEVEL_TOL_DB = 0.5
+#: Renders of one wet match to this; wet 1.0 over 0.3 differs by at least this.
+SAME_WET_TOL_DB = 0.1
+MIN_WET_STEP_DB = 3.0
+
+
+def test_accent_renders_four_echoes_at_the_reference_levels(tmp_path: Path) -> None:
+    src = _write_wav(tmp_path / "click.wav", _click(1.0, 0.2))
+    result, out, _ = _render(tmp_path, [{"name": "click", "audio": str(src)}], room="accent")
+    assert result["names"] == ["click.wav"]
+    windows = [[0.195, 0.205]] + [[0.2 + d - 0.005, 0.2 + d + 0.005] for d in ACCENT_DELAYS]
+    levels = _stats(tmp_path, out / "click.wav", windows)["rms_db"]
+    for level, expected in zip(levels[1:], ACCENT_LEVELS_DB, strict=True):
+        assert abs((level - levels[0]) - expected) < ECHO_LEVEL_TOL_DB
+
+
+@pytest.mark.parametrize(("room", "default"), [("small", 0.3), ("medium", 0.3), ("accent", 1.0)])
+def test_a_missing_wet_falls_back_to_the_room_default(
+    tmp_path: Path, room: str, default: float
+) -> None:
+    assert _wet(tmp_path, {"room": room})["wet"] == pytest.approx(default)
+
+
+def test_a_given_wet_overrides_the_room_default(tmp_path: Path) -> None:
+    assert _wet(tmp_path, {"room": "accent", "wet": 0.7})["wet"] == pytest.approx(0.7)
+    assert _wet(tmp_path, {"room": "small", "wet": 0.7})["wet"] == pytest.approx(0.7)
+
+
+def test_small_without_wet_renders_like_wet_0_3(tmp_path: Path) -> None:
+    """A missing wet renders exactly the room default; a given one is audible."""
+    src = _write_wav(tmp_path / "click.wav", _click(1.0, 0.2))
+    clip = {"name": "click", "audio": str(src)}
+    first = _run(
+        tmp_path,
+        {
+            "op": "render",
+            "out": str(tmp_path / "o1"),
+            "params": {"room": "small", "clip": [clip]},
+        },
+    )
+    second = _run(
+        tmp_path,
+        {
+            "op": "render",
+            "out": str(tmp_path / "o2"),
+            "params": {"room": "small", "wet": 0.3, "clip": [clip]},
+        },
+    )
+    third = _run(
+        tmp_path,
+        {
+            "op": "render",
+            "out": str(tmp_path / "o3"),
+            "params": {"room": "small", "wet": 1.0, "clip": [clip]},
+        },
+    )
+    assert first["names"] == second["names"] == third["names"] == ["click.wav"]
+    tail = [[0.3, 0.5]]
+    default = _stats(tmp_path, tmp_path / "o1" / "click.wav", tail)["rms_db"][0]
+    explicit = _stats(tmp_path, tmp_path / "o2" / "click.wav", tail)["rms_db"][0]
+    louder = _stats(tmp_path, tmp_path / "o3" / "click.wav", tail)["rms_db"][0]
+    assert abs(default - explicit) < SAME_WET_TOL_DB
+    assert louder - default > MIN_WET_STEP_DB
+
+
+def test_a_windowed_accent_passes_its_verification(tmp_path: Path) -> None:
+    src = _window_source(tmp_path / "hit.wav")
+    result, out, params = _render(
+        tmp_path, [{"name": "hit", "audio": str(src), "start-s": 0.5, "end-s": 1.0}], room="accent"
+    )
+    assert result["names"] == ["hit.wav"]
+    before = _stats(tmp_path, out / "hit.wav", [[0.0, 0.45]])["rms_db"][0]
+    source_before = _stats(tmp_path, src, [[0.0, 0.45]])["rms_db"][0]
+    assert abs(before - source_before) < SAME_LEVEL_DB
+    verdict = _run(
+        tmp_path,
+        {
+            "op": "verify",
+            "params": params,
+            "path": str(out / "hit.wav"),
+            "tmp": str(tmp_path / "v"),
+        },
+    )
+    assert verdict["passed"] is True, verdict
+
+
+def test_a_whole_clip_accent_passes_its_verification(tmp_path: Path) -> None:
+    src = _write_wav(tmp_path / "hit.wav", _burst(2.0, 0.2, 0.3))
+    result, out, params = _render(tmp_path, [{"name": "hit", "audio": str(src)}], room="accent")
+    assert result["names"] == ["hit.wav"]
+    verdict = _run(
+        tmp_path,
+        {
+            "op": "verify",
+            "params": params,
+            "path": str(out / "hit.wav"),
+            "tmp": str(tmp_path / "v"),
+        },
+    )
+    assert verdict["passed"] is True, verdict
 
 
 def test_the_output_keeps_the_clip_channel_count(tmp_path: Path) -> None:
