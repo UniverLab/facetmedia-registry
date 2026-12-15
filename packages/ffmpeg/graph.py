@@ -334,3 +334,70 @@ def encoder_names(text: str) -> set[str]:
         if match is not None and match.group(1) != "=":
             names.add(match.group(1))
     return names
+
+
+#: The room reverb's tail: the output lasts the clip plus this, so the reverb is not cut.
+FX_TAIL_S: Final[float] = 0.35
+#: Fade in and out at the edges of a windowed reverb.
+FX_WINDOW_FADE_S: Final[float] = 0.03
+#: Pure convolution: afir with dry=0 is silent, dry=1 wet=1 gives the reverberated signal alone.
+_FX_CONVOLVE: Final[str] = "afir=dry=1:wet=1:gtype=none:irnorm=-1:irfmt=mono"
+
+
+def fx_filtergraph(
+    wet: float,
+    ir_dur_s: float,
+    *,
+    window: tuple[float, float] | None = None,
+    sample_rate_hz: int = 48000,
+    tail_s: float = FX_TAIL_S,
+) -> str:
+    """The reverb graph: dry clip plus its convolved copy at ``wet``, over the clip and a tail.
+
+    Input 0 is the clip, input 1 the impulse response. Without ``window`` the
+    whole clip is convolved; with ``(start, end)`` only that span is, faded at
+    both edges and delayed back to ``start``, its tail ringing past ``end``.
+    """
+    gain = f"volume={num(wet)}"
+    head = f"[0:a]apad=pad_dur={num(tail_s)},asplit=2[dry][w];"
+    mix = "[dry][wet]amix=inputs=2:normalize=0:duration=first[out]"
+    if window is None:
+        return f"{head}[w][1:a]{_FX_CONVOLVE},{gain}[wet];{mix}"
+    start, end = window
+    span = end - start
+    fade = min(FX_WINDOW_FADE_S, span / 2)
+    fade_out_at = max(0.0, span - fade)
+    pad = max(tail_s, ir_dur_s + 0.1)
+    delay = int(round(start * sample_rate_hz))
+    cut = (
+        f"[w]atrim=start={num(start)}:end={num(end)},asetpts=PTS-STARTPTS,"
+        f"afade=t=in:st=0:d={num(fade)},afade=t=out:st={num(fade_out_at)}:d={num(fade)},"
+        f"apad=pad_dur={num(pad)}[ws];"
+    )
+    return f"{head}{cut}[ws][1:a]{_FX_CONVOLVE},{gain},adelay={delay}S:all=1[wet];{mix}"
+
+
+def fx_args(source: Path, impulse: Path, output: Path, filtergraph: str) -> list[str]:
+    """The reverb call: clip and impulse response in, the graph's ``[out]``, 32-bit float WAV."""
+    return [
+        "-i",
+        str(source),
+        "-i",
+        str(impulse),
+        "-filter_complex",
+        filtergraph,
+        "-map",
+        "[out]",
+        "-c:a",
+        "pcm_f32le",
+        str(output),
+    ]
+
+
+def fx_finalize_args(raw: Path, output: Path, gain_db: float | None = None) -> list[str]:
+    """The last call: an optional volume step, then 16-bit PCM at the raw rate and channels."""
+    args = ["-i", str(raw)]
+    if gain_db is not None:
+        args.extend(["-af", f"volume={num(gain_db)}dB"])
+    args.extend(["-c:a", "pcm_s16le", str(output)])
+    return args

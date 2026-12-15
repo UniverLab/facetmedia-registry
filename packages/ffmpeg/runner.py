@@ -35,6 +35,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import fx
 import graph
 from facet_lib import audiopreview, snapwords
 from facet_runner_sdk import Request, Runner
@@ -551,12 +552,46 @@ def _convert_params(
     return resolved
 
 
+def _run_fx(params: Mapping[str, Any], out_dir: Path) -> list[dict[str, Any]]:
+    """Reverb each clip, whole or windowed, into ``<name>.wav``; the record keeps the piece."""
+    room = str(params["room"])
+    wet = float(params.get("wet", fx.FX_DEFAULT_WET))
+    outs = fx.render_clips(params, out_dir, _ffmpeg)
+    assets = []
+    for out in outs:
+        clip = fx.clip_params(params, out.stem)
+        with tempfile.TemporaryDirectory() as folder:
+            properties = _measure(out, Path(folder), out.stem)
+        record = {"room": room, "wet": wet, "clip": [dict(clip)]}
+        assets.append(
+            _asset(
+                out.stem,
+                out.name,
+                MIME["wav"],
+                properties,
+                record,
+                [Path(str(clip["audio"]))],
+            )
+        )
+    return assets
+
+
+def _verify_fx(params: Mapping[str, Any], path: Path, tmp: Path) -> dict[str, Any]:
+    """The reverb's own checks: duration plus tail, loudness band, peak, and the untouched part."""
+    result = fx.verify_fx(params, path, tmp, _ffmpeg)
+    entry = _verdict(path.name, bool(result["passed"]), result["metrics"], result["thresholds"])
+    if result["reason"] is not None:
+        entry["reason"] = result["reason"]
+    return entry
+
+
 CAPABILITY_VERBS.update(
     {
         "normalize": _run_normalize,
         "clean": _run_clean,
         "mix": _run_mix,
         "convert": _run_convert,
+        "fx": _run_fx,
     }
 )
 
@@ -706,6 +741,7 @@ _VERIFIES: dict[str, Callable[[Mapping[str, Any], Path, Path], dict[str, Any]]] 
     "clean": _verify_clean,
     "mix": _verify_mix,
     "convert": _verify_convert,
+    "fx": _verify_fx,
 }
 
 
@@ -799,6 +835,9 @@ def _target_lufs(cap: str, params: Mapping[str, Any]) -> float | None:
 def _summary(cap: str, params: Mapping[str, Any], duration: float, lufs: float, peak: float) -> str:
     """One line like ``mix · 15.0 s · -16.1 LUFS · peak -1.0 dBFS · bed ducked -12 dB``."""
     text = f"{cap} · {duration:.1f} s · {lufs:.1f} LUFS · peak {peak:.1f} dBFS"
+    if cap == "fx":
+        wet = float(params.get("wet", fx.FX_DEFAULT_WET))
+        text += f" · {params.get('room', '')} room · wet {wet:g}"
     if cap == "mix" and _ducked(params):
         text += f" · bed ducked {float(params.get('duck-db', -12.0)):g} dB"
     return text[:160]
