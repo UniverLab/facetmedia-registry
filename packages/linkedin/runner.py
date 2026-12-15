@@ -414,22 +414,39 @@ def run(req: Request) -> dict[str, Any]:
     }
 
 
-def _media_count(post: Mapping[str, Any]) -> int:
-    """How many images the post read back carries."""
+def _media_ids(post: Mapping[str, Any]) -> list[str]:
+    """The media URNs the post read back carries: its images or its media item."""
     content = post.get("content")
     if not isinstance(content, dict):
-        return 0
+        return []
     multi = content.get("multiImage")
     if isinstance(multi, dict) and isinstance(multi.get("images"), list):
-        return len(multi["images"])
+        return [
+            image["id"]
+            for image in multi["images"]
+            if isinstance(image, dict) and isinstance(image.get("id"), str)
+        ]
     media = content.get("media")
     if isinstance(media, dict) and isinstance(media.get("id"), str):
-        return 1
-    return 0
+        return [media["id"]]
+    return []
+
+
+def _media_count(post: Mapping[str, Any]) -> int:
+    """Count the images and the media item the post read back carries."""
+    return len(_media_ids(post))
+
+
+def _check_text(inputs: Mapping[str, Any], post: Mapping[str, Any]) -> None:
+    """Refuse a read-back whose commentary differs from a given text, when one is given."""
+    text = inputs.get("text")
+    if isinstance(text, str) and post.get("commentary") != text:
+        raise ValueError("the post read back another text")
 
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    """Read the created post back; the read-back needs no piece."""
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -440,18 +457,11 @@ def verify(req: Request) -> dict[str, Any]:
     outcome, _ = _with_token(lambda token: linkedin_client.get_post(token, post_id))
     if not isinstance(outcome, dict):
         raise ValueError("the post read back no record")
-    expected = _text(dict(req.inputs))
-    actual = outcome.get("commentary")
-    if actual != expected:
-        raise ValueError("the post read back another text")
-    want = len(_images(req, dict(req.inputs)))
-    if _media_count(outcome) != want:
+    _check_text(req.inputs, outcome)
+    media = [{"id": urn} for urn in _media_ids(outcome)]
+    if _media_count(outcome) != len(req.sources):
         raise ValueError("the post read back another media count")
-    images = _images(req, dict(req.inputs))
-    return {
-        "state": "published",
-        "media": [{"file": image.path.name, "alt": image.alt} for image in images],
-    }
+    return {"state": "published", "media": media}
 
 
 @runner.verb("preview")

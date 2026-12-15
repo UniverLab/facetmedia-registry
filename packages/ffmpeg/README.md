@@ -51,7 +51,7 @@ bed ducked under the voice:
 | Field | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|
 | `name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; writes `<name>.wav` |
-| `layer` | array | yes | — | at least one layer: `audio`, `role`, optional `gain-db` and `start-s` |
+| `layer` | array | yes | — | at least one layer: `audio`, `role`, optional `gain-db`, `start-s`, and `highpass-hz` (`bed` only, 20 to 200 Hz, e.g. `60` for MOSS sound effects) |
 | `ducking` | boolean | no | `true` | duck the beds under the voices |
 | `duck-db` | number | no | −12.0 | −30 to 0, how far the beds drop |
 | `target-lufs` | number | no | — | normalise the finished mix when given |
@@ -84,7 +84,10 @@ the verification measures the decoded file). When the gain the target
 needs would push the projected true peak over the ceiling, the runner
 falls back to bounded trimming: a plain `volume` gain plus the same
 limiter, re-measured and corrected over up to four attempts. `mix` is one filtergraph: every
-layer is delayed (`adelay`) and scaled (`volume`), the voices are summed
+layer is converted to 48 kHz stereo (`aformat`), optionally high-passed
+(`highpass` on `bed` layers when `highpass-hz` is set — e.g. `60` for
+MOSS sound effects — to cut sub-bass before it eats `alimiter` headroom),
+delayed (`adelay`) and scaled (`volume`), the voices are summed
 (`amix`, `normalize=0`), the beds are compressed with `sidechaincompress`
 keyed on the padded voice sum so they drop by about `duck-db` while the
 voice sounds, and the result passes `alimiter` at −1 dBFS. A piece with

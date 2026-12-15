@@ -141,8 +141,10 @@ entry with the `x-restli-id` Post ID and its feed URL, and `cost`
 null — and facet writes the receipt. An image the upload refuses fails
 the run with LinkedIn's reason before anything is posted.
 
-`verify` reads the created post back and passes only when LinkedIn
-returns it with the same text and the same media count.
+`verify` reads the created post back and counts its media (each
+`content.multiImage.images` entry plus a `content.media` item) against
+the receipt's sources; it compares commentary only when the request
+carries a `text`, so `facet check` needs no piece.
 
 `preview` writes the post schema's preview beside the receipt: the
 text in `posts[0].text`, the feed URL, state `published`, network

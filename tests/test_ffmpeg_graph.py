@@ -78,8 +78,13 @@ def voice(start_s: float = 2.0, gain_db: float = 0.0) -> dict[str, object]:
     return {"role": "voice", "start_s": start_s, "gain_db": gain_db}
 
 
-def bed(start_s: float = 0.0, gain_db: float = -6.0) -> dict[str, object]:
-    return {"role": "bed", "start_s": start_s, "gain_db": gain_db}
+def bed(
+    start_s: float = 0.0, gain_db: float = -6.0, highpass_hz: object = None
+) -> dict[str, object]:
+    layer: dict[str, object] = {"role": "bed", "start_s": start_s, "gain_db": gain_db}
+    if highpass_hz is not None:
+        layer["highpass_hz"] = highpass_hz
+    return layer
 
 
 class TestMixFiltergraph(unittest.TestCase):
@@ -137,6 +142,59 @@ class TestMixFiltergraph(unittest.TestCase):
             "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=1000|1000,volume=-3dB[l1];"
             "[l0][l1]amix=inputs=2:normalize=0[mix];[mix]alimiter=limit=0.891251[out]",
         )
+
+    def test_bed_highpass_only_on_layers_that_set_it(self) -> None:
+        got = graph.mix_filtergraph(
+            [voice(2.0, 0.0), bed(0.0, -6.0, highpass_hz=60), bed(1.0, -3.0)],
+            True,
+            -12.0,
+        )
+        self.assertIn(
+            "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=2000|2000,volume=0dB[l0];",
+            got,
+        )
+        self.assertIn(
+            "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+            "highpass=f=60,adelay=0|0,volume=-6dB[l1];",
+            got,
+        )
+        self.assertIn(
+            "[2:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+            "adelay=1000|1000,volume=-3dB[l2];",
+            got,
+        )
+        self.assertEqual(got.count("highpass="), 1)
+
+    def test_bed_highpass_bounds_inclusive(self) -> None:
+        for hz in (20, 200):
+            with self.subTest(hz=hz):
+                got = graph.mix_filtergraph([bed(0.0, -6.0, highpass_hz=hz)], True, -12.0)
+                self.assertIn(
+                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"highpass=f={hz},adelay=0|0,volume=-6dB[l0];",
+                    got,
+                )
+
+    def test_highpass_refuses_non_bed_and_invalid_values(self) -> None:
+        cases: list[tuple[str, list[dict[str, object]], int]] = [
+            ("voice layer", [voice(), {**voice(), "highpass_hz": 60}], 1),
+            ("missing role", [{"start_s": 0.0, "gain_db": 0.0, "highpass_hz": 60}], 0),
+            ("sfx role", [{"role": "sfx", "start_s": 0.0, "gain_db": 0.0, "highpass_hz": 60}], 0),
+            ("below min", [bed(highpass_hz=19)], 0),
+            ("above max", [bed(highpass_hz=201)], 0),
+            ("float", [bed(highpass_hz=60.0)], 0),
+            ("bool", [bed(highpass_hz=True)], 0),
+            ("string", [bed(highpass_hz="60")], 0),
+        ]
+        for label, layers, expected_index in cases:
+            with self.subTest(label=label):
+                with self.assertRaises(ValueError) as ctx:
+                    graph.mix_filtergraph(layers, True, -12.0)
+                msg = str(ctx.exception)
+                self.assertIn(f"layer {expected_index}", msg)
+                self.assertIn("20", msg)
+                self.assertIn("200", msg)
+                self.assertIn("bed", msg)
 
 
 class TestDuckRatio(unittest.TestCase):

@@ -160,8 +160,12 @@ account handle, state `draft`, one `{id, url}` entry with TikTok's
 own), and `cost` null — and facet writes the receipt. A photo URL
 TikTok refuses fails the run with TikTok's reason before anything lands.
 
-`verify` fetches the publish status and passes only when TikTok reports
-`SEND_TO_USER_INBOX`: the draft reached the inbox. A `FAILED` status
+`verify` polls the publish status for up to three minutes while TikTok
+reports `PROCESSING_UPLOAD` or `PROCESSING_DOWNLOAD`, and passes when
+TikTok reports `SEND_TO_USER_INBOX`: the draft reached the inbox. The
+draft may stay `processing` for a few minutes after upload — if it is
+still `processing` after the three-minute wait, `verify` returns
+`processing` and `facet check` confirms it later; a `FAILED` status
 fails verification with TikTok's `fail_reason`.
 
 `preview` writes the post schema's preview beside the receipt: the

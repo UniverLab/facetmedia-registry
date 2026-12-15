@@ -2,7 +2,7 @@
 
 Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
 environment at pull): ``run`` generates one effect from an English
-description and normalises it to ``target-lufs``, ``verify`` measures each
+description and levels it to ``target-lufs``, ``verify`` measures each
 WAV's loudness against that target, ``preview`` writes the audio preview
 file, ``doctor`` checks the machine (an NVIDIA GPU, the RAM the CPU stage
 needs) plus the package (imports, the pinned source checkout, the model files).
@@ -32,9 +32,12 @@ import importlib
 import importlib.metadata
 import importlib.util
 import json
+import math
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -60,6 +63,10 @@ TARGET_LUFS = -23.0
 VERIFIER = "audiopreview"
 #: The loudness a WAV may miss ``target-lufs`` by (manifest threshold).
 LUFS_TOL = 1.0
+#: The loudness a levelled cue may miss ``target-lufs`` by; independent of LUFS_TOL.
+LEVEL_TOL = 0.1
+#: Trim passes after the first levelling call; a run makes at most TRIM_MAX + 1 ffmpeg calls.
+TRIM_MAX = 4
 #: The card the staged path is built for, in GiB.
 GPU_BUDGET_GB = 8.0
 GIB = 1024**3
@@ -203,8 +210,102 @@ def _samples(audio: Any) -> Any:
     return numpy.asarray(wave, dtype=numpy.float64).reshape(-1)
 
 
-def _effect(pipe: Any, params: dict[str, Any], out_dir: Path) -> dict[str, Any]:
-    """One effect: generate 30 s, the pipeline trims to ``seconds``, normalise."""
+def _ffmpeg(args: list[str]) -> None:
+    """Run the ffmpeg binary, raising with the tail of stderr when it fails."""
+    done = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr[-400:])
+
+
+def _first_chain(target: float) -> str:
+    """The levelling chain: rumble filter, compression, norm, ceiling."""
+    return (
+        "highpass=f=60,highpass=f=60,"
+        "acompressor=threshold=-30dB:ratio=3:attack=5:release=120:makeup=1,"
+        f"loudnorm=I={target}:TP=-1.5:LRA=11,"
+        "alimiter=limit=0.89:level=false"
+    )
+
+
+def _trim_chain(gain_db: float) -> str:
+    """One trim pass: the missing gain, then the same peak ceiling."""
+    return f"volume={gain_db:+.3f}dB,alimiter=limit=0.89:level=false"
+
+
+def _measure_lufs(audio: Any, path: Path) -> tuple[Any, int, float]:
+    """The cue's samples, rate and integrated loudness, read back from disk."""
+    samples, rate = audio.read_wav(path)
+    rate = int(rate)
+    return samples, rate, audio.integrated_lufs(samples, rate)
+
+
+def _is_measurable(audio: Any, value: float) -> bool:
+    """Whether ``value`` is finite and above ``audiopreview``'s silence sentinel."""
+    if not math.isfinite(value):
+        return False
+    floor = getattr(audio, "MOMENTARY_FLOOR_LUFS", None)
+    return floor is None or value > float(floor) - 10.0
+
+
+def _finite_lufs(audio: Any, value: float) -> float | None:
+    """The loudness for the receipt: JSON null when it is not measurable."""
+    return round(value, 2) if _is_measurable(audio, value) else None
+
+
+def _pick_candidate(heard: list[float], target: float) -> int:
+    """The index of the smallest miss to the target; ties go to the earliest."""
+    best = 0
+    for index in range(1, len(heard)):
+        if abs(heard[index] - target) < abs(heard[best] - target):
+            best = index
+    return best
+
+
+def _trim_passes(
+    audio: Any,
+    tmpdir: Path,
+    target: float,
+    paths: list[Path],
+    heard: list[float],
+    measured: list[tuple[Any, int]],
+) -> int:
+    """Trim passes until one lands within LEVEL_TOL; returns the passes made."""
+    trims = 0
+    while abs(heard[-1] - target) > LEVEL_TOL and trims < TRIM_MAX:
+        trims += 1
+        out = tmpdir / f"trim-{trims}.wav"
+        _ffmpeg(
+            [
+                "-i",
+                str(paths[-1]),
+                "-af",
+                _trim_chain(target - heard[-1]),
+                "-ar",
+                "48000",
+                "-c:a",
+                "pcm_s16le",
+                str(out),
+            ]
+        )
+        samples, rate, lufs = _measure_lufs(audio, out)
+        if not _is_measurable(audio, lufs):
+            break
+        paths.append(out)
+        heard.append(lufs)
+        measured.append((samples, rate))
+    return trims
+
+
+def _effect(pipe: Any, params: dict[str, Any], out_dir: Path) -> tuple[dict[str, Any], list[str]]:
+    """One effect: generate 30 s, the pipeline trims to ``seconds``, level it.
+
+    Returns the asset and the run-level warnings for it.
+    """
     audio = _audio()
     started = time.monotonic()
     generated = pipe(
@@ -216,35 +317,75 @@ def _effect(pipe: Any, params: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         negative_prompt="",
         progress_bar_cmd=lambda iterable, **_: iterable,
     )
+    target = float(params["target-lufs"])
     rate = int(pipe.sample_rate)
-    samples = audio.normalize(_samples(generated), rate, params["target-lufs"])
-    path = out_dir / f"{params['name']}.wav"
-    audio.write_wav(path, samples, rate)
-    lufs = audio.integrated_lufs(samples, rate)
-    peak = audio.peak_dbfs(samples)
-    properties = {
-        "duration_s": round(audio.duration_s(samples, rate), 3),
-        "sample_rate_hz": rate,
-        "lufs": round(lufs, 2),
-        "peak_dbfs": round(peak, 2),
-        "peak_limited": _is_peak_limited(lufs, peak, params["target-lufs"], audio.PEAK_CAP_DBFS),
-    }
-    print(
-        f"{path.name} ok ({properties['duration_s']:.1f} s in "
-        f"{time.monotonic() - started:.1f} s; {properties['lufs']:.1f} LUFS, "
-        f"peak {properties['peak_dbfs']:.1f} dBFS)",
-        flush=True,
-    )
-    return {
-        "file": path.name,
-        "name": params["name"],
-        "kind": "audio",
-        "mime": "audio/wav",
-        "properties": properties,
-        "params": params,
-        "seed": params["seed"],
-        "inputs": [],
-    }
+    raw = _samples(generated)
+    lufs_before = audio.integrated_lufs(raw, rate)
+    name = str(params["name"])
+    with tempfile.TemporaryDirectory() as tmp:
+        tmpdir = Path(tmp)
+        audio.write_wav(tmpdir / "input.wav", raw, rate)
+        first = tmpdir / "first.wav"
+        _ffmpeg(
+            [
+                "-i",
+                str(tmpdir / "input.wav"),
+                "-af",
+                _first_chain(target),
+                "-ar",
+                "48000",
+                "-c:a",
+                "pcm_s16le",
+                str(first),
+            ]
+        )
+        samples, heard_rate, first_lufs = _measure_lufs(audio, first)
+        paths = [first]
+        heard = [first_lufs]
+        measured = [(samples, heard_rate)]
+        if _is_measurable(audio, first_lufs) and _is_measurable(audio, lufs_before):
+            trims = _trim_passes(audio, tmpdir, target, paths, heard, measured)
+            index = _pick_candidate(heard, target)
+            if abs(heard[index] - target) <= LEVEL_TOL:
+                warnings: list[str] = []
+            else:
+                warnings = [
+                    f"cue leveled to {heard[index]:.2f} LUFS, "
+                    f"target {target:.2f}, after {trims} trim passes"
+                ]
+        else:
+            index = 0
+            warnings = ["cue loudness could not be measured (silence)"]
+        winner_lufs = heard[index]
+        winner_samples, winner_rate = measured[index]
+        shutil.copy(paths[index], out_dir / f"{name}.wav")
+        peak = audio.peak_dbfs(winner_samples)
+        properties = {
+            "duration_s": round(audio.duration_s(winner_samples, winner_rate), 3),
+            "sample_rate_hz": 48000,
+            "lufs": _finite_lufs(audio, winner_lufs),
+            "peak_dbfs": round(peak, 2),
+            "peak_limited": _is_peak_limited(winner_lufs, peak, target, audio.PEAK_CAP_DBFS),
+            "post": "levelled",
+            "lufs_before": _finite_lufs(audio, lufs_before),
+            "lufs_after": _finite_lufs(audio, winner_lufs),
+        }
+        print(
+            f"{name}.wav ok ({audio.duration_s(winner_samples, winner_rate):.1f} s in "
+            f"{time.monotonic() - started:.1f} s; {winner_lufs:.1f} LUFS, "
+            f"peak {peak:.1f} dBFS)",
+            flush=True,
+        )
+        return {
+            "file": f"{name}.wav",
+            "name": name,
+            "kind": "audio",
+            "mime": "audio/wav",
+            "properties": properties,
+            "params": params,
+            "seed": params["seed"],
+            "inputs": [],
+        }, warnings
 
 
 @runner.verb("run")
@@ -255,9 +396,15 @@ def run(req: Request) -> dict[str, Any]:
     seconds = params["seconds"]
     if not 0.0 < seconds <= SECONDS_MAX:
         raise ValueError(f"seconds must be in (0, {SECONDS_MAX:.0f}], got {seconds}")
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError("ffmpeg is not on PATH; install it with your package manager")
     _check_memory()
     pipe = _load_pipeline(req)
-    return {"tool": _tool(), "assets": [_effect(pipe, params, req.out_dir)]}
+    asset, warnings = _effect(pipe, params, req.out_dir)
+    result: dict[str, Any] = {"tool": _tool(), "assets": [asset]}
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 @runner.verb("verify")
@@ -281,12 +428,16 @@ def _clip_for(clips: dict[str, dict[str, Any]], path: Path) -> dict[str, Any]:
 
 
 def _is_peak_limited(lufs: float, peak: float, target: float, cap: float) -> bool:
-    """A transient-heavy effect the normaliser held at the peak ceiling."""
+    """Whether the normaliser held a below-target cue at the peak ceiling.
+
+    Informational only: a peak-limited cue below target fails with
+    ``metrics.reason``.
+    """
     return lufs < target - LUFS_TOL and peak >= cap - 0.1
 
 
 def _verify_one(audio: Any, path: Path, params: dict[str, Any]) -> dict[str, Any]:
-    """One WAV passes within ``lufs_tol`` of target, or peak-limited below it."""
+    """One WAV passes within ``lufs_tol`` of target; below-target peak-limited fails."""
     cap = audio.PEAK_CAP_DBFS
     thresholds = {"lufs_tol": LUFS_TOL, "peak_cap_dbfs": cap}
     target = float(params["target-lufs"])
@@ -303,17 +454,23 @@ def _verify_one(audio: Any, path: Path, params: dict[str, Any]) -> dict[str, Any
             "verifier": VERIFIER,
         }
     peak_limited = _is_peak_limited(lufs, peak, target, cap)
-    passed = abs(lufs - target) <= LUFS_TOL or peak_limited
+    passed = abs(lufs - target) <= LUFS_TOL
+    metrics: dict[str, Any] = {
+        "lufs": round(lufs, 2),
+        "target_lufs": target,
+        "peak_dbfs": round(peak, 2),
+        "duration_s": round(audio.duration_s(samples, rate), 3),
+        "peak_limited": peak_limited,
+    }
+    if not passed:
+        reason = f"{lufs:.2f} LUFS vs target {target} LUFS ±{LUFS_TOL}"
+        if peak_limited:
+            reason += " (peak-limited at cap)"
+        metrics["reason"] = reason
     return {
         "file": path.name,
         "passed": passed,
-        "metrics": {
-            "lufs": round(lufs, 2),
-            "target_lufs": target,
-            "peak_dbfs": round(peak, 2),
-            "duration_s": round(audio.duration_s(samples, rate), 3),
-            "peak_limited": peak_limited and passed,
-        },
+        "metrics": metrics,
         "thresholds": thresholds,
         "verifier": VERIFIER,
     }

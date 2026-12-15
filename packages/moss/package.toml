@@ -1,5 +1,5 @@
 name = "moss"
-version = "0.1.5"
+version = "0.1.7"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "OpenMOSS Team (MOSS-SoundEffect v2)"
@@ -98,7 +98,7 @@ type = "number"
 default = -23.0
 min = -30
 max = -10
-description = "Normalisation target in LUFS; -23 suits beds under voice, pass a louder target for hits."
+description = "Levelling target in LUFS; the cue is levelled to it: -23 suits beds under voice, pass a louder target for hits."
 
 [capabilities.sfx.inputs.steps]
 type = "integer"

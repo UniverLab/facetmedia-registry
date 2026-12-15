@@ -103,6 +103,8 @@ def _load_runner() -> Any:
 RUNNER = _load_runner()
 TikTokError = RUNNER.tiktok_client.TikTokError
 INBOX = RUNNER.tiktok_client.INBOX_STATUS
+PROCESSING_UPLOAD = RUNNER.tiktok_client.PROCESSING_UPLOAD_STATUS
+PROCESSING_DOWNLOAD = RUNNER.tiktok_client.PROCESSING_DOWNLOAD_STATUS
 SUMMARY_LIMIT = 160
 
 
@@ -224,7 +226,7 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     files: dict[str, Path], fake: FakeTikTok
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "TikTok", "version": "0.1.8"}
+    assert result["tool"] == {"name": "TikTok", "version": "0.1.9"}
     post = result["post"]
     assert post["network"] == "tiktok"
     assert post["account"] == "@lab"
@@ -366,13 +368,89 @@ def test_verify_fails_with_tiktoks_reason(files: dict[str, Path], fake: FakeTikT
         RUNNER.runner._verbs["verify"](_req("run", files, {"post": run_res["post"]}))
 
 
-def test_verify_waits_while_tiktok_still_processes(
-    files: dict[str, Path], fake: FakeTikTok
+def _fake_poll(
+    monkeypatch: pytest.MonkeyPatch,
+    outcomes: list[tuple[str, str]],
+) -> list[float]:
+    """Fake publish_status with a sequence of outcomes and record _sleep delays."""
+    sleeps: list[float] = []
+    index = 0
+
+    def fake_status(token: str, publish_id: str) -> tuple[str, str]:
+        nonlocal index
+        choice = outcomes[min(index, len(outcomes) - 1)]
+        index += 1
+        return choice
+
+    monkeypatch.setattr(RUNNER.tiktok_client, "publish_status", fake_status)
+    monkeypatch.setattr(RUNNER, "_sleep", sleeps.append)
+    return sleeps
+
+
+def test_verify_polls_processing_upload_until_inbox(
+    files: dict[str, Path], fake: FakeTikTok, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_res = RUNNER.runner._verbs["run"](_req("run", files))
-    fake.statuses["v_inbox_file~v2.1"] = ("PROCESSING_UPLOAD", "")
-    with pytest.raises(ValueError, match="not in the inbox yet"):
-        RUNNER.runner._verbs["verify"](_req("run", files, {"post": run_res["post"]}))
+    sleeps = _fake_poll(
+        monkeypatch,
+        [(PROCESSING_UPLOAD, ""), (PROCESSING_UPLOAD, ""), (INBOX, "")],
+    )
+    result = RUNNER.runner._verbs["verify"](_req("verify", files, {"post": run_res["post"]}))
+    assert result["state"] == "draft"
+    assert result["media"] == [{"file": "v_inbox_file~v2.1.video", "alt": None}]
+    assert sleeps == [2, 4]
+
+
+EXPECTED_POLL_TOTAL_S = 180
+
+
+def test_verify_answers_processing_on_timeout(
+    files: dict[str, Path], fake: FakeTikTok, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_res = RUNNER.runner._verbs["run"](_req("run", files))
+    sleeps = _fake_poll(monkeypatch, [(PROCESSING_UPLOAD, "")])
+    result = RUNNER.runner._verbs["verify"](_req("verify", files, {"post": run_res["post"]}))
+    assert result["state"] == "processing"
+    assert result["media"] == [{"file": "v_inbox_file~v2.1.video", "alt": None}]
+    assert sleeps == [2, 4, 8, 16, 30, 30, 30, 30, 30]
+    assert sum(sleeps) >= EXPECTED_POLL_TOTAL_S
+
+
+def test_verify_raises_with_reason_when_failed_during_poll(
+    files: dict[str, Path], fake: FakeTikTok, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_res = RUNNER.runner._verbs["run"](_req("run", files))
+    sleeps = _fake_poll(
+        monkeypatch,
+        [(PROCESSING_UPLOAD, ""), ("FAILED", "video_pull_failed")],
+    )
+    with pytest.raises(ValueError, match="video_pull_failed"):
+        RUNNER.runner._verbs["verify"](_req("verify", files, {"post": run_res["post"]}))
+    assert sleeps == [2]
+
+
+def test_verify_raises_on_unknown_status(
+    files: dict[str, Path], fake: FakeTikTok, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_res = RUNNER.runner._verbs["run"](_req("run", files))
+    sleeps = _fake_poll(monkeypatch, [("UNEXPECTED_STATUS", "")])
+    with pytest.raises(ValueError, match="not in the inbox yet: UNEXPECTED_STATUS"):
+        RUNNER.runner._verbs["verify"](_req("verify", files, {"post": run_res["post"]}))
+    assert sleeps == []
+
+
+def test_verify_polls_processing_download_until_inbox(
+    files: dict[str, Path], fake: FakeTikTok, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_res = RUNNER.runner._verbs["run"](_req("run", files))
+    sleeps = _fake_poll(
+        monkeypatch,
+        [(PROCESSING_DOWNLOAD, ""), (PROCESSING_DOWNLOAD, ""), (INBOX, "")],
+    )
+    result = RUNNER.runner._verbs["verify"](_req("verify", files, {"post": run_res["post"]}))
+    assert result["state"] == "draft"
+    assert result["media"] == [{"file": "v_inbox_file~v2.1.video", "alt": None}]
+    assert sleeps == [2, 4]
 
 
 def test_verify_refuses_an_unknown_publish_id(files: dict[str, Path], fake: FakeTikTok) -> None:

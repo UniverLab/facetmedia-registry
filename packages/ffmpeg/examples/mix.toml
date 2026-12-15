@@ -15,3 +15,6 @@ start-s = 2.0
 [[inputs.layer]]
 audio = "bed.flac"
 role = "bed"
+# Optional high-pass in Hz (20-200, bed layers only) to cut sub-bass before the
+# master alimiter eats headroom; 60 is a good starting point for MOSS sound effects:
+# highpass-hz = 60

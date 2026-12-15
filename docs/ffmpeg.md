@@ -44,6 +44,19 @@ snap-words = "voice.words.json"
 snap-margin-s = 0.08
 ```
 
+## High-passing mix beds
+
+An `ffmpeg.mix` layer whose `role` is `bed` (music beds and sound effects ride as `bed` layers) accepts an optional `highpass-hz`: an integer cutoff from 20 to 200 Hz. When set, the layer is high-passed at that cutoff right after conversion to 48 kHz stereo and before its delay and gain, so sub-bass rumble is cut before it eats the master limiter's headroom. `60` is a good starting point for MOSS sound effects. Voice layers never take it.
+
+The run is refused, before FFmpeg encodes anything, when `highpass-hz` is set on a `voice` layer, when the layer's `role` is missing or is anything but `bed`, or when the value is not an integer from 20 to 200 — a boolean, a float such as `60.0`, a string such as `"60"`, `19` and `201` are all refused with a `ValueError` naming the layer index.
+
+```toml
+[[inputs.layer]]
+audio = "bed.flac"
+role = "bed"
+highpass-hz = 60
+```
+
 ## Refusals
 
 The run is refused, before FFmpeg encodes anything, when:

@@ -205,13 +205,40 @@ def mix_filtergraph(layers: Sequence[Mapping[str, object]], ducking: bool, duck_
     return ";".join(steps)
 
 
+#: Bounds on a mix bed layer's optional high-pass cutoff, in Hz.
+MIX_HIGHPASS_MIN: Final[int] = 20
+MIX_HIGHPASS_MAX: Final[int] = 200
+
+
+def _layer_highpass(index: int, layer: Mapping[str, object]) -> str | None:
+    """Optional high-pass filter for a bed layer; refused on non-bed layers or bad values."""
+    hz = layer.get("highpass_hz")
+    if hz is None:
+        return None
+    if (
+        layer.get("role") != "bed"
+        or isinstance(hz, bool)
+        or not isinstance(hz, int)
+        or not (MIX_HIGHPASS_MIN <= hz <= MIX_HIGHPASS_MAX)
+    ):
+        raise ValueError(
+            f"layer {index}: highpass_hz must be an integer from "
+            f"{MIX_HIGHPASS_MIN} to {MIX_HIGHPASS_MAX} for bed layers only"
+        )
+    return f"highpass=f={hz}"
+
+
 def _layer_step(index: int, layer: Mapping[str, object]) -> str:
-    """One layer: aformat to 48 kHz stereo, delayed by start_s, scaled by gain_db."""
+    """One layer: aformat to 48 kHz stereo, optional high-pass, delayed, scaled."""
+    hp = _layer_highpass(index, layer)
     delay_ms = int(round(float(layer.get("start_s", 0.0)) * 1000))
     delay = f"{num(delay_ms)}|{num(delay_ms)}"
     gain = num(float(layer.get("gain_db", 0.0)))
-    head = f"[{index}:a]aformat=sample_rates=48000:channel_layouts=stereo"
-    return f"{head},adelay={delay},volume={gain}dB[l{index}]"
+    parts = [f"[{index}:a]aformat=sample_rates=48000:channel_layouts=stereo"]
+    if hp is not None:
+        parts.append(hp)
+    parts.extend([f"adelay={delay}", f"volume={gain}dB[l{index}]"])
+    return ",".join(parts)
 
 
 def _sum_step(indices: Sequence[int], label: str) -> str:

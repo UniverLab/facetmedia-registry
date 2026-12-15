@@ -24,7 +24,7 @@ FIXTURE = ROOT / "viewers" / "_examples" / "post"
 RECEIPT = "hilo.post.json"
 GALLERY = ROOT / "viewers" / "_examples" / "gallery.json"
 VIEWERS = ROOT / "viewers"
-STATES = ("published", "draft", "private", "scheduled", "unknown")
+STATES = ("published", "draft", "private", "scheduled", "processing", "unknown")
 #: The preview, its posts and their media: every object schema is closed.
 OBJECT_SCHEMAS = 3
 #: The JSON types ``isinstance`` answers directly.

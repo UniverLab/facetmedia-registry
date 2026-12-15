@@ -37,6 +37,7 @@ and never comes out of this refusal.
 | `caption` | string | yes | English style caption; the runner refuses one asking for voice |
 | `name` | string | yes | `[a-z0-9][a-z0-9-]*`, writes `<name>.wav` |
 | `duration` | number | yes | seconds of music, at most 30 |
+| `target-duration` | number | no | target length in seconds (above 30 and up to 300) to build a bed longer than 30 s from one 30 s render; requires `duration = 30` and `ffmpeg` on `PATH` |
 | `seed` | integer | no (default 0) | random seed, always sent with `use_random_seed = false`; a bed is reproducible from its seed |
 | `steps` | integer | no (default 8) | denoising steps, sent as `inference_steps` |
 | `guidance` | number | no (default 7.0) | guidance scale, sent as `guidance_scale` |
@@ -49,6 +50,17 @@ and never comes out of this refusal.
 metre the piece wrote. Any other value is refused as `invalid_input` before
 the runner or the server starts.
 
+For beds longer than 30 s, set `target-duration`:
+
+- `target-duration` (seconds, above 30 and up to 300) builds a bed longer than
+  30 s from one 30 s render, by chaining its musical body with 1 s crossfades
+  and a 1.2 s fade out.
+- `duration` must then be 30 (and `ffmpeg` must be on `PATH`).
+- Verification fails when a silence of 0.5 s or more (below -50 dB) starts
+  before the target minus 1.2 s.
+- Known limit: the body is cut only at silence, so a decaying ACE-Step outro
+  that stays above -50 dB can repeat mid-bed.
+
 ## Timings and verification
 
 About **50 s per 30 s track** on the reference GPU. `run` polls the server
@@ -57,11 +69,14 @@ every 2 s until the job finishes, downloads the WAV and normalises it to
 sample peak stays at or below -1.0 dBFS. The record carries `duration_s`,
 `sample_rate_hz`, `lufs` and `peak_dbfs`.
 
-`verify` passes a bed when its duration is within **1.0 s** of `duration` and
-its peak sits above **-40 dBFS** (silence never passes), reporting both under
-`verifier = "audiopreview"`. The preview (`<name>.wav.preview.json`) carries
-the waveform, the integrated and momentary loudness with `target_lufs =
--16.0`, the silences longer than 1 s and the clipped samples.
+`verify` passes a bed when its duration is within **1.0 s** of `duration` (or
+`target-duration` when set) and its peak sits above **-40 dBFS** (silence
+never passes), reporting both under `verifier = "audiopreview"`. When
+`target-duration` is set, `verify` also runs `ffmpeg` `silencedetect` and fails
+when a silence of 0.5 s or more starts before `target-duration` minus 1.2 s. The
+preview (`<name>.wav.preview.json`) carries the waveform, the integrated and
+momentary loudness with `target_lufs = -16.0`, the silences longer than 1 s and
+the clipped samples.
 
 ## Loudness under voice
 

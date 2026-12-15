@@ -266,11 +266,32 @@ def _req(verb: str, files: dict[str, Path], data: dict[str, Any] | None = None) 
     return STUB.Request(payload)
 
 
+def _source(name: str) -> dict[str, Any]:
+    return {"generated": False, "id": f"sha256:{name}", "path": name}
+
+
+def _verify_req(
+    files: dict[str, Path],
+    post_id: str,
+    sources: list[dict[str, Any]],
+    inputs: dict[str, Any] | None = None,
+) -> Any:
+    return _req(
+        "verify",
+        files,
+        {
+            "inputs": inputs or {},
+            "sources": sources,
+            "post": {"posts": [{"id": post_id, "url": "https://x"}], "state": "published"},
+        },
+    )
+
+
 def test_run_single_image_uploads_then_answers_a_published_receipt(
     files: dict[str, Path], fake: FakeLinkedIn
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "LinkedIn", "version": "0.1.5"}
+    assert result["tool"] == {"name": "LinkedIn", "version": "0.1.6"}
     post = result["post"]
     assert post["network"] == "linkedin"
     assert post["account"] == "Laboratorio"
@@ -366,28 +387,105 @@ def test_run_refreshes_an_expired_token_through_store_back(
     assert ("refresh-token", "fresh-refresh") in STUB.renewals
 
 
-def test_verify_passes_when_text_and_media_count_match(
+def test_verify_passes_with_a_matching_text_and_returns_the_post_media(
     files: dict[str, Path], fake: FakeLinkedIn
 ) -> None:
-    run_res = RUNNER.runner._verbs["run"](_req("run", files))
-    req = _req("run", files, {"post": run_res["post"]})
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": ["urn:li:image:img1"],
+    }
+    req = _verify_req(
+        files,
+        "urn:li:share:7000",
+        [_source("banco.png")],
+        {"text": "La escuadra del laboratorio. #taller"},
+    )
+    result = RUNNER.runner._verbs["verify"](req)
+    assert result == {"state": "published", "media": [{"id": "urn:li:image:img1"}]}
+
+
+def test_verify_needs_no_piece_inputs(files: dict[str, Path], fake: FakeLinkedIn) -> None:
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": ["urn:li:image:img1"],
+    }
+    req = _verify_req(files, "urn:li:share:7000", [_source("banco.png")])
+    assert req.inputs == {}
+    result = RUNNER.runner._verbs["verify"](req)
+    assert result == {"state": "published", "media": [{"id": "urn:li:image:img1"}]}
+
+
+def test_verify_returns_every_image_of_a_multiimage_post_in_order(
+    files: dict[str, Path], fake: FakeLinkedIn
+) -> None:
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": ["urn:li:image:img1", "urn:li:image:img2", "urn:li:image:img3"],
+    }
+    req = _verify_req(
+        files,
+        "urn:li:share:7000",
+        [_source(f"foto{n}.png") for n in range(3)],
+    )
     result = RUNNER.runner._verbs["verify"](req)
     assert result["state"] == "published"
-    assert result["media"] == [{"file": "banco.png", "alt": "La escuadra sobre el banco."}]
+    assert result["media"] == [
+        {"id": "urn:li:image:img1"},
+        {"id": "urn:li:image:img2"},
+        {"id": "urn:li:image:img3"},
+    ]
 
 
-def test_verify_fails_on_another_text(files: dict[str, Path], fake: FakeLinkedIn) -> None:
-    run_res = RUNNER.runner._verbs["run"](_req("run", files))
-    fake.posts["urn:li:share:7000"]["commentary"] = "Otro texto."
-    with pytest.raises(ValueError, match="another text"):
-        RUNNER.runner._verbs["verify"](_req("run", files, {"post": run_res["post"]}))
+def test_verify_passes_a_text_only_post_with_no_sources(
+    files: dict[str, Path], fake: FakeLinkedIn
+) -> None:
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": [],
+    }
+    result = RUNNER.runner._verbs["verify"](_verify_req(files, "urn:li:share:7000", []))
+    assert result == {"state": "published", "media": []}
 
 
-def test_verify_fails_on_another_media_count(files: dict[str, Path], fake: FakeLinkedIn) -> None:
-    run_res = RUNNER.runner._verbs["run"](_req("run", files))
-    fake.posts["urn:li:share:7000"]["images"] = []
+def test_verify_fails_when_the_post_holds_less_media_than_the_sources(
+    files: dict[str, Path], fake: FakeLinkedIn
+) -> None:
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": [],
+    }
+    req = _verify_req(files, "urn:li:share:7000", [_source("banco.png")])
     with pytest.raises(ValueError, match="another media count"):
-        RUNNER.runner._verbs["verify"](_req("run", files, {"post": run_res["post"]}))
+        RUNNER.runner._verbs["verify"](req)
+
+
+def test_verify_fails_when_the_post_holds_more_media_than_the_sources(
+    files: dict[str, Path], fake: FakeLinkedIn
+) -> None:
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": ["urn:li:image:img1", "urn:li:image:img2"],
+    }
+    req = _verify_req(files, "urn:li:share:7000", [_source("banco.png")])
+    with pytest.raises(ValueError, match="another media count"):
+        RUNNER.runner._verbs["verify"](req)
+
+
+def test_verify_fails_on_a_given_text_that_differs(
+    files: dict[str, Path], fake: FakeLinkedIn
+) -> None:
+    fake.posts["urn:li:share:7000"] = {
+        "commentary": "La escuadra del laboratorio. #taller",
+        "images": ["urn:li:image:img1"],
+    }
+    req = _verify_req(
+        files,
+        "urn:li:share:7000",
+        [_source("banco.png")],
+        {"text": "Otro texto."},
+    )
+    with pytest.raises(ValueError, match="another text"):
+        RUNNER.runner._verbs["verify"](req)
 
 
 def test_verify_refuses_an_unknown_post_id(files: dict[str, Path], fake: FakeLinkedIn) -> None:

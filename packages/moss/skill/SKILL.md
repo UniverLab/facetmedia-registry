@@ -82,11 +82,16 @@ right) and render the final at 100.
 
 `verify` measures the WAV's integrated loudness and passes while it sits
 within 1 LU of `target-lufs`. A transient-heavy effect may sit below the
-target, held at the -1 dBFS peak ceiling; `verify` accepts it and records
-`peak_limited: true`. No limiter is added. The run normalises every
-effect to that target and records `duration_s`, `sample_rate_hz`, `lufs`,
-`peak_dbfs` and `peak_limited`; `facet preview <name>.wav --json` writes
-the waveform and momentary loudness for the audio viewer.
+target, held at the peak ceiling; `verify` fails it and records
+`peak_limited: true` plus `metrics.reason`. The run levels every effect to
+that target before recording it: a double 60 Hz high-pass, gentle
+compression, loudness normalisation and a 0.89 peak ceiling through
+`ffmpeg`, then up to four trim passes to land within 0.1 LUFS — see
+`Levelling` in [the package README](../README.md) for the stages, the two
+warnings and the `post`, `lufs_before` and `lufs_after` receipt fields. The
+asset records `duration_s`, `sample_rate_hz`, `lufs`, `peak_dbfs` and
+`peak_limited`; `facet preview <name>.wav --json` writes the waveform and
+momentary loudness for the audio viewer.
 
 Event count is unreliable: asking for one click can give two, so listen
 to the WAV or read the spectrogram — loudness and duration verify, timbre

@@ -10,7 +10,8 @@ it back; if the read-back succeeds the receipt state is ``published``, and if
 LinkedIn refuses the read-back as forbidden the receipt keeps the URN and
 public URL with state ``unknown`` and a warning. ``verify`` reads the created
 post back and passes when LinkedIn returns it with matching text and media
-count, or reports ``unknown`` with a warning when read-back is forbidden.
+count, or reports ``unknown`` with a warning when read-back is forbidden; the
+read-back needs no piece, so ``verify`` never requires ``inputs``.
 ``preview`` writes the post schema's preview beside the receipt. ``doctor``
 checks the stored secrets (with ``refresh-token`` optional) at ``quick`` and
 reads ``/v2/userinfo`` at ``full``. ``auth`` runs the OAuth sign-in and
@@ -565,22 +566,39 @@ def run(req: Request) -> dict[str, Any]:
     return {"tool": _tool(), "post": post}
 
 
-def _media_count(post: Mapping[str, Any]) -> int:
-    """How many images the post read back carries."""
+def _media_ids(post: Mapping[str, Any]) -> list[str]:
+    """The media URNs the post read back carries: its images or its video."""
     content = post.get("content")
     if not isinstance(content, dict):
-        return 0
+        return []
     multi = content.get("multiImage")
     if isinstance(multi, dict) and isinstance(multi.get("images"), list):
-        return len(multi["images"])
+        return [
+            image["id"]
+            for image in multi["images"]
+            if isinstance(image, dict) and isinstance(image.get("id"), str)
+        ]
     media = content.get("media")
     if isinstance(media, dict) and isinstance(media.get("id"), str):
-        return 1
-    return 0
+        return [media["id"]]
+    return []
+
+
+def _media_count(post: Mapping[str, Any]) -> int:
+    """How many images and videos the post read back carries."""
+    return len(_media_ids(post))
+
+
+def _check_text(inputs: Mapping[str, Any], post: Mapping[str, Any]) -> None:
+    """Refuse a read-back whose commentary differs from the piece's text, when given."""
+    text = inputs.get("text")
+    if isinstance(text, str) and post.get("commentary") != text:
+        raise ValueError("the post read back another text")
 
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    """Read the created post back; the read-back needs no piece."""
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -588,37 +606,24 @@ def verify(req: Request) -> dict[str, Any]:
     if not isinstance(first, dict) or not isinstance(first.get("id"), str):
         raise ValueError("the receipt names no Post ID")
     post_id = str(first["id"])
-    inputs = _inputs(req)
-    images = _images(req, inputs)
-    video = _video(req, inputs)
-    _check_media_inputs(images, video)
-    media_items = (
-        [{"file": video[0].name, "title": video[1]}]
-        if video is not None
-        else [{"file": image.path.name, "alt": image.alt} for image in images]
-    )
-    expected_media = 1 if video is not None else len(images)
     try:
         outcome, _ = _with_token(lambda token: linkedin_member_client.get_post(token, post_id))
     except ValueError as exc:
         detail = str(exc)
-        if _is_forbidden_detail(detail):
-            return {
-                "state": "unknown",
-                "media": media_items,
-                "warnings": [f"read-back forbidden ({detail}): post {post_id} state is unknown"],
-            }
-        raise
+        if not _is_forbidden_detail(detail):
+            raise
+        return {
+            "state": "unknown",
+            "media": [{"id": str(source.get("id", ""))} for source in req.sources],
+            "warnings": [f"read-back forbidden ({detail}): post {post_id} state is unknown"],
+        }
     if not isinstance(outcome, dict):
         raise ValueError("the post read back no record")
-    if outcome.get("commentary") != _text(inputs):
-        raise ValueError("the post read back another text")
-    if _media_count(outcome) != expected_media:
+    _check_text(req.inputs, outcome)
+    media = [{"id": urn} for urn in _media_ids(outcome)]
+    if len(media) != len(req.sources):
         raise ValueError("the post read back another media count")
-    return {
-        "state": "published",
-        "media": media_items,
-    }
+    return {"state": "published", "media": media}
 
 
 @runner.verb("preview")
