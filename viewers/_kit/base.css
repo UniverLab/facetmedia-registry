@@ -559,10 +559,25 @@ dialog img {
   margin: 0.5rem 0;
   padding: 0;
   max-width: 100%;
+  overflow-x: hidden;
 }
 
 .marks li {
   overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.marks li button {
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.1rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--regla);
+  color: var(--hueso);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  cursor: pointer;
 }
 
 /* ---- a checkerboard behind a transparent still (image viewer) ---- */

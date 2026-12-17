@@ -93,17 +93,17 @@ def gallery_file() -> Path:
 
 
 def review_mark_of(data: object) -> dict[str, object] | None:
-    """The mark ``{"t", "text"}`` a review POST carries, or None when invalid."""
+    """The mark ``{"t_s": seconds, "text": str}`` a review POST carries, or None when invalid."""
     if not isinstance(data, dict):
         return None
     try:
-        at = float(data.get("t", float("nan")))
+        at = float(data.get("t_s", data.get("t", float("nan"))))
     except (TypeError, ValueError):
         return None
     text = data.get("text", "")
     if not isinstance(text, str) or not text.strip() or not at >= 0:
         return None
-    return {"t": at, "text": text}
+    return {"t_s": at, "text": text}
 
 
 def review_response(path: str) -> tuple[bytes, str] | None:

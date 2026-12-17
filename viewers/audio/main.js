@@ -309,7 +309,7 @@ function paintMarks(ctx, geom) {
   ctx.strokeStyle = token("--hueso");
   ctx.lineWidth = 1.5;
   for (const mark of reviewMarks) {
-    const x = geom.xToPx(mark.t);
+    const x = geom.xToPx(mark.t_s);
     ctx.beginPath();
     ctx.moveTo(x, geom.top);
     ctx.lineTo(x, geom.top + geom.height);
@@ -318,17 +318,25 @@ function paintMarks(ctx, geom) {
   ctx.restore();
 }
 
-function markItem(mark) {
+function markItem(mark, audio, duration) {
   const item = document.createElement("li");
-  item.dataset.t = String(mark.t);
-  item.textContent = `${mark.t.toFixed(1)} s — ${mark.text}`;
+  const tap = document.createElement("button");
+  tap.type = "button";
+  tap.setAttribute("data-t_s", String(mark.t_s));
+  tap.textContent = `${clock(mark.t_s)} — ${mark.text}`;
+  tap.addEventListener("click", () => {
+    audio.currentTime = Math.min(Math.max(mark.t_s, 0), Math.max(0, duration - 0.05));
+  });
+  item.append(tap);
   return item;
 }
 
 /** Show the confirmed marks on the waveform's time axis and in the list. */
-function renderMarks(marks) {
-  reviewMarks = [...marks];
-  document.getElementById("mark-list").replaceChildren(...reviewMarks.map(markItem));
+function renderMarks(marks, audio, duration) {
+  reviewMarks = [...marks].sort((a, b) => a.t_s - b.t_s);
+  const list = document.getElementById("mark-list");
+  list.replaceChildren(...reviewMarks.map((mark) => markItem(mark, audio, duration)));
+  list.hidden = reviewMarks.length === 0;
   marksWave?.redraw();
 }
 
@@ -351,7 +359,7 @@ function wireMarks(audio, duration, wave) {
       status.textContent = `marks unavailable: ${result.error}`;
       return;
     }
-    renderMarks(result.marks);
+    renderMarks(result.marks, audio, duration);
   });
   button.addEventListener("click", () => {
     pending = Math.min(Math.max(audio.currentTime ?? 0, 0), Math.max(0, duration));
@@ -380,7 +388,16 @@ function wireMarks(audio, duration, wave) {
       status.textContent = `mark not saved: ${result.error}`;
       return;
     }
-    renderMarks([...reviewMarks, result.mark]);
+    const fresh = await loadMarks();
+    if (fresh.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!fresh.ok) {
+      status.textContent = `marks unavailable: ${fresh.error}`;
+      return;
+    }
+    renderMarks(fresh.marks, audio, duration);
     input.value = "";
     form.hidden = true;
     pending = null;

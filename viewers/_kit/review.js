@@ -46,10 +46,10 @@ async function reason(response) {
 
 function cleanMark(mark) {
   if (!mark || typeof mark !== "object") return null;
-  const at = Number(mark.t);
+  const at = Number(mark.t_s ?? mark.t);
   if (!Number.isFinite(at) || at < 0) return null;
   if (typeof mark.text !== "string" || mark.text.trim() === "") return null;
-  return { t: at, text: mark.text };
+  return { t_s: at, text: mark.text };
 }
 
 /** Every mark the server holds, oldest first. */
@@ -73,13 +73,13 @@ export async function loadMarks() {
 }
 
 /** Save one mark the server confirms; only that confirmation counts. */
-export async function saveMark(t, text) {
+export async function saveMark(t_s, text) {
   let response;
   try {
     response = await fetch("/review/add", {
       method: "POST",
       headers: { ...headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({ t, text }),
+      body: JSON.stringify({ t_s, text }),
     });
   } catch (error) {
     return { ok: false, status: 0, error: error?.message ?? String(error) };

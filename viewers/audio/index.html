@@ -20,6 +20,10 @@
           <span id="time">00:00.0 / 00:00.0</span>
         </div>
         <audio id="player" preload="auto"></audio>
+        <figure>
+          <figcaption>waveform — click or drag to seek, shaded bands are silences</figcaption>
+          <canvas id="wave" style="height: 8rem"></canvas>
+        </figure>
         <section id="marks" class="marks">
           <h2>marks</h2>
           <button id="mark-here" type="button">mark here</button>
@@ -31,10 +35,6 @@
           <p id="mark-status" role="status"></p>
           <ul id="mark-list"></ul>
         </section>
-        <figure>
-          <figcaption>waveform — click or drag to seek, shaded bands are silences</figcaption>
-          <canvas id="wave" style="height: 8rem"></canvas>
-        </figure>
         <figure>
           <figcaption>momentary loudness against the target</figcaption>
           <canvas id="loud" style="height: 11rem"></canvas>

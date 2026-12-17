@@ -188,6 +188,18 @@ async function checkAudioMarks(page, label, failures) {
   if (!/mark saved at \d+\.\d s\./.test(status)) {
     failures.push(`${label}: the status reads ${JSON.stringify(status)}`);
   }
+  const first = page.locator("#mark-list li button").first();
+  if ((await first.count()) === 0) {
+    failures.push(`${label}: no tappable mark item`);
+    return;
+  }
+  const target = Number(await first.getAttribute("data-t_s"));
+  await first.click();
+  await page.waitForTimeout(400);
+  const seeked = await page.evaluate(() => document.getElementById("player").currentTime);
+  if (!Number.isFinite(target) || Math.abs(seeked - target) > 0.25) {
+    failures.push(`${label}: tapping a mark left the player at ${seeked}s, not ${target}s`);
+  }
 }
 
 /** Space plays and pauses, the arrows seek a second, a drag scrubs, and the

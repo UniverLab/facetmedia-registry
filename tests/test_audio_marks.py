@@ -104,12 +104,12 @@ class IndexTests(unittest.TestCase):
     def setUp(self) -> None:
         self.html = read(AUDIO / "index.html")
 
-    def test_the_marks_section_follows_the_player(self) -> None:
+    def test_the_marks_list_sits_below_the_waveform(self) -> None:
         for ident in ('id="marks"', 'id="mark-here"', 'id="mark-form"'):
             with self.subTest(ident=ident):
                 self.assertIn(ident, self.html)
-        self.assertLess(self.html.index('id="player"'), self.html.index('id="marks"'))
-        self.assertLess(self.html.index('id="marks"'), self.html.index('id="wave"'))
+        self.assertLess(self.html.index('id="player"'), self.html.index('id="wave"'))
+        self.assertLess(self.html.index('id="wave"'), self.html.index('id="marks"'))
 
     def test_the_form_names_its_field_and_its_save(self) -> None:
         self.assertIn('<label for="comment">', self.html)
@@ -168,6 +168,13 @@ class ReviewClientTests(unittest.TestCase):
         self.assertIn("data?.mark", self.source)
         self.assertIn('"the server answered no mark"', self.source)
 
+    def test_marks_carry_t_s_with_a_fallback_to_t(self) -> None:
+        self.assertIn("mark.t_s ?? mark.t", self.source)
+        self.assertIn("return { t_s: at, text: mark.text };", self.source)
+
+    def test_saved_marks_post_t_s(self) -> None:
+        self.assertIn("JSON.stringify({ t_s, text })", self.source)
+
     def test_the_client_needs_no_document(self) -> None:
         for token in ("document.", "window.", "getElementById", "querySelector"):
             with self.subTest(token=token):
@@ -193,14 +200,28 @@ class MainTests(unittest.TestCase):
 
     def test_only_a_confirmed_mark_reaches_the_waveform(self) -> None:
         self.assertIn("paintMarks(ctx, geom);", self.main)
-        self.assertIn("renderMarks([...reviewMarks, result.mark]);", self.main)
-        self.assertIn("geom.xToPx(mark.t)", self.main)
+        self.assertIn("renderMarks(fresh.marks, audio, duration);", self.main)
+        self.assertNotIn("renderMarks([...reviewMarks", self.main)
+        self.assertIn("geom.xToPx(mark.t_s)", self.main)
         self.assertIn('document.getElementById("mark-list")', self.main)
+
+    def test_the_list_sorts_by_time_and_hides_when_empty(self) -> None:
+        self.assertIn("sort((a, b) => a.t_s - b.t_s)", self.main)
+        self.assertIn("list.hidden = reviewMarks.length === 0;", self.main)
+
+    def test_a_tap_seeks_the_player_to_the_mark(self) -> None:
+        self.assertIn('tap.type = "button";', self.main)
+        self.assertIn('setAttribute("data-t_s", String(mark.t_s))', self.main)
+        self.assertIn("clock(mark.t_s)", self.main)
+        self.assertIn(
+            "audio.currentTime = Math.min(Math.max(mark.t_s, 0), Math.max(0, duration - 0.05));",
+            self.main,
+        )
 
     def test_a_failed_save_keeps_the_text_and_says_why(self) -> None:
         self.assertIn("`mark not saved: ${result.error}`", self.main)
         cleared = self.main.index('input.value = "";')
-        confirmed = self.main.index("renderMarks([...reviewMarks, result.mark]);")
+        confirmed = self.main.index("renderMarks(fresh.marks, audio, duration);")
         self.assertLess(confirmed, cleared, "the text clears only with a confirmed mark")
 
     def test_an_old_server_hides_the_section_and_the_player_keeps_working(self) -> None:
@@ -229,6 +250,13 @@ class StyleTests(unittest.TestCase):
         self.assertIn("min-width: 0", entry)
         self.assertIn("max-width: 100%", entry)
         self.assertIn("overflow-wrap: anywhere", declarations(self.css, ".marks li"))
+        self.assertIn("overflow-x: hidden", declarations(self.css, ".marks ul"))
+
+    def test_every_mark_item_is_thumb_sized(self) -> None:
+        item = declarations(self.css, ".marks li button")
+        self.assertIn("min-width: 44px", item)
+        self.assertIn("min-height: 44px", item)
+        self.assertIn("max-width: 100%", item)
 
     def test_the_form_sits_in_the_flow_never_fixed(self) -> None:
         for selector, body in rules(self.css):
@@ -253,17 +281,24 @@ class ReviewMarkTests(unittest.TestCase):
 
     def test_a_time_and_some_text_make_a_mark(self) -> None:
         self.assertEqual(
+            serve.review_mark_of({"t_s": 1.2, "text": "sibilance"}),
+            {"t_s": 1.2, "text": "sibilance"},
+        )
+
+    def test_a_legacy_t_is_read_as_t_s(self) -> None:
+        self.assertEqual(
             serve.review_mark_of({"t": 1.2, "text": "sibilance"}),
-            {"t": 1.2, "text": "sibilance"},
+            {"t_s": 1.2, "text": "sibilance"},
         )
 
     def test_a_missing_time_or_blank_text_is_no_mark(self) -> None:
         for data in (
             {"text": "sibilance"},
-            {"t": 1.2, "text": "  "},
-            {"t": -1.0, "text": "sibilance"},
+            {"t_s": 1.2, "text": "  "},
+            {"t_s": -1.0, "text": "sibilance"},
+            {"t_s": "soon", "text": "sibilance"},
             {"t": "soon", "text": "sibilance"},
-            {"t": 1.2},
+            {"t_s": 1.2},
             None,
             [],
         ):
@@ -292,17 +327,17 @@ class ReviewRoutesTests(unittest.TestCase):
 
     def test_a_saved_mark_appears_on_the_next_list(self) -> None:
         with running("audio") as base:
-            status, body = post(base, "/review/add", {"t": 1.2, "text": "sibilance"})
+            status, body = post(base, "/review/add", {"t_s": 1.2, "text": "sibilance"})
             self.assertEqual(status, 200)
-            self.assertEqual(json.loads(body), {"mark": {"t": 1.2, "text": "sibilance"}})
+            self.assertEqual(json.loads(body), {"mark": {"t_s": 1.2, "text": "sibilance"}})
             status, body, _ = fetch(base, "/review.json")
             self.assertEqual(status, 200)
-            self.assertEqual(json.loads(body), {"marks": [{"t": 1.2, "text": "sibilance"}]})
+            self.assertEqual(json.loads(body), {"marks": [{"t_s": 1.2, "text": "sibilance"}]})
 
     def test_the_token_header_travels_with_both_calls(self) -> None:
         headers = {"X-Facet-Token": "session-1"}
         with running("audio") as base:
-            status, _ = post(base, "/review/add", {"t": 0.4, "text": "plosive"})
+            status, _ = post(base, "/review/add", {"t_s": 0.4, "text": "plosive"})
             self.assertEqual(status, 200)
             status, body, _ = fetch(base, "/review.json", headers)
             self.assertEqual(status, 200)
@@ -310,19 +345,25 @@ class ReviewRoutesTests(unittest.TestCase):
 
     def test_a_mark_without_time_or_text_is_a_400(self) -> None:
         with running("audio") as base:
-            for data in ({"t": 1.2, "text": "  "}, {"text": "sibilance"}, b"no-json"):
+            for data in ({"t_s": 1.2, "text": "  "}, {"text": "sibilance"}, b"no-json"):
                 with self.subTest(data=data):
                     status, _ = post(base, "/review/add", data)
                     self.assertEqual(status, 400)
             status, body, _ = fetch(base, "/review.json")
             self.assertEqual(json.loads(body), {"marks": []})
 
+    def test_a_legacy_t_post_is_stored_as_t_s(self) -> None:
+        with running("audio") as base:
+            status, body = post(base, "/review/add", {"t": 0.4, "text": "plosive"})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {"mark": {"t_s": 0.4, "text": "plosive"}})
+
     def test_the_missing_flag_turns_both_routes_into_404(self) -> None:
         serve.REVIEW_MISSING = True
         with running("audio") as base:
             status, _, _ = fetch(base, "/review.json")
             self.assertEqual(status, 404)
-            status, _ = post(base, "/review/add", {"t": 1.2, "text": "sibilance"})
+            status, _ = post(base, "/review/add", {"t_s": 1.2, "text": "sibilance"})
             self.assertEqual(status, 404)
 
 
