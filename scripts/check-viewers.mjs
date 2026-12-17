@@ -428,6 +428,52 @@ async function checkVideoClip(page, label, failures) {
   if (!/^\d\d:\d\d\.\d \/ \d\d:\d\d\.\d$/.test(await page.locator("#time").innerText())) {
     failures.push(`${label}: the time reads ${JSON.stringify(await page.locator("#time").innerText())}`);
   }
+  await checkVideoMarks(page, label, failures);
+}
+
+/** Mark here keeps the tapped second, save posts it with the session token,
+    and the confirmed mark lands on the tick strip and in the list; tapping it
+    seeks the clip there and pauses. */
+async function checkVideoMarks(page, label, failures) {
+  if ((await page.locator("#marks").count()) === 0) {
+    failures.push(`${label}: no marks section`);
+    return;
+  }
+  await page.locator("#mark-here").click();
+  const probe = `correction ${label}`;
+  await page.locator("#comment").fill(probe);
+  await page.locator("#mark-save").click();
+  await page.waitForTimeout(500);
+  const items = await page.locator("#mark-list li").allInnerTexts();
+  if (!items.some((item) => item.includes(probe))) {
+    failures.push(`${label}: the saved mark never appeared (${JSON.stringify(items)})`);
+  }
+  const status = await page.locator("#mark-status").innerText();
+  if (!/mark saved at \d+\.\d s\./.test(status)) {
+    failures.push(`${label}: the status reads ${JSON.stringify(status)}`);
+  }
+  const ticks = await page.locator("#mark-ticks span").count();
+  if (ticks === 0) {
+    failures.push(`${label}: no tick on the seek bar`);
+  }
+  const first = page.locator("#mark-list li button").first();
+  if ((await first.count()) === 0) {
+    failures.push(`${label}: no tappable mark item`);
+    return;
+  }
+  const target = Number(await first.getAttribute("data-t_s"));
+  await first.click();
+  await page.waitForTimeout(400);
+  const [seeked, paused] = await page.evaluate(() => {
+    const clip = document.getElementById("clip");
+    return [clip.currentTime, clip.paused];
+  });
+  if (!Number.isFinite(target) || Math.abs(seeked - target) > 0.25) {
+    failures.push(`${label}: tapping a mark left the clip at ${seeked}s, not ${target}s`);
+  }
+  if (!paused) {
+    failures.push(`${label}: tapping a mark did not pause the clip`);
+  }
 }
 
 /** The video viewer on a GIF: the line, the image, no scrub bar, and F. */

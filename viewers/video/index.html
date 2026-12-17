@@ -40,7 +40,20 @@
             />
             <span id="time">00:00.0 / 00:00.0</span>
             <span id="frame">frame 1 / 1</span>
+            <div id="mark-ticks" aria-hidden="true"></div>
           </div>
+          <p id="seek-note" role="status" hidden></p>
+          <section id="marks" class="marks" hidden>
+            <h2>marks</h2>
+            <button id="mark-here" type="button">mark here</button>
+            <form id="mark-form" hidden>
+              <label for="comment">correction</label>
+              <input id="comment" name="comment" type="text" autocomplete="off" />
+              <button id="mark-save" type="submit">save mark</button>
+            </form>
+            <p id="mark-status" role="status"></p>
+            <ul id="mark-list"></ul>
+          </section>
           <p id="gif-line" hidden></p>
           <p id="stage-caption">space plays, the bar scrubs, , and . step a frame, F fills the screen</p>
         </section>

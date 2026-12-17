@@ -132,7 +132,12 @@ each post's text in order with a link to its public URL, its images inline and
 its videos as players, and Señal only on a verified `published` post), `video`
 (by the record's mime: a clip letterboxed on the slide black
 with play/pause, a scrub bar, the time and the frame number, `,`/`.` stepping a
-frame while paused and F for full screen; a GIF looped on the same stage with
+frame while paused and F for full screen, and review marks: a «mark here»
+button that keeps the tapped second, a correction field, and the
+server-confirmed marks ticked on the seek bar and listed with their time and
+text through `GET /review.json` and `POST /review/add` with the session token
+the record carries as `review_token`, tapping a mark seeking there and pausing;
+a GIF looped on the same stage with
 its `GIF · loops · <frames> frames · <fps> fps` line; a file the browser cannot
 play falling back to the preview's first image or its kind, with the asset one
 click away; resolution, fps, frames, duration and any audio streams and
