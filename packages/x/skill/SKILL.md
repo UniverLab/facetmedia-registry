@@ -28,6 +28,7 @@ through the API: every post it accepts is public.
   as 23 characters, emoji and CJK count twice), prices every post, the
   read-back and the account read item by item with the date the rates
   were read, and warns when a URL raises a post's price.
+  The dry run needs no credentials.
 - When another network is asked for, leave this package alone: it only
   speaks X. It never schedules, deletes or reads timelines, and never
   touches DMs.

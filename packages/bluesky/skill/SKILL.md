@@ -20,6 +20,7 @@ a thread can tell a longer story.
   those on the same post, because a post carries a single embed.
 - When a dry run must come first: `facet run <piece> --dry-run` renders
   every post, counts graphemes and warns, and sends nothing.
+  The dry run needs no credentials.
 - When another network is asked for, leave this package alone: it only
   speaks Bluesky. It never schedules, deletes or edits posts, and never
   reads timelines.

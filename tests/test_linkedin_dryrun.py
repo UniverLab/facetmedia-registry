@@ -284,3 +284,34 @@ def test_pixel_readers_name_png_gif_and_jpeg_sizes(tmp_path: Path) -> None:
     assert RUNNER._gif_size(b"nope") is None
     assert RUNNER._jpeg_size(b"nope") is None
     assert RUNNER._pixels(tmp_path / "gone.png") is None
+
+
+def test_dryrun_no_secrets(
+    files: dict[str, Path], offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN", "REFRESH_TOKEN", "ORG_ID"):
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    result = RUNNER.runner._verbs["dry-run"](_req(files, _inputs(files)))
+    post = result["posts"][0]
+    assert post["text"] == "La escuadra del laboratorio. #taller"
+    assert post["account"] == "@not-read"
+    assert post["media"] == [str(files["still"])]
+    flat = "\n".join(result["warnings"])
+    for name in ("client-id", "client-secret", "access-token", "refresh-token", "org-id"):
+        assert f"secret {name} is not set" in flat
+        assert f"run facet secret set linkedin {name}" in flat
+    assert "no network call" in flat
+
+
+def test_dryrun_with_secrets(
+    files: dict[str, Path], offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN", "REFRESH_TOKEN", "ORG_ID"):
+        monkeypatch.setenv(f"FACET_SECRET_{name}", "s3cr3t")
+    result = RUNNER.runner._verbs["dry-run"](_req(files, _inputs(files)))
+    post = result["posts"][0]
+    assert post["text"] == "La escuadra del laboratorio. #taller"
+    assert post["account"] == "@not-read"
+    assert post["media"] == [str(files["still"])]
+    assert not any("is not set" in warning for warning in result["warnings"])
+    assert any("no network call" in warning for warning in result["warnings"])

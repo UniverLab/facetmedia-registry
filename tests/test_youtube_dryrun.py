@@ -244,3 +244,32 @@ def test_dry_run_refuses_publish_at_less_than_a_minute_ahead(
     inputs = _inputs(video, **{"publish-at": _at(timedelta(seconds=30))})
     with pytest.raises(ValueError, match="minute ahead"):
         RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dryrun_no_secrets(tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN"):
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(video)))
+    post = result["posts"][0]
+    assert post["text"] == "La escuadra\n\nRecién salida del banco."
+    assert post["account"] == "@not-read"
+    assert str(video) in post["media"]
+    flat = "\n".join(result["warnings"])
+    for name in ("client-id", "client-secret", "refresh-token"):
+        assert f"secret {name} is not set" in flat
+        assert f"run facet secret set youtube {name}" in flat
+    assert "no network call" in flat
+
+
+def test_dryrun_with_secrets(tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN"):
+        monkeypatch.setenv(f"FACET_SECRET_{name}", "s3cr3t")
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(video)))
+    post = result["posts"][0]
+    assert post["text"] == "La escuadra\n\nRecién salida del banco."
+    assert post["account"] == "@not-read"
+    assert str(video) in post["media"]
+    assert not any("is not set" in warning for warning in result["warnings"])
+    assert any("no network call" in warning for warning in result["warnings"])

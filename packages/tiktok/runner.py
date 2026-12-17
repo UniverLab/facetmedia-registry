@@ -295,8 +295,26 @@ def dry_run(req: Request) -> dict[str, Any]:
     group = [
         f"this {kind} {INBOX_WARNING}",
         PASTE_WARNING,
+        *_dry_missing(),
+        "uses the documented video and photo limits; the dry run makes no network call",
     ]
     return {"posts": [rendered], "warnings": group}
+
+
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set tiktok {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-key", "client-secret", "access-token", "refresh-token"])
 
 
 def _send_video(access: str, path: Path) -> str:

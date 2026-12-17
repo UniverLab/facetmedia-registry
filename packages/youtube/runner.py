@@ -196,7 +196,29 @@ def dry_run(req: Request) -> dict[str, Any]:
         "cost": None,
         "state": _state_for_privacy(privacy, publish_at),
     }
-    return {"posts": [post], "warnings": [*group, f"publish-at: {publish_at or '(none)'}"]}
+    warnings = [
+        *group,
+        f"publish-at: {publish_at or '(none)'}",
+        *_dry_missing(),
+        "uses the documented upload limits; the dry run makes no network call",
+    ]
+    return {"posts": [post], "warnings": warnings}
+
+
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set youtube {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-id", "client-secret", "refresh-token"])
 
 
 def _client_secrets() -> tuple[str, str, str]:

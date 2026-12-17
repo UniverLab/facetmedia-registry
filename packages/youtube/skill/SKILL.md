@@ -21,6 +21,7 @@ unlisted videos; uploads have their own quota.
   metadata as it will be sent, the privacy and the synthetic flag, warns when
   a title or description exceeds the limits, and warns when a vertical video
   no longer than 180 s will become a Short. It sends nothing.
+  The dry run needs no credentials.
 - When an optional thumbnail should be attached after the upload.
 - When another network or another YouTube action is asked for, leave this
   package alone: it only uploads one video and reads it back. It never manages

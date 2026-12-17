@@ -191,7 +191,7 @@ def test_run_sends_a_thread_of_replies_with_one_record_each(
     req = _request("run", tmp_path, {"inputs": _inputs(png), "out_dir": str(tmp_path)})
     result = RUNNER.runner._verbs["run"](req)
     post = result["post"]
-    assert result["tool"] == {"name": "Bluesky", "version": "0.1.3"}
+    assert result["tool"] == {"name": "Bluesky", "version": "0.1.4"}
     assert post["network"] == "bluesky"
     assert post["account"] == HANDLE
     assert post["state"] == "published"
@@ -455,3 +455,13 @@ def test_run_omits_aspect_ratio_when_dimensions_unknown(tmp_path: Path, net: Fak
     embed = net.records["3khilo01"]["embed"]
     assert "aspectRatio" not in embed["images"][0]
     assert set(embed["images"][0]) == {"alt", "image"}
+
+
+def test_run_refuses_without_secrets(
+    tmp_path: Path, png: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FACET_SECRET_HANDLE", raising=False)
+    monkeypatch.delenv("FACET_SECRET_APP_PASSWORD", raising=False)
+    req = _request("run", tmp_path, {"inputs": _inputs(png), "out_dir": str(tmp_path)})
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](req)

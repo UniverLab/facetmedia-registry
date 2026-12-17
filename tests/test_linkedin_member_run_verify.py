@@ -321,7 +321,7 @@ def test_run_single_image_uses_person_urn_and_answers_published_receipt(
     files: dict[str, Path], fake: FakeLinkedInMember
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.4"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.5"}
     post = result["post"]
     assert post["network"] == "linkedin-member"
     assert post["account"] == "Ada Lovelace"
@@ -623,7 +623,7 @@ def test_run_video_uploads_chunks_polls_and_creates_post(
     clip.write_bytes(payload)
     req = _req("run", files, {"inputs": {"text": "Video update", "video": "demo-clip.mp4"}})
     result = RUNNER.runner._verbs["run"](req)
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.4"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.5"}
     assert result["post"]["state"] == "published"
     assert fake.video_inits == [(AUTHOR, len(payload))]
     assert [chunk for _, chunk in fake.video_chunks] == [b"01234567", b"89ABCDEF"]
@@ -901,3 +901,12 @@ def test_authorize_aborts_immediately_on_provider_error(
     assert code == HTTPStatus.BAD_REQUEST
     assert "text/html" in ctype
     assert "The scope is not authorized" in body
+
+
+def test_run_refuses_without_secrets(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in SECRETS:
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](_req("run", files))

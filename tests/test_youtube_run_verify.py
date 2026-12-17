@@ -208,7 +208,7 @@ def test_run_uploads_with_body_and_notify_and_receipt(
     files: dict[str, Path], fake: FakeYouTube
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "YouTube", "version": "0.1.3"}
+    assert result["tool"] == {"name": "YouTube", "version": "0.1.4"}
     post = result["post"]
     assert post["network"] == "youtube"
     assert post["account"] in {"@lab", "Laboratorio"}
@@ -501,3 +501,12 @@ def test_verify_scheduled_refuses_private_without_publish_at(
     )
     with pytest.raises(ValueError, match="privacy"):
         RUNNER.runner._verbs["verify"](req)
+
+
+def test_run_refuses_without_secrets(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in SECRETS:
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](_req("run", files))

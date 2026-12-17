@@ -34,6 +34,8 @@ runner = Runner()
 
 #: The network this package posts to, as receipts and previews name it.
 NETWORK = "bluesky"
+#: What the dry run names as the account: it sends nothing, so it reads none.
+UNREAD_ACCOUNT = "(not set)"
 #: At most four images ride one post; one video rides alone instead.
 MAX_IMAGES_PER_POST = 4
 #: A Bluesky image blob carries at most one megabyte.
@@ -328,11 +330,26 @@ def _record(
     return record
 
 
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set bluesky {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["handle", "app-password"])
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
-    account = _account()
     rendered = []
     for index, post in enumerate(posts, start=1):
         text = post.get("text")
@@ -343,13 +360,17 @@ def dry_run(req: Request) -> dict[str, Any]:
         rendered.append(
             {
                 "text": text,
-                "account": account,
+                "account": UNREAD_ACCOUNT,
                 "media": [str(entry.path) for entry in entries],
                 "warnings": warnings,
                 "cost": None,
             }
         )
-    return {"posts": rendered, "warnings": []}
+    group = [
+        *_dry_missing(),
+        "uses the documented grapheme and blob limits; the dry run makes no network call",
+    ]
+    return {"posts": rendered, "warnings": group}
 
 
 @runner.verb("run")

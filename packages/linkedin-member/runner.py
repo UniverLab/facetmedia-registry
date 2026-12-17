@@ -386,8 +386,24 @@ def dry_run(req: Request) -> dict[str, Any]:
         f"publishes as {who} on the owner's personal LinkedIn profile as PUBLIC",
         NO_DRAFTS,
         NO_RESEND,
+        *_dry_missing(),
+        "uses the documented text and image limits; the dry run makes no network call",
     ]
     return {"posts": [rendered], "warnings": group}
+
+
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    return [
+        f"secret {name} is not set; run facet secret set linkedin-member {name}"
+        for name in names
+        if _optional_secret(name) is None
+    ]
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-id", "client-secret", "access-token", "member-id"])
 
 
 def _upload(images: list[Image], access: str, author: str) -> tuple[list[tuple[str, str]], str]:

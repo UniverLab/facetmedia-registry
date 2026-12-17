@@ -21,6 +21,7 @@ run, the receipt's preview and these instructions.
   format and size limits, shows what will land in the inbox, and warns
   that photo URLs must ride a domain the TikTok app verified. It sends
   nothing and touches no network.
+  The dry run needs no credentials.
 - When the piece carries one local video (`video`, MP4, WebM or MOV, at
   most 4 GiB) or a photo set (`photos`, each a `url` on a verified
   domain over https with no redirect) — exactly one of the two, never

@@ -278,3 +278,36 @@ def test_dry_run_refuses_oversized_video(
     monkeypatch.setattr(RUNNER, "VIDEO_MAX_BYTES", 5)
     with pytest.raises(ValueError, match="over the 5 limit"):
         RUNNER.runner._verbs["dry-run"](_req(files, {"text": "Video", "video": str(clip)}))
+
+
+def test_dryrun_no_secrets(
+    files: dict[str, Path], offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN", "MEMBER_ID", "REFRESH_TOKEN"):
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    result = RUNNER.runner._verbs["dry-run"](_req(files, _inputs(files)))
+    post = result["posts"][0]
+    assert post["text"] == "La escuadra del laboratorio. #taller"
+    assert post["account"] == "@not-read"
+    assert post["media"] == [str(files["still"])]
+    flat = "\n".join(result["warnings"])
+    assert "the signed-in member's personal profile" in flat
+    for name in ("client-id", "client-secret", "access-token", "member-id"):
+        assert f"secret {name} is not set" in flat
+        assert f"run facet secret set linkedin-member {name}" in flat
+    assert "refresh-token is not set" not in flat
+    assert "no network call" in flat
+
+
+def test_dryrun_with_secrets(
+    files: dict[str, Path], offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN", "MEMBER_ID", "REFRESH_TOKEN"):
+        monkeypatch.setenv(f"FACET_SECRET_{name}", "s3cr3t")
+    result = RUNNER.runner._verbs["dry-run"](_req(files, _inputs(files)))
+    post = result["posts"][0]
+    assert post["text"] == "La escuadra del laboratorio. #taller"
+    assert post["account"] == "@not-read"
+    assert post["media"] == [str(files["still"])]
+    assert not any("is not set" in warning for warning in result["warnings"])
+    assert any("no network call" in warning for warning in result["warnings"])
