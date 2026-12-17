@@ -9,6 +9,7 @@
 import { mountPlot, valueAtX } from "/kit/chart.js";
 import { renderHeader } from "/kit/header.js";
 import { assetUrl, loadAsset } from "/kit/load.js";
+import { getToken, loadMarks, saveMark } from "/kit/review.js";
 
 function main({ name, record, preview }) {
   renderHeader(document.getElementById("header"), record);
@@ -28,6 +29,8 @@ function main({ name, record, preview }) {
   seekOnDrag(document.getElementById("wave"), audio, duration);
   followPlayback(audio, wave, loud);
   renderSpeech(preview.speech);
+  getToken(record);
+  wireMarks(audio, duration, wave);
 }
 
 /* ---- the numbers ---- */
@@ -247,6 +250,7 @@ function waveSpec(preview, audio, duration) {
     overlay: (ctx, geom) => {
       paintPlayed(ctx, geom, preview, audio);
       drawPlayhead(ctx, geom, audio);
+      paintMarks(ctx, geom);
     },
   };
 }
@@ -291,6 +295,97 @@ function followPlayback(audio, ...plots) {
   audio.addEventListener("ended", stop);
   audio.addEventListener("seeked", redraw);
   audio.addEventListener("loadedmetadata", redraw);
+}
+
+/* ---- the review marks ---- */
+
+/*: The confirmed marks, oldest first; the wave's overlay paints one tick each. */
+let reviewMarks = [];
+let marksWave = null;
+
+function paintMarks(ctx, geom) {
+  if (reviewMarks.length === 0 || marksWave === null) return;
+  ctx.save();
+  ctx.strokeStyle = token("--hueso");
+  ctx.lineWidth = 1.5;
+  for (const mark of reviewMarks) {
+    const x = geom.xToPx(mark.t);
+    ctx.beginPath();
+    ctx.moveTo(x, geom.top);
+    ctx.lineTo(x, geom.top + geom.height);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function markItem(mark) {
+  const item = document.createElement("li");
+  item.dataset.t = String(mark.t);
+  item.textContent = `${mark.t.toFixed(1)} s — ${mark.text}`;
+  return item;
+}
+
+/** Show the confirmed marks on the waveform's time axis and in the list. */
+function renderMarks(marks) {
+  reviewMarks = [...marks];
+  document.getElementById("mark-list").replaceChildren(...reviewMarks.map(markItem));
+  marksWave?.redraw();
+}
+
+/** The tap keeps the second, the save keeps the words: a failed save says
+    why and never adds a mark the server did not confirm. */
+function wireMarks(audio, duration, wave) {
+  marksWave = wave;
+  const section = document.getElementById("marks");
+  const button = document.getElementById("mark-here");
+  const form = document.getElementById("mark-form");
+  const input = document.getElementById("comment");
+  const status = document.getElementById("mark-status");
+  let pending = null;
+  loadMarks().then((result) => {
+    if (result.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!result.ok) {
+      status.textContent = `marks unavailable: ${result.error}`;
+      return;
+    }
+    renderMarks(result.marks);
+  });
+  button.addEventListener("click", () => {
+    pending = Math.min(Math.max(audio.currentTime ?? 0, 0), Math.max(0, duration));
+    form.hidden = false;
+    status.textContent = `mark at ${pending.toFixed(1)} s — write the correction, then save.`;
+    input.focus();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (text === "") {
+      status.textContent = "write the correction first.";
+      return;
+    }
+    if (pending === null) {
+      status.textContent = "tap mark here first.";
+      return;
+    }
+    const at = pending;
+    const result = await saveMark(at, text);
+    if (result.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!result.ok) {
+      status.textContent = `mark not saved: ${result.error}`;
+      return;
+    }
+    renderMarks([...reviewMarks, result.mark]);
+    input.value = "";
+    form.hidden = true;
+    pending = null;
+    status.textContent = `mark saved at ${at.toFixed(1)} s.`;
+  });
 }
 
 /* ---- the speech alignment ---- */

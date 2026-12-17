@@ -168,6 +168,28 @@ async function checkAudioSeek(page, label, failures) {
   }
 }
 
+/** Mark here keeps the tapped second, save posts it with the session token,
+    and the confirmed mark lands on the waveform's list of ticks. */
+async function checkAudioMarks(page, label, failures) {
+  if ((await page.locator("#marks").count()) === 0) {
+    failures.push(`${label}: no marks section`);
+    return;
+  }
+  await page.locator("#mark-here").click();
+  const probe = `correction ${label}`;
+  await page.locator("#comment").fill(probe);
+  await page.locator("#mark-save").click();
+  await page.waitForTimeout(500);
+  const items = await page.locator("#mark-list li").allInnerTexts();
+  if (!items.some((item) => item.includes(probe))) {
+    failures.push(`${label}: the saved mark never appeared (${JSON.stringify(items)})`);
+  }
+  const status = await page.locator("#mark-status").innerText();
+  if (!/mark saved at \d+\.\d s\./.test(status)) {
+    failures.push(`${label}: the status reads ${JSON.stringify(status)}`);
+  }
+}
+
 /** Space plays and pauses, the arrows seek a second, a drag scrubs, and the
     metric lines the audio viewer exists for are all there. */
 async function checkAudioTransport(page, label, failures) {
@@ -861,6 +883,7 @@ async function runCase(browser, url, kind, testCase, failures, suffix = "", asse
   if (kind === "audio") {
     await checkAudioSeek(page, label, failures);
     await checkAudioTransport(page, label, failures);
+    await checkAudioMarks(page, label, failures);
   }
   if (kind === "cad") await checkCad(page, label, failures);
   if (kind === "document") await checkDocument(page, label, failures);

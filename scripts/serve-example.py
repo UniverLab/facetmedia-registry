@@ -14,14 +14,19 @@ a 404. No other host is ever bound.
 
 Assets answer byte ranges (``206``), because a browser cannot seek an
 ``<audio>`` element — the audio viewer's click-to-seek and playhead — over a
-server that always returns the whole file.
+server that always returns the whole file. The audio example also mocks the
+preview server's review endpoint: ``GET /review.json`` lists the marks kept
+in memory and ``POST /review/add`` appends one; with
+``FACET_EXAMPLE_REVIEW_404=1`` both answer 404 instead.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import json
 import mimetypes
+import os
 from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,6 +43,12 @@ THUMB_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQqveuAAAC+AFdTecdpwAAAA"
     "BJRU5ErkJggg=="
 )
+#: The audio viewer's review marks, kept in memory for the hand test: every
+#: ``POST /review/add`` appends one, and ``GET /review.json`` lists them.
+REVIEW_MARKS: list[dict[str, object]] = []
+#: When true (``FACET_EXAMPLE_REVIEW_404=1``) the review routes answer 404,
+#: so the viewer hides its mark controls and keeps playing.
+REVIEW_MISSING = os.environ.get("FACET_EXAMPLE_REVIEW_404") == "1"
 #: The page an example card's ``open`` lands on, with a way back.
 OPEN_PAGE = """<!doctype html>
 <html lang="en">
@@ -79,6 +90,28 @@ def route_roots(kind: str) -> dict[str, Path]:
 def gallery_file() -> Path:
     """The example ``/gallery.json``: a folder of cards, not one asset."""
     return VIEWERS / "_examples" / f"{GALLERY}.json"
+
+
+def review_mark_of(data: object) -> dict[str, object] | None:
+    """The mark ``{"t", "text"}`` a review POST carries, or None when invalid."""
+    if not isinstance(data, dict):
+        return None
+    try:
+        at = float(data.get("t", float("nan")))
+    except (TypeError, ValueError):
+        return None
+    text = data.get("text", "")
+    if not isinstance(text, str) or not text.strip() or not at >= 0:
+        return None
+    return {"t": at, "text": text}
+
+
+def review_response(path: str) -> tuple[bytes, str] | None:
+    """The (body, Content-Type) an example review route answers with, or None
+    so the ordinary routes (and their 404s) answer instead."""
+    if path != "/review.json" or REVIEW_MISSING:
+        return None
+    return json.dumps({"marks": REVIEW_MARKS}).encode(), "application/json"
 
 
 def gallery_response(path: str) -> tuple[bytes, str] | None:
@@ -165,11 +198,35 @@ def make_handler(kind: str) -> type[BaseHTTPRequestHandler]:
                 if gallery is not None:
                     self.send_body(*gallery)
                     return
+            review = review_response(path)
+            if review is not None:
+                self.send_body(*review)
+                return
             target = resolve_route(roots, path)
             if target is None:
                 self.send_error(404, "not found")
                 return
             self.send_body(target.read_bytes(), content_type_of(target))
+
+        def do_POST(self) -> None:  # noqa: N802 - http.server's naming
+            path = urlsplit(self.path).path
+            if path != "/review/add" or REVIEW_MISSING:
+                self.send_error(404, "not found")
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            try:
+                data = json.loads(self.rfile.read(length) or b"null")
+            except (ValueError, OSError):
+                data = None
+            mark = review_mark_of(data)
+            if mark is None:
+                self.send_error(400, "a mark needs a time in seconds and some text")
+                return
+            REVIEW_MARKS.append(mark)
+            self.send_body(json.dumps({"mark": mark}).encode(), "application/json")
 
         def send_body(self, body: bytes, content_type: str) -> None:
             """The whole file, or the byte range asked for (206)."""

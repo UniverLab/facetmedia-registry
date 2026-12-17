@@ -117,8 +117,11 @@ own viewer when its preview can be opened), `audio` (a play/pause button and spa
 silences and the played part in Hueso over the rest in Hueso tenue, scrubbable
 by click and drag, the time in Sometype Mono with ←/→ seeking a second, the
 momentary loudness against its dashed target, the integrated LUFS, true peak,
-duration, sample rate, clipped samples, silences and `peak_limited`, and the
-speech alignment), `cad` (every view the preview lists as a large panel that
+duration, sample rate, clipped samples, silences and `peak_limited`, the
+speech alignment, and review marks: a «mark here» button that keeps the tapped
+second, a correction field, and the server-confirmed marks ticked on the
+waveform's time axis through `GET /review.json` and `POST /review/add` with
+the session token the record carries as `review_token`), `cad` (every view the preview lists as a large panel that
 enlarges from a click or Enter, the solid's measures beside the volume and
 bounding box its parameters expected, the drawing's layers and audit),
 `document` (a paginated PDF page by page: thumbnails, the selected page, the

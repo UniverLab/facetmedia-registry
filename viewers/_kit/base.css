@@ -511,6 +511,60 @@ dialog img {
   cursor: pointer;
 }
 
+/* ---- review marks (audio viewer) ---- */
+
+/*: Every mark control is thumb-sized, the row wraps at phone width without
+   ever scrolling sideways, and the form sits in the page flow (never fixed)
+   so the phone's keyboard cannot cover the transport. */
+.marks {
+  max-width: 100%;
+}
+
+.marks button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.1rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--regla);
+  color: var(--hueso);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.marks form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+  max-width: 100%;
+}
+
+.marks input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--regla);
+  color: var(--hueso);
+  font-family: var(--font-text);
+  font-size: 1rem;
+  padding: 0.1rem 0.6rem;
+}
+
+.marks ul {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  max-width: 100%;
+}
+
+.marks li {
+  overflow-wrap: anywhere;
+}
+
 /* ---- a checkerboard behind a transparent still (image viewer) ---- */
 
 .checker {

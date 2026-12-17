@@ -20,6 +20,17 @@
           <span id="time">00:00.0 / 00:00.0</span>
         </div>
         <audio id="player" preload="auto"></audio>
+        <section id="marks" class="marks">
+          <h2>marks</h2>
+          <button id="mark-here" type="button">mark here</button>
+          <form id="mark-form" hidden>
+            <label for="comment">correction</label>
+            <input id="comment" name="comment" type="text" autocomplete="off" />
+            <button id="mark-save" type="submit">save mark</button>
+          </form>
+          <p id="mark-status" role="status"></p>
+          <ul id="mark-list"></ul>
+        </section>
         <figure>
           <figcaption>waveform — click or drag to seek, shaded bands are silences</figcaption>
           <canvas id="wave" style="height: 8rem"></canvas>
