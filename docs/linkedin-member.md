@@ -66,7 +66,7 @@ facet auth login linkedin-member
 
 ## Dry run, posting and read-back
 
-- `facet run <piece> --dry-run` validates `text`, `images`, and `video` locally without network calls and reports `account = "@not-read"`.
+- `facet run <piece> --dry-run` validates `text`, `images`, and `video` locally without network calls and reports `account = "@not-read"`. The dry run needs no credentials: each missing secret (`client-id`, `client-secret`, `access-token`, `member-id`) adds a warning of the form `secret <name> is not set; run facet secret set linkedin-member <name>`, the preview publishes as the stored member or as `the signed-in member's personal profile` when none is stored, and it uses the documented text and image limits with no network call.
 - A real run uploads each image through the Images API, or uploads an `.mp4` video through the Videos API (`initializeUpload`, chunk PUTs, `finalizeUpload`, then poll until `AVAILABLE`) with `urn:li:person:{member-id}` as the owner, creates the post with `PUBLIC` visibility, and reads it back via `GET /rest/posts/{urn}`.
 - Accepted posts are public at once (LinkedIn keeps no drafts), and an existing receipt is never re-sent.
 - `facet check` needs no piece: `verify` reads the post back (`GET /rest/posts/{urn}`) and counts its media — each `content.multiImage.images` entry plus a `content.media` image or video — against the receipt's sources, comparing commentary only when the request carries a `text`; a forbidden read-back still passes with state `unknown` and the warning.
