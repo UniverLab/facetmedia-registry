@@ -127,7 +127,10 @@ bounding box its parameters expected, the drawing's layers and audit),
 `document` (a paginated PDF page by page: thumbnails, the selected page, the
 PDF a click away), `image` (the still fitted by default, 1:1 pixels on a click
 or Z with a drag to pan, a checkerboard behind transparent PNGs, its pixels and
-file size), `post` (a receipt's thread: the network, the account and the state,
+file size, and review marks: a mark mode where a tap saves a point and a drag
+draws a box in the still's own pixels, with the server-confirmed marks boxed
+over the still through `GET /review.json` and `POST /review/add` with the
+session token the record carries as `review_token`), `post` (a receipt's thread: the network, the account and the state,
 each post's text in order with a link to its public URL, its images inline and
 its videos as players, and Señal only on a verified `published` post), `video`
 (by the record's mime: a clip letterboxed on the slide black

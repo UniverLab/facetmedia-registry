@@ -580,6 +580,92 @@ dialog img {
   cursor: pointer;
 }
 
+/* ---- review marks (image viewer) ---- */
+
+/*: The mark controls sit under the still in the page flow, thumb-sized and
+   wrapping at phone width; the overlay sits on the still's box and carries
+   one box per confirmed mark, each sized in shares of the still so the boxes
+   ride every zoom and pan. The form never floats over the still, so the
+   phone's keyboard cannot hide the marked place behind it. */
+#image .stage {
+  position: relative;
+}
+
+#image .marks {
+  max-width: 100%;
+}
+
+#image .marks button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.1rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--regla);
+  color: var(--hueso);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+#image .marks form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+  max-width: 100%;
+}
+
+#image .marks input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--regla);
+  color: var(--hueso);
+  font-family: var(--font-text);
+  font-size: 1rem;
+  padding: 0.1rem 0.6rem;
+}
+
+#image .marks ul {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+#image .marks li {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+#image #overlay {
+  position: absolute;
+  pointer-events: none;
+}
+
+#image .markbox {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--hueso);
+  pointer-events: none;
+}
+
+#image .markbox.point {
+  min-width: 8px;
+  min-height: 8px;
+}
+
+#image #draft {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed var(--hueso);
+  pointer-events: none;
+}
+
 /* ---- a checkerboard behind a transparent still (image viewer) ---- */
 
 .checker {

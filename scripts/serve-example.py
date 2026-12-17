@@ -92,10 +92,29 @@ def gallery_file() -> Path:
     return VIEWERS / "_examples" / f"{GALLERY}.json"
 
 
+def review_image_mark_of(data: dict[str, object]) -> dict[str, object] | None:
+    """The mark ``{"x", "y", "w", "h": ints, "text": str}`` an image review
+    POST carries, or None when invalid."""
+    if any(key not in data for key in ("x", "y", "w", "h")):
+        return None
+    coords = [data["x"], data["y"], data["w"], data["h"]]
+    if any(not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in coords):
+        return None
+    text = data.get("text", "")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    x, y, w, h = coords
+    return {"x": x, "y": y, "w": w, "h": h, "text": text}
+
+
 def review_mark_of(data: object) -> dict[str, object] | None:
-    """The mark ``{"t_s": seconds, "text": str}`` a review POST carries, or None when invalid."""
+    """The mark a review POST carries, or None when invalid: ``{"t_s":
+    seconds, "text": str}`` for the audio and video viewers, ``{"x", "y",
+    "w", "h": ints, "text": str}`` for the image viewer."""
     if not isinstance(data, dict):
         return None
+    if "x" in data or "y" in data or "w" in data or "h" in data:
+        return review_image_mark_of(data)
     try:
         at = float(data.get("t_s", data.get("t", float("nan"))))
     except (TypeError, ValueError):

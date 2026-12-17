@@ -72,6 +72,61 @@ export async function loadMarks() {
   return { ok: true, status: response.status, marks };
 }
 
+function cleanImageMark(mark) {
+  if (!mark || typeof mark !== "object") return null;
+  const coords = [mark.x, mark.y, mark.w, mark.h];
+  if (coords.some((value) => !Number.isInteger(value) || value < 0)) return null;
+  if (typeof mark.text !== "string" || mark.text.trim() === "") return null;
+  return { x: mark.x, y: mark.y, w: mark.w, h: mark.h, text: mark.text };
+}
+
+/** Every image mark the server holds, oldest first. */
+export async function loadImageMarks() {
+  let response;
+  try {
+    response = await fetch("/review.json", { headers: headers() });
+  } catch (error) {
+    return { ok: false, status: 0, error: error?.message ?? String(error) };
+  }
+  if (unavailable(response.status)) return { ok: false, status: response.status, unavailable: true };
+  if (!response.ok) return { ok: false, status: response.status, error: await reason(response) };
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    return { ok: false, status: response.status, error: "the server answered no JSON" };
+  }
+  const marks = Array.isArray(data?.marks)
+    ? data.marks.map(cleanImageMark).filter(Boolean)
+    : [];
+  return { ok: true, status: response.status, marks };
+}
+
+/** Save one image mark the server confirms; only that confirmation counts. */
+export async function saveImageMark(x, y, w, h, text) {
+  let response;
+  try {
+    response = await fetch("/review/add", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ x, y, w, h, text }),
+    });
+  } catch (error) {
+    return { ok: false, status: 0, error: error?.message ?? String(error) };
+  }
+  if (unavailable(response.status)) return { ok: false, status: response.status, unavailable: true };
+  if (!response.ok) return { ok: false, status: response.status, error: await reason(response) };
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    return { ok: false, status: response.status, error: "the server answered no JSON" };
+  }
+  const mark = cleanImageMark(data?.mark);
+  if (!mark) return { ok: false, status: response.status, error: "the server answered no mark" };
+  return { ok: true, status: response.status, mark };
+}
+
 /** Save one mark the server confirms; only that confirmation counts. */
 export async function saveMark(t_s, text) {
   let response;

@@ -341,6 +341,121 @@ async function checkImage(page, label, failures, asset) {
   for (const row of ["pixels", "file size"]) {
     if (!stats.includes(row)) failures.push(`${label}: no "${row}" metric line`);
   }
+  await checkImageMarks(page, label, failures);
+}
+
+/** Mark mode: a tap saves a point and a drag draws a box, each confirmed by
+    the server and pinned to the still at fit and at 1:1; a gesture outside
+    the still is refused, and Z still toggles the fit with the mode off. */
+async function checkImageMarks(page, label, failures) {
+  if ((await page.locator("#marks").count()) === 0) {
+    failures.push(`${label}: no marks section`);
+    return;
+  }
+  const mode = page.locator("#mark-mode");
+  if ((await mode.count()) === 0) {
+    failures.push(`${label}: no mark mode toggle`);
+    return;
+  }
+  await page.waitForFunction(() => {
+    const still = document.getElementById("still");
+    return still.complete && still.naturalWidth > 0;
+  });
+  await page.evaluate(() => {
+    document.getElementById("stage").classList.add("fit");
+    document.getElementById("stage").scrollTo(0, 0);
+  });
+  const fitted = () => page.evaluate(() => document.getElementById("stage").classList.contains("fit"));
+  await page.keyboard.press("z");
+  if (await fitted()) failures.push(`${label}: Z with the mode off did not show 1:1`);
+  await page.keyboard.press("z");
+  if (!(await fitted())) failures.push(`${label}: the second Z with the mode off did not fit`);
+  await mode.click();
+  if ((await mode.getAttribute("aria-pressed")) !== "true") {
+    failures.push(`${label}: the mark mode did not press in`);
+  }
+  const stillBox = await page.evaluate(() => {
+    const rect = document.getElementById("still").getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+  await page.mouse.click(stillBox.x + stillBox.width / 2, stillBox.y + stillBox.height / 2);
+  const probe = `correction ${label}`;
+  await page.locator("#comment").fill(probe);
+  await page.locator("#mark-save").click();
+  await page.waitForTimeout(500);
+  const items = await page.locator("#mark-list li").allInnerTexts();
+  if (!items.some((item) => item.includes(probe))) {
+    failures.push(`${label}: the saved mark never appeared (${JSON.stringify(items)})`);
+  }
+  if ((await page.locator("#overlay .markbox.point").count()) !== 1) {
+    failures.push(`${label}: the tap left no point box on the still`);
+  }
+  const status = await page.locator("#mark-status").innerText();
+  if (!/mark saved at \(\d+, \d+\)\./.test(status)) {
+    failures.push(`${label}: the status reads ${JSON.stringify(status)}`);
+  }
+  const from = { x: stillBox.x + stillBox.width * 0.1, y: stillBox.y + stillBox.height * 0.1 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + stillBox.width * 0.3, from.y + stillBox.height * 0.3, { steps: 6 });
+  await page.mouse.up();
+  const probeBox = `box ${label}`;
+  await page.locator("#comment").fill(probeBox);
+  await page.locator("#mark-save").click();
+  await page.waitForTimeout(500);
+  if ((await page.locator("#overlay .markbox").count()) !== 2) {
+    failures.push(`${label}: the drag left no second box on the still`);
+  }
+  const fraction = await page.evaluate(() => {
+    const still = document.getElementById("still").getBoundingClientRect();
+    const box = document.querySelector("#overlay .markbox").getBoundingClientRect();
+    return { fx: (box.x - still.x) / still.width, fy: (box.y - still.y) / still.height };
+  });
+  await mode.click();
+  await page.keyboard.press("z");
+  if (await fitted()) failures.push(`${label}: Z at 1:1 did nothing`);
+  await page.waitForTimeout(300);
+  if ((await page.locator("#overlay .markbox").count()) !== 2) {
+    failures.push(`${label}: the boxes left the still at 1:1`);
+  }
+  const moved = await page.evaluate(() => {
+    const still = document.getElementById("still").getBoundingClientRect();
+    const box = document.querySelector("#overlay .markbox").getBoundingClientRect();
+    return { fx: (box.x - still.x) / still.width, fy: (box.y - still.y) / still.height };
+  });
+  if (Math.abs(moved.fx - fraction.fx) > 0.03 || Math.abs(moved.fy - fraction.fy) > 0.03) {
+    failures.push(`${label}: a box moved relative to the still (${JSON.stringify({ fraction, moved })})`);
+  }
+  const listed = await page.locator("#mark-list li").count();
+  if (listed !== 2) failures.push(`${label}: the list holds ${listed} marks, expected 2`);
+  await page.keyboard.press("z");
+  if (!(await fitted())) failures.push(`${label}: the last Z did not fit the still again`);
+  await mode.click();
+  const outside = await page.evaluate(() => {
+    const stage = document.getElementById("stage").getBoundingClientRect();
+    const still = document.getElementById("still").getBoundingClientRect();
+    const point = { x: still.x + still.width + (stage.width - still.width) / 2, y: still.y + 10 };
+    return {
+      point,
+      inside: point.x >= stage.x && point.x <= stage.x + stage.width
+        && point.y >= stage.y && point.y <= stage.y + stage.height,
+    };
+  });
+  await page.mouse.move(outside.point.x, outside.point.y);
+  await page.mouse.down();
+  await page.mouse.move(outside.point.x + 60, outside.point.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  if ((await page.locator("#mark-list li").count()) !== 2) {
+    failures.push(`${label}: a drag outside the still saved a mark`);
+  }
+  if (outside.inside) {
+    const refused = await page.locator("#mark-status").innerText();
+    if (!/outside the image/.test(refused)) {
+      failures.push(`${label}: the refused drag says ${JSON.stringify(refused)}`);
+    }
+  }
+  await mode.click();
 }
 
 /** The cut-out sample really carries alpha: at least one pixel is see-through,
