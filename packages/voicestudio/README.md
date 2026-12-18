@@ -164,6 +164,21 @@ the runner refuses a clone piece naming any engine but `cosyvoice`.
 Clone only with the owner's permission (`AGENTS.md:259`). The runner never uploads
 a sample anywhere: it sends text to the local backend and reads the WAV back.
 
+### Correcting a clone clip
+
+The same text gives the same take whatever is tried: to correct a word the clone mispronounces, change how it is written. The spelling that is written is what is spoken, so keep the correct spelling for anything shown on screen, such as subtitles.
+
+| As written in the script | What to write for the clone | What the clone said before |
+| --- | --- | --- |
+| `nihilismo` | `niilismo` | `nijilismo` |
+| `heurística` | `eurística` | `cauristica` |
+| `muellemente` | `muelle mente` | `mullirmente` |
+| `beatífica` | `bea-tífica` | — |
+
+They show three rules: drop a silent `h` between vowels when the clone reads it as a `j`; split an adverb or compound in two words; hyphenate a syllable the clone swallows.
+
+These spellings worked for one cloned voice: they are a starting point, not a rule for every voice.
+
 ## Making a profile (`voicestudio.profile`)
 
 **Ask the owner first, always.** A cloned voice is that person's voice: only
