@@ -342,8 +342,26 @@ def dry_run(req: Request) -> dict[str, Any]:
         f"publishes as {author} on the organization's feed as PUBLIC",
         NO_DRAFTS,
         NO_RESEND,
+        *_dry_missing(),
+        "uses the documented text and image limits; the dry run makes no network call",
     ]
     return {"posts": [rendered], "warnings": group}
+
+
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set linkedin {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-id", "client-secret", "access-token", "refresh-token", "org-id"])
 
 
 def _upload(images: list[Image], access: str, author: str) -> list[tuple[str, str]]:

@@ -1,0 +1,14 @@
+# Two-segment vertical short from the bundled narration and stills.
+capability = "shorts.render"
+
+[[inputs.segments]]
+text = "hello bright world of vertical shorts"
+media = "still-a.png"
+
+[[inputs.segments]]
+text = "each line keeps its own visual"
+media = "still-b.png"
+
+[inputs]
+narration = "voice.wav"
+name = "hello-short"

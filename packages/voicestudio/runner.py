@@ -4,9 +4,10 @@ Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
 environment at pull): ``run`` narrates the clips through the backend (the
 piece's voice and engine — ``narradora`` on ``voxcpm2``, or on ``omnivoice``
 when the piece selects the approved narrator engine) and verifies each clip
-by transcribing it with faster-whisper ``small`` — a clip whose word error
-rate exceeds the threshold is regenerated with ``seed + 1`` (at most three
-tries per clip, the last attempt kept), ``verify`` transcribes existing
+by transcribing it with faster-whisper ``small`` and ``medium`` — a clip
+over the word error rate, or with a word both listeners miss, is
+regenerated with ``seed + 1`` (at most three tries per clip, the last
+attempt kept), ``verify`` transcribes existing
 assets, ``preview`` writes the audio preview file, ``doctor`` checks the
 machine (an NVIDIA GPU, its VRAM readable, no model but the backend's
 holding GPU memory) plus the package (imports, models) at ``quick``
@@ -52,6 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import clipcache
 import preflight
+import suspect
 from facet_lib import textnorm  # noqa: E402  (path insert must run first)
 from facet_runner_sdk import Request, Runner  # noqa: E402
 
@@ -72,6 +74,8 @@ VERIFIER = "faster-whisper-small@536b0662"
 #: The transcriber the package itself embeds (its manifest model id; the
 #: registry pins unique ids, and kokoro already declares the bare name).
 WHISPER_MODEL = "faster-whisper-small-verify"
+#: The second listener (CPU int8, once per run): a word both miss is suspect.
+WHISPER_MEDIUM_MODEL = "faster-whisper-medium-verify"
 #: The engine a piece gets when it names none. Any other manifest engine
 #: (``omnivoice``) reaches the backend by the piece's own ``model`` value.
 ENGINE = "voxcpm2"
@@ -152,18 +156,17 @@ def _post_speak(base_url: str, name: str, body: dict[str, Any]) -> bytes:
         raise RuntimeError(f"{name}: no VoiceStudio backend at {base_url}: {exc}") from None
 
 
-def _whisper(req: Request) -> Any:
-    """faster-whisper small on CPU int8, loaded once per run."""
+def _whisper(req: Request, model: str = WHISPER_MODEL) -> Any:
+    """A faster-whisper model on CPU int8, loaded once per run."""
     faster_whisper = importlib.import_module("faster_whisper")
     return faster_whisper.WhisperModel(
-        str(req.model_path(WHISPER_MODEL)), device="cpu", compute_type="int8"
+        str(req.model_path(model)), device="cpu", compute_type="int8"
     )
 
 
-def _transcribe(model: Any, path: Path, language: str) -> str:
-    """The clip's transcript: beam 5 with VAD, one space-joined string."""
-    segments, _info = model.transcribe(str(path), language=language, beam_size=5, vad_filter=True)
-    return " ".join(segment.text.strip() for segment in segments).strip()
+def _whisper_medium(req: Request) -> Any:
+    """faster-whisper medium on CPU int8, loaded once per run like small."""
+    return _whisper(req, WHISPER_MEDIUM_MODEL)
 
 
 def _clip(word: dict[str, Any], piece: dict[str, Any]) -> dict[str, Any]:
@@ -199,6 +202,7 @@ def _clips(params: dict[str, Any]) -> list[dict[str, Any]]:
         "num_step": None if num_step_raw is None else int(num_step_raw),
         "guidance_scale": guidance_scale,
         "cache": bool(params.get("cache", True)),
+        "accepted": suspect.accepted_words(params.get("accepted-words", [])),
     }
     return [_clip(word, piece) for word in params.get("clip", [])]
 
@@ -258,8 +262,7 @@ def _asset(
     clip: dict[str, Any],
     path: Path,
     seed: int | None,
-    score: float,
-    transcript: str,
+    hearing: suspect.Hearing,
     tries: int,
     cached: bool,
 ) -> dict[str, Any]:
@@ -277,10 +280,11 @@ def _asset(
             "voice": clip["voice"],
             "model": clip["model"],
             "language": clip["language"],
-            "transcript": transcript,
-            "wer": round(score, 4),
+            "transcript": hearing.transcript,
+            "wer": round(hearing.score, 4),
             "attempts": tries,
             "cached": cached,
+            "suspect_words": hearing.suspects,
         },
         "params": _params(clip, seed),
         "seed": seed,
@@ -296,21 +300,28 @@ def _score(clip: dict[str, Any], transcript: str) -> tuple[float, list[str]]:
 
 
 def _measure_attempt(
-    whisper: Any, audio: Any, path: Path, clip: dict[str, Any]
-) -> tuple[str, float, float, bool, float, bool]:
-    transcript = _transcribe(whisper, path, clip["language"])
-    score, _reference = _score(clip, transcript)
+    small: Any, medium: Any, path: Path, clip: dict[str, Any]
+) -> tuple[suspect.Hearing, float, bool, float, bool]:
+    small_heard, medium_heard = suspect.transcribe_pair(small, medium, path, clip["language"])
+    score, _reference = _score(clip, small_heard)
+    suspects = suspect.suspect_words(
+        clip["text"], small_heard, medium_heard, clip["accepted"], clip["language"]
+    )
     duration, _rate = _wav_shape(path)
-    expected = _expected_s(clip)
-    duration_ok = _duration_ok(duration, expected)
+    duration_ok = _duration_ok(duration, _expected_s(clip))
+    audio = _audio()
     samples, rate = audio.read_wav(path)
     dropout = float(audio.digital_dropout_ms(samples, rate))
-    passed = score <= WER_MAX and duration_ok and dropout <= DROPOUT_MAX_MS
-    return transcript, score, duration, duration_ok, dropout, passed
+    passed = score <= WER_MAX and duration_ok and dropout <= DROPOUT_MAX_MS and not suspects
+    return suspect.Hearing(small_heard, score, suspects), duration, duration_ok, dropout, passed
 
 
-def _fail_kind(score: float, duration_ok: bool, dropout: float) -> str:
-    """Which check failed, for the regenerate log line."""
+def _fail_kind(
+    score: float, duration_ok: bool, dropout: float, suspects: list[dict[str, Any]]
+) -> str:
+    """Which check failed, for the regenerate log line; suspects come first."""
+    if suspects:
+        return suspect.reasons(suspects)
     if not duration_ok:
         return "duration outside 0.5x-2.0x of expected"
     if dropout > DROPOUT_MAX_MS:
@@ -318,14 +329,13 @@ def _fail_kind(score: float, duration_ok: bool, dropout: float) -> str:
     return f"wer {score:.3f} > {WER_MAX:.2f}"
 
 
-def _narrate(whisper: Any, base_url: str, clip: dict[str, Any], out_dir: Path) -> dict[str, Any]:
+def _narrate(
+    small: Any, medium: Any, base_url: str, clip: dict[str, Any], out_dir: Path
+) -> dict[str, Any]:
     """One clip, verified; speak retries with seed + 1, clone runs once."""
-    audio = _audio()
     seed: int | None = clip["seed"]
     max_tries = 1 if seed is None else MAX_TRIES
     path = out_dir / f"{clip['name']}.wav"
-    transcript = ""
-    score = 1.0
     tries = 0
     duration_ok = False
     dropout = 0.0
@@ -337,16 +347,18 @@ def _narrate(whisper: Any, base_url: str, clip: dict[str, Any], out_dir: Path) -
         if not cached_hit:
             data = _post_speak(base_url, clip["name"], _speak_body(clip, seed))
             path.write_bytes(data)
-        transcript, score, _duration, duration_ok, dropout, passed = _measure_attempt(
-            whisper, audio, path, clip
+        hearing, _duration, duration_ok, dropout, passed = _measure_attempt(
+            small, medium, path, clip
         )
+        if seed is None and hearing.suspects:
+            raise ValueError(f"{clip['name']}: {suspect.reasons(hearing.suspects)}")
         if passed:
             if cached_hit:
-                return _asset(clip, path, seed, score, transcript, tries, cached=True)
+                return _asset(clip, path, seed, hearing, tries, cached=True)
             if cache_enabled:
                 clipcache.store(digest, path)
-            return _asset(clip, path, seed, score, transcript, tries, cached=False)
-        fail_kind = _fail_kind(score, duration_ok, dropout)
+            return _asset(clip, path, seed, hearing, tries, cached=False)
+        fail_kind = _fail_kind(hearing.score, duration_ok, dropout, hearing.suspects)
         if cached_hit:
             # A cached clip failed verification: drop the stale cache entry.
             with contextlib.suppress(OSError):
@@ -373,7 +385,7 @@ def _narrate(whisper: Any, base_url: str, clip: dict[str, Any], out_dir: Path) -
             f"REGENERATE {clip['name']}: {fail_kind}, retrying with seed {seed}",
             flush=True,
         )
-    return _asset(clip, path, seed, score, transcript, tries, cached=False)
+    return _asset(clip, path, seed, hearing, tries, cached=False)
 
 
 def _profile_module() -> Any:
@@ -394,7 +406,7 @@ def _profile_ref_text(req: Request, path: Path, audio: bytes, language: str) -> 
     with tempfile.TemporaryDirectory() as folder:
         wav = Path(folder) / "reference.wav"
         wav.write_bytes(audio)
-        heard = _transcribe(_whisper(req), wav, language).strip()
+        heard = suspect.transcribe(_whisper(req), wav, language).strip()
     if not heard:
         raise RuntimeError(f"{path.name}: the reference has no recognisable speech")
     return heard, "transcribed"
@@ -490,8 +502,8 @@ def run(req: Request) -> dict[str, Any]:
     engine = clips[0]["model"]
     if engine in _engines().SIDECAR_ENGINES:
         _engines()._ensure_engine(base_url, engine)
-    whisper = _whisper(req)
-    assets = [_narrate(whisper, base_url, clip, req.out_dir) for clip in clips]
+    small, medium = _whisper(req), _whisper_medium(req)
+    assets = [_narrate(small, medium, base_url, clip, req.out_dir) for clip in clips]
     return {"tool": dict(TOOL), "assets": assets}
 
 
@@ -538,36 +550,31 @@ def verify(req: Request) -> dict[str, Any]:
         return {"assets": [_verify_profile(path) for path in req.assets]}
     params = dict(req.inputs)
     clips = {clip["name"]: clip for clip in _clips(params)}
-    whisper = _whisper(req)
+    small, medium = _whisper(req), _whisper_medium(req)
     entries = []
     for path in req.assets:
         clip = clips.get(path.stem)
         if clip is None:
             raise ValueError(f"{path.name}: no clip named {path.stem!r} in the piece")
-        entries.append(_verify_clip(whisper, path, clip))
+        entries.append(_verify_clip(small, medium, path, clip))
     return {"assets": entries}
 
 
-def _verify_clip(whisper: Any, path: Path, clip: dict[str, Any]) -> dict[str, Any]:
-    """One asset's verdict: word error, duration and dropout against the clip's text."""
-    audio = _audio()
-    transcript = _transcribe(whisper, path, clip["language"])
-    score, reference = _score(clip, transcript)
-    duration, _rate = _wav_shape(path)
-    expected = _expected_s(clip)
-    duration_ok = _duration_ok(duration, expected)
-    samples, rate = audio.read_wav(path)
-    dropout = float(audio.digital_dropout_ms(samples, rate))
+def _verify_clip(small: Any, medium: Any, path: Path, clip: dict[str, Any]) -> dict[str, Any]:
+    """One asset's verdict: word error, duration, dropout and suspect words."""
+    hearing, duration, _duration_ok, dropout, passed = _measure_attempt(small, medium, path, clip)
+    _score_again, reference = _score(clip, hearing.transcript)
     return {
         "file": path.name,
-        "passed": score <= WER_MAX and duration_ok and dropout <= DROPOUT_MAX_MS,
+        "passed": passed,
         "metrics": {
-            "wer": round(score, 4),
+            "wer": round(hearing.score, 4),
             "words": len(reference),
-            "transcript": transcript,
+            "transcript": hearing.transcript,
             "duration_s": round(duration, 3),
-            "expected_duration_s": round(expected, 3),
+            "expected_duration_s": round(_expected_s(clip), 3),
             "digital_silence_run_ms": round(dropout, 3),
+            "suspect_words": hearing.suspects,
         },
         "thresholds": {
             "wer_max": WER_MAX,
@@ -633,7 +640,7 @@ def _preview_data(whisper: Any, audio: Any, path: Path, clip: dict[str, Any]) ->
     """Everything the audio viewer serves for one narrated clip."""
     samples, rate = audio.read_wav(path)
     duration = audio.duration_s(samples, rate)
-    transcript = _transcribe(whisper, path, clip["language"])
+    transcript = suspect.transcribe(whisper, path, clip["language"])
     reference = textnorm.words(clip["text"], clip["language"])
     heard = textnorm.words(transcript, clip["language"])
     score = textnorm.wer(reference, heard)

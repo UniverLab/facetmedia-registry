@@ -1,0 +1,11 @@
+[project]
+name = "facet-stock"
+version = "0.1.0"
+description = "Licensed stock video and images from the Pexels and Pixabay provider APIs."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false

@@ -14,7 +14,7 @@ User-facing notes for the `tiktok` package (`tiktok.post`), which uploads one lo
 
 Exactly one of `video` and `photos` must be set.
 
-- `facet run <piece> --dry-run` validates inputs locally without network calls, sets `account = "@not-read"`, and warns that drafts land in the inbox and that the caption must be pasted in the TikTok app.
+- `facet run <piece> --dry-run` validates inputs locally without network calls, sets `account = "@not-read"`, and warns that drafts land in the inbox and that the caption must be pasted in the TikTok app. The dry run needs no credentials: each missing secret (`client-key`, `client-secret`, `access-token`, `refresh-token`) adds a warning of the form `secret <name> is not set; run facet secret set tiktok <name>`, and the preview uses the documented video and photo limits with no network call.
 - A real run uploads video chunks (or submits photo URLs) and records a receipt with `state = "draft"` and one `{ id, url }` entry holding TikTok's `publish_id`.
 - `verify` reads `/v2/post/publish/status/fetch/` for the receipt's first `publish_id` and, while TikTok reports `PROCESSING_UPLOAD` or `PROCESSING_DOWNLOAD`, polls again after `2`, `4`, `8`, `16` s and then every `30` s up to `180` s total:
   - `SEND_TO_USER_INBOX` passes with `state = "draft"`.

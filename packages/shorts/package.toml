@@ -1,0 +1,101 @@
+name = "shorts"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "UniverLab · NumPy + Pillow + FFmpeg"
+tool_name = "Shorts"
+description = "Narrated vertical 9:16 shorts from a script and media, with burnt-in word captions, a cover frame and a provenance record"
+facet = "video"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 2
+disk_gb = 0.5
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "FFmpeg"
+spdx = "GPL-3.0-or-later"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pillow"
+spdx = "MIT-CMU"
+
+[capabilities.render]
+summary = "Render a narrated vertical short (1080x1920 MP4) from a script and media, with burnt-in word captions, a cover frame and a provenance record"
+kind = "video"
+
+[capabilities.render.i18n.es]
+summary = "Genera un short vertical narrado (MP4 1080x1920) desde un guion y medios, con subtítulos palabra por palabra, portada y registro de procedencia"
+
+[capabilities.render.inputs.script]
+type = "string"
+description = "The narration script as plain text, at most 2000 characters (MAX_SCRIPT_CHARS); refused longer with E_SHORT_TOO_LONG. Use either script with media, or segments with per-segment media, never both."
+
+[capabilities.render.inputs.segments]
+type = "array"
+min_items = 1
+description = "Script segments with per-segment media, at most 2000 characters of text in total (MAX_SCRIPT_CHARS); refused longer with E_SHORT_TOO_LONG. Use either segments or script with media, never both."
+
+[capabilities.render.inputs.segments.items.text]
+type = "string"
+required = true
+description = "One segment's narration text, words split evenly across the segment's time slice."
+
+[capabilities.render.inputs.segments.items.media]
+type = "path"
+required = true
+description = "One segment's visual: an image or video resolved relative to the piece file, reframed to 1080x1920 by center crop."
+
+[capabilities.render.inputs.narration]
+type = "path"
+required = true
+description = "The voice track resolved relative to the piece file, built by voicestudio or kokoro; any clip decodable by the bundled FFmpeg. Its duration sets the short's length."
+
+[capabilities.render.inputs.media]
+type = "array"
+description = "Visuals for a plain-text script, each an image or video resolved relative to the piece file (stock-fetch assets allowed); reframed to 1080x1920 by center crop and shown in equal-duration slices."
+
+[capabilities.render.inputs.media.items]
+type = "path"
+
+[capabilities.render.inputs.music]
+type = "path"
+description = "Optional music bed resolved relative to the piece file, looped under the narration and ducked by duck-db."
+
+[capabilities.render.inputs.duck-db]
+type = "number"
+default = -12.0
+min = -30
+max = 0
+description = "How far the music bed drops while the narration sounds, in dB (sidechain compression, same scale as ffmpeg.mix)."
+
+[capabilities.render.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.mp4, <name>.jpg, <name>.srt, <name>.words.json and <name>.facet.json."
+
+[capabilities.render.preview]
+viewer = "video"

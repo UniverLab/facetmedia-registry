@@ -34,6 +34,7 @@ so the dry run comes first and a receipt is never re-sent.
   against LinkedIn's 3 000-character limit and every image against the
   MultiImage rules, and shows what will land on the personal profile. It
   sends nothing and touches no network.
+  The dry run needs no credentials.
 - When the piece carries `text` (required) and either `images` (0 to 20
   entries, each a local `path` plus required `alt` text) or `video` (one
   local `.mp4` file, at most 500 MiB, with optional `video-title`

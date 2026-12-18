@@ -438,7 +438,9 @@ def test_an_empty_ref_text_is_transcribed_and_posted(
     monkeypatch.setenv("FACET_SERVER_URL", backend.url)
     module = _import_runner(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "_whisper", lambda _req: object())
-    monkeypatch.setattr(module, "_transcribe", lambda _model, _wav, _lang: " texto transcrito ")
+    monkeypatch.setattr(
+        module.suspect, "transcribe", lambda _model, _wav, _lang: " texto transcrito "
+    )
     take = _write_wav(tmp_path / "take.wav", VALID_SECONDS)
     out = tmp_path / "out"
     out.mkdir()
@@ -463,7 +465,7 @@ def test_an_unintelligible_reference_fails_before_any_post(
     monkeypatch.setenv("FACET_SERVER_URL", backend.url)
     module = _import_runner(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "_whisper", lambda _req: object())
-    monkeypatch.setattr(module, "_transcribe", lambda _model, _wav, _lang: "  ")
+    monkeypatch.setattr(module.suspect, "transcribe", lambda _model, _wav, _lang: "  ")
     take = _write_wav(tmp_path / "take.wav", VALID_SECONDS)
     out = tmp_path / "out"
     out.mkdir()

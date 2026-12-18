@@ -26,10 +26,36 @@
 
 #clip-controls {
   display: flex;
+  flex-wrap: wrap;
 }
 
 #clip-controls[hidden] {
   display: none;
+}
+
+/* Marks on the seek bar: one strip under the scrub bar, one tick each. The
+   thumb-sized controls come from the kit's `.marks`, shared with the audio
+   viewer; everything here stays in the page flow, never fixed, so the phone's
+   keyboard cannot cover the clip. */
+#mark-ticks {
+  flex: 1 1 100%;
+  position: relative;
+  height: 0.5rem;
+}
+
+#mark-ticks span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--hueso);
+}
+
+#seek-note {
+  margin: 0.4rem 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--hueso-tenue);
 }
 
 #gif-line {

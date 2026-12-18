@@ -1,0 +1,59 @@
+# stock
+
+Licensed stock video and images from the Pexels and Pixabay catalogues:
+`facet run stock.search` lists hits with provider, id, page and file URLs,
+dimensions or duration, and the license of each hit, and `facet run
+stock.fetch` downloads the chosen file and writes `<asset>.facet.json`
+beside it with sha256, provenance (provider, remote id, page URL,
+capability) and license (SPDX id, commercial use, accepted-by). Long videos
+use it for B-roll without losing provenance.
+
+## Capabilities and pieces
+
+`stock.search` — search both catalogues, Pexels hits first:
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `query` | string | yes | — | The search terms, for example the B-roll subject |
+| `kind` | string | no | `video` | `video`, `image` or `audio`; neither provider API serves audio, so audio searches return no hits |
+| `orientation` | string | no | — | `landscape`, `portrait` or `square`; square searches every Pixabay orientation |
+| `page` | integer | no | `1` | 1-based results page, one page per provider |
+| `commercial` | boolean | no | `false` | Refuse hits whose license forbids commercial use, naming the license |
+
+`run` answers `results` (each with `provider`, `id`, `page_url`,
+`file_url`, `width`/`height` or `duration`, and `license`) plus `count`.
+The orientation passes through to Pexels as-is and maps to Pixabay's
+`horizontal`/`vertical` vocabulary for images; Pixabay video search takes
+no orientation, so it is unfiltered there.
+
+`stock.fetch` — download one chosen file:
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `provider` | string | yes | — | `pexels` or `pixabay` |
+| `remote-id` | string | yes | — | The provider's id, copied from the search hit |
+| `url` | string | yes | — | The file URL, copied from the search hit |
+| `page-url` | string | no | file URL | The provider page to credit; copy it from the search hit, it defaults to the file URL when the fetch skips search |
+| `commercial` | boolean | no | `false` | Refuse the file when its license forbids commercial use, naming the license |
+| `accepted-by` | string | yes | — | Who accepted the license for this fetch |
+
+`run` writes the file into the output directory and `<asset>.facet.json`
+beside it: `sha256` of the bytes, `provenance` with `provider`,
+`remote_id`, `page_url` and `capability`, `license` with `spdx`,
+`commercial_use` and `accepted_by`, and `created`. `verify` re-reads each
+asset's record and checks the shape and the sha256. The commercial flag
+fails closed: a file URL on no host the provider licenses carries the
+unknown license, which forbids commercial use, so `commercial = true`
+refuses it naming `LicenseRef-Stock-Unknown-License`.
+
+## Keys and authentication
+
+The agent never handles a secret: it never asks the user to paste one
+into the conversation, and it never runs `facet secret set` with a value.
+Both catalogue keys live in the secrets store; search needs both,
+fetch needs only its provider's. A missing key fails naming its variable
+(`FACET_SECRET_PEXELS_API_KEY`, `FACET_SECRET_PIXABAY_API_KEY`): the user
+stores each one in their own terminal with `facet secret set stock
+pexels-api-key` and `facet secret set stock pixabay-api-key`, reading the
+value from a hidden prompt, then confirms with `facet doctor stock
+--full`, which asks both catalogues for one hit.

@@ -296,3 +296,39 @@ def test_dry_run_refuses_an_image_on_no_post(tmp_path: Path, piece: dict[str, An
     images = [{"post": 3, "path": str(piece["png"]), "alt": "La escuadra."}]
     with pytest.raises(ValueError, match="no post"):
         RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(piece["png"], images=images)))
+
+
+def test_dryrun_no_secrets(
+    tmp_path: Path, piece: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN", "REFRESH_TOKEN"):
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(piece["png"])))
+    assert [post["text"] for post in result["posts"]] == [
+        "La escuadra, recién salida del banco. #taller",
+        "El plano queda en el catálogo.",
+    ]
+    assert all(post["account"] == "@not-read" for post in result["posts"])
+    assert result["posts"][0]["cost"] == {"amount": POST_NO_URL, "currency": "USD"}
+    flat = "\n".join(result["warnings"])
+    for name in ("client-id", "client-secret", "access-token", "refresh-token"):
+        assert f"secret {name} is not set" in flat
+        assert f"run facet secret set x {name}" in flat
+    assert "bundled rates" in flat
+    assert "no network call" in flat
+
+
+def test_dryrun_with_secrets(
+    tmp_path: Path, piece: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "ACCESS_TOKEN", "REFRESH_TOKEN"):
+        monkeypatch.setenv(f"FACET_SECRET_{name}", "s3cr3t")
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(piece["png"])))
+    assert [post["text"] for post in result["posts"]] == [
+        "La escuadra, recién salida del banco. #taller",
+        "El plano queda en el catálogo.",
+    ]
+    assert all(post["account"] == "@not-read" for post in result["posts"])
+    assert result["posts"][0]["cost"] == {"amount": POST_NO_URL, "currency": "USD"}
+    assert not any("is not set" in warning for warning in result["warnings"])
+    assert any("bundled rates" in warning for warning in result["warnings"])

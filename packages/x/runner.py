@@ -482,6 +482,22 @@ def _group_warnings(
     return lines
 
 
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set x {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-id", "client-secret", "access-token", "refresh-token"])
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
     rates = _rates()
@@ -490,7 +506,12 @@ def dry_run(req: Request) -> dict[str, Any]:
     rendered, any_url = _dry_run_posts(posts, media, rates)
     for index in range(1, len(posts) + 1):
         _check_paths(index, media[index])
-    return {"posts": rendered, "warnings": _group_warnings(posts, rates, len(posts), any_url)}
+    group = [
+        *_group_warnings(posts, rates, len(posts), any_url),
+        *_dry_missing(),
+        f"prices use the bundled rates read {rates.date}; the dry run makes no network call",
+    ]
+    return {"posts": rendered, "warnings": group}
 
 
 def _check_paths(index: int, entries: list[Attachment]) -> None:

@@ -66,7 +66,8 @@ Animation lives in one paused `gsap.timeline()` registered in
 `window.__timelines`, keyed by the composition's `data-composition-id`. The
 render seeks each frame by time, so counters tween `textContent` with `snap`,
 never `onUpdate`. See `references/timeline.md` for the snippets, including
-`## Motion recipes`.
+`## Motion recipes`. Picture and sound take their times from the same single
+timeline, never a time typed twice.
 
 ### hyperframes.render
 
@@ -353,6 +354,13 @@ facet pins GSAP and the paused-seek timeline while upstream's frame-adapter
 contract also admits other seekable runtimes: the package's scope is GSAP, so
 every composition here is a `gsap.timeline({ paused: true })`.
 
+### Hold, margins and the first frame
+
+- Hold each state long enough to read: 1 s for a short phrase plus 0.25 s
+  per word beyond three.
+- Keep nothing important within 60 px of a frame edge, and let the first
+  frame already show the subject.
+
 ## Judging the result
 
 `verify` probes the MP4 with `ffprobe`: a video stream with positive width,
@@ -362,7 +370,10 @@ asset additionally needs an audio stream. It also runs the pinned tool's
 0, naming each error finding's code and location. For those two it also measures
 integrated loudness and true peak with the pinned `ffmpeg`, adds both to the
 metrics, and passes only within ±1 LU of `target-lufs` with true peak at or
-below -0.5 dBTP. `preview` writes the video kind's
+below -0.5 dBTP. Before delivering, review one still per timeline beat for
+clipped type, labels covering what they name and a single focal point; fix
+what a still shows and repeat until a full pass finds nothing.
+`preview` writes the video kind's
 ten fields, with the summary `{name} · {width}x{height} · {length}f @ {fps}fps ·
 seed {seed}`. Read the check output too: it is the gate that rejected broken
 timelines before the render. A person then watches the clip.

@@ -226,7 +226,7 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     files: dict[str, Path], fake: FakeTikTok
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "TikTok", "version": "0.1.9"}
+    assert result["tool"] == {"name": "TikTok", "version": "0.1.10"}
     post = result["post"]
     assert post["network"] == "tiktok"
     assert post["account"] == "@lab"
@@ -769,3 +769,12 @@ def test_client_upload_chunk_reports_done_only_on_201(
         urllib.request, "urlopen", lambda *args, **kwargs: _FakeResponse({}, status=201)
     )
     assert client.upload_chunk("https://up/x", "video/mp4", b"1", 1, 1, 2) is True
+
+
+def test_run_refuses_without_secrets(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in SECRETS:
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](_req("run", files))

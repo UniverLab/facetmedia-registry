@@ -64,6 +64,8 @@ DURATION_S = STUB_CLIP_FRAMES / RATE_HZ
 START_TIMEOUT_S = 10
 #: The byte size the manifest pins for the embedded transcriber.
 WHISPER_BYTES = 486_212_372
+#: The byte size the manifest pins for the second listener.
+MEDIUM_BYTES = 1_527_906_378
 
 #: The pull-time SDK surface the runner touches; the real one is copied in.
 STUB_SDK = """
@@ -606,8 +608,12 @@ def _piece_request(
     out.mkdir()
     piece = tmp_path / "piece"
     piece.mkdir()
-    models = {"faster-whisper-small-verify": piece / "faster-whisper-small"}
+    models = {
+        "faster-whisper-small-verify": piece / "faster-whisper-small",
+        "faster-whisper-medium-verify": piece / "faster-whisper-medium",
+    }
     models["faster-whisper-small-verify"].mkdir()
+    models["faster-whisper-medium-verify"].mkdir()
     clip_entry: dict[str, object] = {"name": "intro", "text": TEXT}
     if capability != "voicestudio.clone":
         clip_entry["seed"] = SEED
@@ -735,7 +741,7 @@ def test_a_failing_clip_prints_regenerate_and_retries_with_seed_plus_one(
     tmp_path: Path,
 ) -> None:
     """Bad hearing first, then the exact clip: REGENERATE, seed 7 -> 8, keep last."""
-    result, stdout = _run_cycle(tmp_path, ["loading", "ready"], [BAD_HEARD, TEXT])
+    result, stdout = _run_cycle(tmp_path, ["loading", "ready"], [BAD_HEARD, BAD_HEARD, TEXT, TEXT])
     assets = result["assets"]
     assert len(assets) == 1
     asset = assets[0]
@@ -753,12 +759,12 @@ def test_a_failing_clip_prints_regenerate_and_retries_with_seed_plus_one(
 
 def test_a_clip_that_never_passes_keeps_the_last_attempt(tmp_path: Path) -> None:
     """Three bad hearings: seeds 7, 8, 9; the last clip is kept and reported."""
-    result, stdout = _run_cycle(tmp_path, ["ready"], [BAD_HEARD] * MAX_TRIES)
+    result, stdout = _run_cycle(tmp_path, ["ready"], [BAD_HEARD] * (2 * MAX_TRIES))
     asset = result["assets"][0]
     assert asset["properties"]["attempts"] == MAX_TRIES
     assert asset["seed"] == SEED + MAX_TRIES - 1
     assert asset["properties"]["wer"] > WER_MAX
-    assert "still wer" in stdout
+    assert "still suspect word" in stdout
     bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
     assert [body["seed"] for body in bodies] == [SEED, SEED + 1, SEED + 2]
 
@@ -782,7 +788,7 @@ def test_a_clip_that_never_passes_keeps_the_last_attempt(tmp_path: Path) -> None
             **os.environ,
             "PYTHONPATH": str(tmp_path / "stub"),
             "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
-            "STUB_HEARD": json.dumps([BAD_HEARD]),
+            "STUB_HEARD": json.dumps([BAD_HEARD, BAD_HEARD]),
         },
         capture_output=True,
         text=True,
@@ -814,7 +820,7 @@ PARAM_GUIDANCE = 3.5
 
 def test_a_short_clip_retries_and_keeps_the_last_attempt(tmp_path: Path) -> None:
     """Good hearing but 0.3x duration: seeds 7, 8, 9, last kept, duration named."""
-    result, stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * MAX_TRIES, SHORT_FRAMES)
+    result, stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * (2 * MAX_TRIES), SHORT_FRAMES)
     asset = result["assets"][0]
     assert asset["properties"]["attempts"] == MAX_TRIES
     assert asset["seed"] == SEED + MAX_TRIES - 1
@@ -826,7 +832,7 @@ def test_a_short_clip_retries_and_keeps_the_last_attempt(tmp_path: Path) -> None
 
 def test_a_long_clip_retries_and_keeps_the_last_attempt(tmp_path: Path) -> None:
     """Good hearing but 2.5x duration: seeds 7, 8, 9, last kept, duration named."""
-    result, stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * MAX_TRIES, LONG_FRAMES)
+    result, stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * (2 * MAX_TRIES), LONG_FRAMES)
     asset = result["assets"][0]
     assert asset["properties"]["attempts"] == MAX_TRIES
     assert asset["seed"] == SEED + MAX_TRIES - 1
@@ -836,7 +842,7 @@ def test_a_long_clip_retries_and_keeps_the_last_attempt(tmp_path: Path) -> None:
 def test_a_short_then_normal_clip_passes_on_the_second_attempt(tmp_path: Path) -> None:
     """Short first, normal next: seed 8 kept, one REGENERATE, attempts 2."""
     piece = _Piece(clip_frames=f"{SHORT_FRAMES},{STUB_CLIP_FRAMES}")
-    done = _run_piece(tmp_path, ["ready"], [TEXT, TEXT], piece=piece)
+    done = _run_piece(tmp_path, ["ready"], [TEXT] * 4, piece=piece)
     assert done.returncode == 0, done.stdout + done.stderr
     asset = _result(tmp_path / "run-result.json")["assets"][0]
     assert asset["seed"] == RETRY_SEED
@@ -848,7 +854,7 @@ def test_a_short_then_normal_clip_passes_on_the_second_attempt(tmp_path: Path) -
 def test_generation_params_reach_the_request_only_when_set(tmp_path: Path) -> None:
     """Set params ride the body; omitted params leave the body untouched."""
     piece = _Piece(extra_inputs={"num-step": PARAM_STEPS, "guidance-scale": PARAM_GUIDANCE})
-    done = _run_piece(tmp_path, ["ready"], [TEXT], piece=piece)
+    done = _run_piece(tmp_path, ["ready"], [TEXT, TEXT], piece=piece)
     assert done.returncode == 0, done.stdout + done.stderr
     bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
     assert len(bodies) == 1
@@ -861,7 +867,7 @@ def test_generation_params_reach_the_request_only_when_set(tmp_path: Path) -> No
 
 def test_unset_generation_params_are_absent_from_the_request(tmp_path: Path) -> None:
     """No piece params: the body carries neither key, params record None."""
-    _run_cycle(tmp_path, ["ready"], [TEXT])
+    _run_cycle(tmp_path, ["ready"], [TEXT, TEXT])
     bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
     assert len(bodies) == 1
     assert "num_step" not in bodies[0]
@@ -870,7 +876,7 @@ def test_unset_generation_params_are_absent_from_the_request(tmp_path: Path) -> 
 
 def test_verify_fails_a_bad_duration_with_good_hearing(tmp_path: Path) -> None:
     """A 0.3x clip heard perfectly still fails verify with passed false."""
-    result, _stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * MAX_TRIES, SHORT_FRAMES)
+    result, _stdout = _run_shaped(tmp_path, ["ready"], [TEXT] * (2 * MAX_TRIES), SHORT_FRAMES)
     assert result["assets"][0]["seed"] == SEED + MAX_TRIES - 1
     verify_request = json.loads((tmp_path / "run-request.json").read_text(encoding="utf-8"))
     verify_request["verb"] = "verify"
@@ -892,7 +898,7 @@ def test_verify_fails_a_bad_duration_with_good_hearing(tmp_path: Path) -> None:
             **os.environ,
             "PYTHONPATH": str(tmp_path / "stub"),
             "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
-            "STUB_HEARD": json.dumps([TEXT]),
+            "STUB_HEARD": json.dumps([TEXT, TEXT]),
         },
         capture_output=True,
         text=True,
@@ -908,7 +914,7 @@ def test_verify_fails_a_bad_duration_with_good_hearing(tmp_path: Path) -> None:
 
 def test_the_stub_saw_the_piece_engine_voice_and_both_seeds(tmp_path: Path) -> None:
     """Every synthesis carries model voxcpm2, voice narradora and the studied seeds."""
-    _run_cycle(tmp_path, ["ready", "ready"], [BAD_HEARD, TEXT])
+    _run_cycle(tmp_path, ["ready", "ready"], [BAD_HEARD, BAD_HEARD, TEXT, TEXT])
     bodies = _read_lines(tmp_path / "stub-logs" / "bodies.jsonl")
     assert [body["seed"] for body in bodies] == [SEED, SEED + 1]
     for body in bodies:
@@ -921,7 +927,9 @@ def test_the_stub_saw_the_piece_engine_voice_and_both_seeds(tmp_path: Path) -> N
 
 def test_an_omnivoice_piece_reaches_the_omnivoice_backend_voice(tmp_path: Path) -> None:
     """The approved narrator engine: model omnivoice on the narradora profile."""
-    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT], model="omnivoice", licenses=OMNI_FPS)
+    result, _stdout = _run_cycle(
+        tmp_path, ["ready"], [TEXT, TEXT], model="omnivoice", licenses=OMNI_FPS
+    )
     asset = result["assets"][0]
     assert asset["properties"]["model"] == "omnivoice"
     assert asset["properties"]["voice"] == "narradora"
@@ -939,7 +947,9 @@ def test_an_omnivoice_piece_waits_for_model_status_ready_before_speaking(
     tmp_path: Path,
 ) -> None:
     """The engine imports in the background and races /health: status is the gate."""
-    _run_cycle(tmp_path, ["idle", "loading", "ready"], [TEXT], model="omnivoice", licenses=OMNI_FPS)
+    _run_cycle(
+        tmp_path, ["idle", "loading", "ready"], [TEXT, TEXT], model="omnivoice", licenses=OMNI_FPS
+    )
     polls = [str(state) for state in _read_lines(tmp_path / "stub-logs" / "polls.jsonl")]
     assert polls == ["idle", "loading", "ready"]
 
@@ -954,7 +964,7 @@ def test_a_clone_piece_speaks_the_local_profile_with_cosyvoice(tmp_path: Path) -
     done = _run_piece(
         tmp_path,
         ["ready"],
-        [TEXT],
+        [TEXT, TEXT],
         piece=_Piece(
             model="cosyvoice",
             capability="voicestudio.clone",
@@ -1089,7 +1099,7 @@ def test_a_two_engine_clone_piece_is_refused_before_speaking(tmp_path: Path) -> 
 
 def test_the_runner_waited_for_readiness_before_speaking(tmp_path: Path) -> None:
     """Exactly loading then ready: the runner polled until the state said ready."""
-    _run_cycle(tmp_path, ["loading", "ready"], [BAD_HEARD, TEXT])
+    _run_cycle(tmp_path, ["loading", "ready"], [BAD_HEARD, BAD_HEARD, TEXT, TEXT])
     polls = [str(state) for state in _read_lines(tmp_path / "stub-logs" / "polls.jsonl")]
     assert polls == ["loading", "ready"]
 
@@ -1101,7 +1111,7 @@ def test_a_transient_idle_is_not_mistaken_for_nothing_preloaded(tmp_path: Path) 
     importing (the lab's ``omnivoice package missing`` race), so the runner
     must keep polling through the idle window and return on ``ready``.
     """
-    result, stdout = _run_cycle(tmp_path, ["idle", "loading", "ready"], [TEXT])
+    result, stdout = _run_cycle(tmp_path, ["idle", "loading", "ready"], [TEXT, TEXT])
     asset = result["assets"][0]
     assert asset["seed"] == SEED
     assert asset["properties"]["attempts"] == 1
@@ -1157,7 +1167,7 @@ def test_a_missing_backend_names_the_start_recipe(tmp_path: Path) -> None:
 
 def test_the_written_clip_is_a_real_wav_from_the_backend(tmp_path: Path) -> None:
     """The asset file beside the piece is the bytes the stub answered, readable."""
-    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT])
+    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT, TEXT])
     clip = tmp_path / "out" / "intro.wav"
     with wave.open(str(clip), "rb") as reader:
         assert reader.getframerate() == RATE_HZ
@@ -1170,18 +1180,22 @@ def test_the_written_clip_is_a_real_wav_from_the_backend(tmp_path: Path) -> None
 
 
 def test_the_whisper_verifier_ran_on_cpu_int8(tmp_path: Path) -> None:
-    """The embedded transcriber: cpu int8, the pinned model, one transcribe call."""
-    _run_cycle(tmp_path, ["ready"], [TEXT])
+    """Both listeners: cpu int8, the pinned models, one transcribe call each."""
+    _run_cycle(tmp_path, ["ready"], [TEXT, TEXT])
     calls = _read_lines(tmp_path / "whisper-calls.jsonl")
     loads = [call for call in calls if call["call"] == "load"]
     transcribes = [call for call in calls if call["call"] == "transcribe"]
-    assert len(loads) == 1
-    assert loads[0]["device"] == "cpu"
-    assert loads[0]["compute_type"] == "int8"
-    assert str(loads[0]["path"]).endswith("faster-whisper-small")  # the dir under the id suffix
-    assert len(transcribes) == 1
-    assert transcribes[0]["language"] == "es"
-    assert transcribes[0]["vad_filter"] is True
+    assert [str(load["path"]).rsplit("/", 1)[-1] for load in loads] == [
+        "faster-whisper-small",
+        "faster-whisper-medium",
+    ]
+    for load in loads:
+        assert load["device"] == "cpu"
+        assert load["compute_type"] == "int8"
+    assert len(transcribes) == len(loads)
+    for heard in transcribes:
+        assert heard["language"] == "es"
+        assert heard["vad_filter"] is True
 
 
 def test_the_declared_piece_model_is_what_reaches_a_clip(
@@ -1316,12 +1330,17 @@ def test_the_doctor_passes_with_the_bytes_less_entry_and_names_it(
                 raise KeyError(model_id)  # backend-owned: never mapped to a path
             return tmp_path / model_id
 
-    monkeypatch.setattr(module, "_tree_bytes", lambda _path: WHISPER_BYTES)
+    sizes = {
+        "faster-whisper-small-verify": WHISPER_BYTES,
+        "faster-whisper-medium-verify": MEDIUM_BYTES,
+    }
+    monkeypatch.setattr(module, "_tree_bytes", lambda path: sizes[path.name])
     check = module._doctor_models(_Request())
     assert check["ok"] is True, check
-    assert asked == ["faster-whisper-small-verify"]
+    assert asked == ["faster-whisper-medium-verify", "faster-whisper-small-verify"]
     assert "backend-owned: omnivoice" in check["detail"]
     assert f"faster-whisper-small-verify {WHISPER_BYTES} B" in check["detail"]
+    assert f"faster-whisper-medium-verify {MEDIUM_BYTES} B" in check["detail"]
     assert check["fix"] == ""
 
 
@@ -1339,6 +1358,7 @@ def test_the_doctor_still_fails_a_backend_entry_free_package(
     check = module._doctor_models(_Request())
     assert check["ok"] is False
     assert f"manifest says {WHISPER_BYTES}" in check["detail"]
+    assert f"manifest says {MEDIUM_BYTES}" in check["detail"]
 
 
 def _run_doctor(
@@ -1461,7 +1481,9 @@ def test_a_broken_nvidia_smi_fails_gpu_and_vram_with_the_fix(tmp_path: Path) -> 
 
 def test_an_omnivoice_run_never_touches_the_sidecar_endpoints(tmp_path: Path) -> None:
     """``omnivoice`` is in-process: no status check, no install POST."""
-    result, _stdout = _run_cycle(tmp_path, ["ready"], [TEXT], model="omnivoice", licenses=OMNI_FPS)
+    result, _stdout = _run_cycle(
+        tmp_path, ["ready"], [TEXT, TEXT], model="omnivoice", licenses=OMNI_FPS
+    )
     assert result["assets"][0]["properties"]["model"] == "omnivoice"  # type: ignore[index]
     gets = _read_lines(tmp_path / "stub-logs" / "gets.jsonl")
     assert all("/engines/" not in entry["path"] for entry in gets)

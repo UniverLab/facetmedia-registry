@@ -22,3 +22,4 @@ paraphrased practice).
 | S15 | https://cadquery.readthedocs.io/en/latest/selectors.html | CadQuery project | Apache-2.0 | Selector semantics: non-planar-face and non-linear-edge surprises |
 | S16 | https://arxiv.org/html/2501.19054v3 | Microsoft Research Asia (CADFusion) | arXiv (research) | Sequential plus visual feedback beats either alone (backing for the re-render loop) |
 | S18 | https://github.com/rockyshi-glitch/sheet_metal_ai_assistant/blob/main/AGENTS.md | sheet-metal assistant project | none stated | Fact only: CUT/BEND/TEXT layer convention |
+| S19 | https://github.com/elvarofficial/teardown | elvarofficial | MIT | Real dimensions first with one constant per value and a hand-checked derived number (32 teeth at module 4 mm give a 128 mm pitch diameter, half of whose circumference is a 201 mm rack stroke), at commit `a91262a`. Paraphrased; no wording copied |

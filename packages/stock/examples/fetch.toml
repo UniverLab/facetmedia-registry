@@ -1,0 +1,12 @@
+# Fetch one chosen stock file with its license recorded.
+# Dry-run only: facet run fetch.toml --dry-run sends nothing and touches no network.
+# The ids and URLs below are dummies: copy the real ones from a stock.search answer.
+capability = "stock.fetch"
+
+[inputs]
+provider = "pexels"
+remote-id = "3129671"
+url = "https://videos.pexels.com/video-files/3129671/3129671-hd_1920_1080_25fps.mp4"
+page-url = "https://www.pexels.com/video/3129671/"
+commercial = true
+accepted-by = "jheison"

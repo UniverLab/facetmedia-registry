@@ -22,6 +22,7 @@ re-sent.
   LinkedIn's 3 000-character limit and every image against the
   MultiImage rules, and shows what will land on the organization's
   feed. It sends nothing and touches no network.
+  The dry run needs no credentials.
 - When the piece carries `author` (the organization URN), `text`
   (required) and `images` (0 to 20 entries, each a local `path` plus
   required `alt` text). A piece without images is a text-only post; a

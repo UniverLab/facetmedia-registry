@@ -158,20 +158,42 @@ def test_dry_run_renders_every_post_with_account_media_and_cost(
         "La escuadra, recién salida del banco. #taller",
         "El plano queda en el catálogo.",
     ]
-    assert [post["account"] for post in result["posts"]] == [HANDLE, HANDLE]
+    assert [post["account"] for post in result["posts"]] == ["(not set)", "(not set)"]
     assert result["posts"][0]["media"] == [str(piece["png"])]
     assert result["posts"][1]["media"] == []
     assert all(post["cost"] is None for post in result["posts"])
     assert all(post["warnings"] == [] for post in result["posts"])
-    assert result["warnings"] == []
+    assert not any("is not set" in warning for warning in result["warnings"])
+    assert any("no network call" in warning for warning in result["warnings"])
 
 
-def test_dry_run_names_the_handle_from_the_secrets_store(
+def test_dryrun_no_secrets(
     tmp_path: Path, piece: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("FACET_SECRET_HANDLE", "taller.example.org")
+    monkeypatch.delenv("FACET_SECRET_HANDLE", raising=False)
+    monkeypatch.delenv("FACET_SECRET_APP_PASSWORD", raising=False)
     result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(piece["png"])))
-    assert result["posts"][0]["account"] == "taller.example.org"
+    assert [post["text"] for post in result["posts"]] == [
+        "La escuadra, recién salida del banco. #taller",
+        "El plano queda en el catálogo.",
+    ]
+    assert [post["account"] for post in result["posts"]] == ["(not set)", "(not set)"]
+    flat = "\n".join(result["warnings"])
+    for name in ("handle", "app-password"):
+        assert f"secret {name} is not set" in flat
+        assert f"run facet secret set bluesky {name}" in flat
+    assert "no network call" in flat
+
+
+def test_dryrun_with_secrets(tmp_path: Path, piece: dict[str, Any]) -> None:
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(piece["png"])))
+    assert [post["account"] for post in result["posts"]] == ["(not set)", "(not set)"]
+    assert [post["text"] for post in result["posts"]] == [
+        "La escuadra, recién salida del banco. #taller",
+        "El plano queda en el catálogo.",
+    ]
+    assert not any("is not set" in warning for warning in result["warnings"])
+    assert any("no network call" in warning for warning in result["warnings"])
 
 
 def test_dry_run_warns_about_over_long_text(tmp_path: Path, piece: dict[str, Any]) -> None:

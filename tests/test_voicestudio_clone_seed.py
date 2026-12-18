@@ -102,7 +102,17 @@ def test_clone_run_subprocess_refuses_seed_before_backend(tmp_path: Path) -> Non
         "language": "es",
         "clip": [{"name": "intro", "text": TEXT, "seed": SEED}],
     }
-    req = _request(out, {"faster-whisper-small-verify": whisper_dir}, inputs, "voicestudio.clone")
+    medium_dir = piece / "faster-whisper-medium"
+    medium_dir.mkdir()
+    req = _request(
+        out,
+        {
+            "faster-whisper-small-verify": whisper_dir,
+            "faster-whisper-medium-verify": medium_dir,
+        },
+        inputs,
+        "voicestudio.clone",
+    )
     req_path = tmp_path / "run-request.json"
     res_path = tmp_path / "run-result.json"
     req_path.write_text(json.dumps(req), encoding="utf-8")
@@ -149,7 +159,7 @@ def test_clone_run_omits_seed_from_http_body_and_records_none(tmp_path: Path) ->
     done = _run_piece(
         tmp_path,
         ["ready"],
-        [TEXT],
+        [TEXT, TEXT],
         piece=_Piece(
             model="cosyvoice",
             capability="voicestudio.clone",
