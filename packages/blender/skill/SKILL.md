@@ -175,6 +175,16 @@ act on the wrong object. Never use a modal or interactive operator
   a technically valid dark or blown frame does not — measure it.
 - **Version-tolerant calls only.** Avoid undocumented behaviour and isolate any
   version-specific call, so the script survives a Blender update.
+- For mechanisms, build against a real reference — a photo, a manual
+  drawing, a clip — because a machine invented from a sentence comes out
+  generic. Drive every pose and readout from one input (a crank angle, a
+  stroke, the wind) as a function of it, with nothing derived keyframed by
+  hand. Open, cut or isolate the part doing the work so it stays visible.
+  Frame a planar linkage from a three-quarter view along its spine: face-on
+  it collapses into a lattice. Use one accent colour, only for what is
+  moving or working. When parts pass through each other, fix them by
+  changing a number in the `DATA` parameter block, never by hiding them with
+  the camera.
 
 ## Judging the result
 
