@@ -11,14 +11,16 @@ User-facing notes for the `voicestudio` package: `voicestudio.speak` (narrator e
 | `num-step` | integer | 1 to 128 | the engine default (`voxcpm2`: 10, `omnivoice`: 16) |
 | `guidance-scale` | number | above 0, up to 20 | the engine default (2.0 on both engines) |
 | `cache` | boolean | `true` or `false` | `true` (reuse a verified cached clip) |
+| `accepted-words` | array of strings | words the person already heard and accepted | `[]` (a word missed by both listeners is suspect unless it is listed) |
 
 When a piece does not set `num-step` or `guidance-scale` they are omitted from the request, so each engine keeps its own default.
 
 - Raise `num-step` for quality, lower it for speed.
 - Raise `guidance-scale` when the voice drifts from the text.
 - Set `cache` to `false` to bypass the verified-clip cache and force synthesis.
+- List a word in `accepted-words` once the person has heard it and accepted it, so it never fails a clip again.
 
-The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`). In the pinned VoiceStudio backend (`c2ef998`), `cosyvoice` also ignores seeds, so `voicestudio.clone` clips take no `seed` (passing `seed` is refused as `invalid_input` and omitted from backend requests), perform a single synthesis attempt per clip, and text or punctuation should be adjusted to vary pronunciation.
+The clone engine (`cosyvoice`, used by `voicestudio.clone`) reads neither `num-step` nor `guidance-scale`; `voicestudio.clone` does accept `cache` (default `true`) and `accepted-words` (default empty). In the pinned VoiceStudio backend (`c2ef998`), `cosyvoice` also ignores seeds, so `voicestudio.clone` clips take no `seed` (passing `seed` is refused as `invalid_input` and omitted from backend requests), perform a single synthesis attempt per clip, and text or punctuation should be adjusted to vary pronunciation.
 
 `voicestudio.clone` picks a profile installed in the backend and refuses, before synthesis and before any engine work, a `voice` whose row in `GET /profiles` carries the key `ref_text` present and empty: the profile was saved without its transcript, so recreate it with `voicestudio.profile`. A row without a `ref_text` key is accepted, since not every backend version reports it.
 
