@@ -76,6 +76,21 @@ On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up t
 
 `verify` reports failing duration, word error, or dropout with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind.
 
+## Correcting a clone clip
+
+The same text gives the same take: to correct a word the clone mispronounces, change how it is written. The spelling that is written is what is spoken, so keep the correct spelling for anything shown on screen, such as subtitles.
+
+| As written in the script | What to write for the clone | What the clone said before |
+| --- | --- | --- |
+| `nihilismo` | `niilismo` | `nijilismo` |
+| `heurística` | `eurística` | `cauristica` |
+| `muellemente` | `muelle mente` | `mullirmente` |
+| `beatífica` | `bea-tífica` | — |
+
+They show three rules: drop a silent `h` between vowels when the clone reads it as a `j`; split an adverb or compound in two words; hyphenate a syllable the clone swallows.
+
+These spellings worked for one cloned voice: they are a starting point, not a rule for every voice.
+
 ## Record
 
 The run record keeps, for each clip as produced by the runner:
