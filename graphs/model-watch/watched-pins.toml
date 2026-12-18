@@ -1,0 +1,416 @@
+# Watched pins for the monthly model-watch graph.
+#
+# One [[pin]] row per [[models]] entry across packages/*/package.toml.
+# The graph (graph.json) reads this file, checks each pin against ONLY the
+# public release endpoint in `check`, and queues one update spec per
+# worthwhile finding. It never edits packages, pins, or code itself.
+#
+# `kind` is one of:
+#   hf-revision      Hugging Face repo pinned to a commit revision.
+#                    check = https://huggingface.co/api/models/<repo> (no auth).
+#   hf-revision-url  Same, but the manifest pins a resolved file URL + sha256.
+#   github-release   GitHub release asset. check = releases/latest API (no auth).
+#   github-commit    File pinned to a repo commit. check = commits API (no auth).
+#   backend-gated    Facet-managed backend: no public artifact to download.
+#                    check = the terms page a human re-verifies by eye.
+# Prefer stable releases; pre-releases are ignored unless a manifest tracks one.
+
+[[pin]]
+package = "acestep"
+id = "acestep-v15-turbo"
+kind = "backend-gated"
+check = "https://huggingface.co/ACE-Step/ACE-Step-v1.5"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "acestep"
+id = "acestep-vae"
+kind = "backend-gated"
+check = "https://huggingface.co/ACE-Step/ACE-Step-v1.5"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "ascii"
+id = "sometype-mono"
+kind = "github-commit"
+repo = "google/fonts"
+ref = "8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5"
+url = "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/sometypemono/SometypeMono%5Bwght%5D.ttf"
+sha256 = "4095fd328c988392fb00ab867134e69beff0fc16de66ecdd9e7e232c16f16f25"
+check = "https://api.github.com/repos/google/fonts/commits?path=ofl/sometypemono&per_page=5"
+
+[[pin]]
+package = "ascii"
+id = "figlet-js-fonts"
+kind = "github-commit"
+repo = "patorjk/figlet.js"
+ref = "d29f4c185973b745100b7b23d6ba6e2cdf764fb2"
+url = "https://codeload.github.com/patorjk/figlet.js/tar.gz/d29f4c185973b745100b7b23d6ba6e2cdf764fb2"
+sha256 = "6846968008d520b12c87064ba22101cdd2979d294f0df1d464011fb6fc619e74"
+check = "https://api.github.com/repos/patorjk/figlet.js/commits?per_page=5"
+
+[[pin]]
+package = "comfy"
+id = "z-image-turbo-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image-Turbo"
+revision = "6fc90a3b1b653e935a0d175e260736de25b84df5"
+url = "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors"
+sha256 = "be517ebd47c912a562a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image-Turbo"
+
+[[pin]]
+package = "comfy"
+id = "z-image-qwen-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image-Turbo"
+revision = "6fc90a3b1b653e935a0d175e260736de25b84df5"
+url = "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors"
+sha256 = "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image-Turbo"
+
+[[pin]]
+package = "comfy"
+id = "z-image-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image-Turbo"
+revision = "6fc90a3b1b653e935a0d175e260736de25b84df5"
+url = "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors"
+sha256 = "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image-Turbo"
+
+[[pin]]
+package = "comfy"
+id = "flux2-klein-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Flux-2-Klein-4B"
+revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965"
+url = "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/diffusion_models/flux-2-klein-4b.safetensors"
+sha256 = "ec3d4e733a771f61c52fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"
+check = "https://huggingface.co/api/models/Comfy-Org/Flux-2-Klein-4B"
+
+[[pin]]
+package = "comfy"
+id = "flux2-klein-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Flux-2-Klein-4B"
+revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965"
+url = "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors"
+sha256 = "868fe7b343ccf83a19dbcfcafbc3d5f888802be3f89bd81b3621a066ce8f3"
+check = "https://huggingface.co/api/models/Comfy-Org/Flux-2-Klein-4B"
+
+[[pin]]
+package = "comfy"
+id = "flux2-qwen-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image-Turbo"
+revision = "6fc90a3b1b653e935a0d175e260736de25b84df5"
+url = "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors"
+sha256 = "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image-Turbo"
+
+[[pin]]
+package = "comfy"
+id = "wan2v2-unet"
+kind = "hf-revision-url"
+hf_repo = "Kijai/WanVideo_comfy_fp8_scaled"
+revision = "033a4e487f60220b3d6e469599a6aebc46e13cee"
+url = "https://huggingface.co/Kijai/WanVideo_comfy_fp8_scaled/resolve/033a4e487f60220b3d6e469599a6aebc46e13cee/TI2V/Wan2_2-TI2V-5B_fp8_e4m3fn_scaled_KJ.safetensors"
+sha256 = "a83f54a2450d5471e5721e59ab556afa2d8793e30280713e3796b254c5286b48"
+check = "https://huggingface.co/api/models/Kijai/WanVideo_comfy_fp8_scaled"
+
+[[pin]]
+package = "comfy"
+id = "wan2v2-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/vae/wan2.2_vae.safetensors"
+sha256 = "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy"
+id = "wan2v2-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+sha256 = "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy"
+id = "wan2v2-fastwan-lora"
+kind = "hf-revision-url"
+hf_repo = "Kijai/WanVideo_comfy"
+revision = "8260d429d19fd7a72304cad059160b95d843913f"
+url = "https://huggingface.co/Kijai/WanVideo_comfy/resolve/8260d429d19fd7a72304cad059160b95d843913f/FastWan/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"
+sha256 = "79290493711b022e1c6e655d803715cd8a91a75cdb139856cad46f354e2f681c"
+check = "https://huggingface.co/api/models/Kijai/WanVideo_comfy"
+[[pin]]
+package = "comfy-xl"
+id = "z-image-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image"
+revision = "94d47a468ec820d29a5dc09d4642539d76d49542"
+url = "https://huggingface.co/Comfy-Org/Z-Image/resolve/94d47a468ec820d29a5dc09d4642539d76d49542/split_files/diffusion_models/z_image_bf16.safetensors"
+sha256 = "996a67d3ff666946b1c25cbc16d1b1918b6cc0ac166309e23fe3b3d830263dee"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image"
+
+[[pin]]
+package = "comfy-xl"
+id = "z-image-base-qwen-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image"
+revision = "94d47a468ec820d29a5dc09d4642539d76d49542"
+url = "https://huggingface.co/Comfy-Org/Z-Image/resolve/94d47a468ec820d29a5dc09d4642539d76d49542/split_files/text_encoders/qwen_3_4b.safetensors"
+sha256 = "6c671498d73ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image"
+
+[[pin]]
+package = "comfy-xl"
+id = "z-image-base-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Z-Image"
+revision = "94d47a468ec820d29a5dc09d4642539d76d49542"
+url = "https://huggingface.co/Comfy-Org/Z-Image/resolve/94d47a468ec820d29a5dc09d4642539d76d49542/split_files/vae/ae.safetensors"
+sha256 = "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+check = "https://huggingface.co/api/models/Comfy-Org/Z-Image"
+
+[[pin]]
+package = "comfy-xl"
+id = "wan14b-high-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors"
+sha256 = "6122e79d55e0f235698d11d657f3b196c5273c830da00b2b013c5a048d5e6a42"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy-xl"
+id = "wan14b-low-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+sha256 = "5471a457b6ac404202a5fbe6c11595a3d5641fc766b00f38763f72303fffc21e"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy-xl"
+id = "wan14b-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+sha256 = "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy-xl"
+id = "wan14b-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/vae/wan_2.1_vae.safetensors"
+sha256 = "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy-xl"
+id = "wan14b-lightx2v-high"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"
+sha256 = "d176c808d6fc461999b68e321efcb7501b20b8c3797523ed0df14f7d1deff11e"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy-xl"
+id = "wan14b-lightx2v-low"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Wan-2.2"
+revision = "ee6f4a40737a995bf5818954cfce6d59443b0f04"
+url = "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"
+sha256 = "024f21de095bc8fad9809ded3e9e49a2e170dcf27075da8145ba7d60d8aab7f9"
+check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
+
+[[pin]]
+package = "comfy-xl"
+id = "qwen-edit-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Qwen-Image-Edit"
+revision = "f68ace85e60b4a02a323e394253731947657b7d2"
+url = "https://huggingface.co/Comfy-Org/Qwen-Image-Edit/resolve/f68ace85e60b4a02a323e394253731947657b7d2/split_files/diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors"
+sha256 = "c9fdc158e46d3b61ef75f21ae866ca2fe808bf4a53643120d1c87c19280a4e"
+check = "https://huggingface.co/api/models/Comfy-Org/Qwen-Image-Edit"
+
+[[pin]]
+package = "comfy-xl"
+id = "qwen-edit-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Qwen-Image"
+revision = "1f12b17be14c89b026c51a91d67c32f84bb047bc"
+url = "https://huggingface.co/Comfy-Org/Qwen-Image/resolve/1f12b17be14c89b026c51a91d67c32f84bb047bc/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"
+sha256 = "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4"
+check = "https://huggingface.co/api/models/Comfy-Org/Qwen-Image"
+
+[[pin]]
+package = "comfy-xl"
+id = "qwen-edit-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Qwen-Image"
+revision = "1f12b17be14c89b026c51a91d67c32f84bb047bc"
+url = "https://huggingface.co/Comfy-Org/Qwen-Image/resolve/1f12b17be14c89b026c51a91d67c32f84bb047bc/split_files/vae/qwen_image_vae.safetensors"
+sha256 = "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+check = "https://huggingface.co/api/models/Comfy-Org/Qwen-Image"
+
+[[pin]]
+package = "deepfilter"
+id = "deep-filter-0.5.6-linux-x86_64"
+kind = "github-release"
+repo = "Rikorose/DeepFilterNet"
+tag = "v0.5.6"
+url = "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl"
+sha256 = "70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da"
+check = "https://api.github.com/repos/Rikorose/DeepFilterNet/releases/latest"
+
+[[pin]]
+package = "kokoro"
+id = "kokoro-82m-v1.0-onnx"
+kind = "github-release"
+repo = "thewh1teagle/kokoro-onnx"
+tag = "model-files-v1.1"
+url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
+sha256 = "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a"
+check = "https://api.github.com/repos/thewh1teagle/kokoro-onnx/releases/latest"
+
+[[pin]]
+package = "kokoro"
+id = "kokoro-voices-v1.0"
+kind = "github-release"
+repo = "thewh1teagle/kokoro-onnx"
+tag = "model-files-v1.1"
+url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
+sha256 = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+check = "https://api.github.com/repos/thewh1teagle/kokoro-onnx/releases/latest"
+
+[[pin]]
+package = "kokoro"
+id = "faster-whisper-small"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-small"
+revision = "536b0662742c02347bc0e980a01041f333bce120"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
+
+[[pin]]
+package = "moss"
+id = "moss-soundeffect-v2"
+kind = "hf-revision"
+hf_repo = "OpenMOSS-Team/MOSS-SoundEffect-v2.0"
+revision = "e35df4d82fbe87fcd5d14e5d100e349c0c3c076d"
+check = "https://huggingface.co/api/models/OpenMOSS-Team/MOSS-SoundEffect-v2.0"
+
+[[pin]]
+package = "rembg"
+id = "u2netp"
+kind = "github-release"
+repo = "danielgatis/rembg"
+tag = "v0.0.0"
+url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
+sha256 = "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"
+check = "https://api.github.com/repos/danielgatis/rembg/releases/latest"
+
+[[pin]]
+package = "rembg"
+id = "birefnet-general"
+kind = "github-release"
+repo = "danielgatis/rembg"
+tag = "v0.0.0"
+url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx"
+sha256 = "58f621f00f5d756097615970a88a791584600dcf7c45eb8a0a6267535a1ebd3c"
+check = "https://api.github.com/repos/danielgatis/rembg/releases/latest"
+
+[[pin]]
+package = "rhubarb"
+id = "rhubarb-lip-sync-1.14.0-linux"
+kind = "github-release"
+repo = "DanielSWolf/rhubarb-lip-sync"
+tag = "v1.14.0"
+url = "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip"
+sha256 = "a9a9074862cff4b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667"
+check = "https://api.github.com/repos/DanielSWolf/rhubarb-lip-sync/releases/latest"
+
+[[pin]]
+package = "upscale"
+id = "realesrgan-ncnn-vulkan-20220424-ubuntu"
+kind = "github-release"
+repo = "xinntao/Real-ESRGAN"
+tag = "v0.2.5.0"
+url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
+sha256 = "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
+check = "https://api.github.com/repos/xinntao/Real-ESRGAN/releases/latest"
+
+[[pin]]
+package = "voicecorpus"
+id = "ecapa-voxceleb"
+kind = "hf-revision"
+hf_repo = "speechbrain/spkrec-ecapa-voxceleb"
+revision = "0f99f2d0ebe89ac095bcc5903c4dd8f72b367286"
+check = "https://huggingface.co/api/models/speechbrain/spkrec-ecapa-voxceleb"
+[[pin]]
+package = "voicestudio"
+id = "faster-whisper-small-verify"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-small"
+revision = "536b0662742c02347bc0e980a01041f333bce120"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
+
+[[pin]]
+package = "voicestudio"
+id = "faster-whisper-medium-verify"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-medium"
+revision = "08e178d48790749d25932bbc082711ddcfdfbc4f"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-medium"
+
+[[pin]]
+package = "voicestudio"
+id = "omnivoice"
+kind = "backend-gated"
+check = "https://huggingface.co/k2-fsa/OmniVoice"
+note = "facet-managed backend, requires acceptance; re-verify terms by eye"
+
+[[pin]]
+package = "voicestudio"
+id = "higgs-audio-v2-tokenizer"
+kind = "backend-gated"
+check = "https://huggingface.co/eustlb/higgs-audio-v2-tokenizer"
+note = "facet-managed backend, requires acceptance; re-verify terms by eye"
+
+[[pin]]
+package = "whisper"
+id = "faster-whisper-small-transcribe"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-small"
+revision = "536b0662742c02347bc0e980a01041f333bce120"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
+
+[[pin]]
+package = "whisper"
+id = "faster-whisper-medium-transcribe"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-medium"
+revision = "08e178d48790749d25932bbc082711ddcfdfbc4f"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-medium"
+
+[[pin]]
+package = "whisper"
+id = "faster-whisper-large-v3-transcribe"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-large-v3"
+revision = "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-large-v3"
