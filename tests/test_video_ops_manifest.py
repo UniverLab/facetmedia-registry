@@ -343,7 +343,7 @@ def test_reframe_inputs_schema() -> None:
 
 def test_index_and_root_readme_list_video_ops() -> None:
     names = [entry["name"] for entry in INDEX["packages"]]
-    assert names.index("video-ops") == len(names) - 7
+    assert names.index("video-ops") == len(names) - 8
     assert names[-1] == "stock"
     rows = [
         line
