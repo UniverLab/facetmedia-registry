@@ -148,7 +148,7 @@ def test_run_cache_hit_skips_post_but_transcribes(tmp_path: Path) -> None:
     key = _vs_cache_key("voxcpm2", "narradora", TEXT, "es", None, None, SEED)
     cache_wav = facet_home / "data" / "voicestudio" / "clip-cache" / f"{key}.wav"
     _write_tone_wav(cache_wav, int(RATE_HZ * 2.5))
-    done, files = _run_vs(tmp_path, ["ready"], [TEXT], facet_home=facet_home)
+    done, files = _run_vs(tmp_path, ["ready"], [TEXT, TEXT], facet_home=facet_home)
     assert done.returncode == 0, done.stdout + done.stderr
     result = _result(tmp_path / "run-result.json")
     asset = result["assets"][0]
@@ -162,7 +162,9 @@ def test_run_cache_hit_skips_post_but_transcribes(tmp_path: Path) -> None:
 
 def test_run_failed_final_not_cached(tmp_path: Path) -> None:
     facet_home = tmp_path / "home"
-    done, _files = _run_vs(tmp_path, ["ready"], [BAD_HEARD] * MAX_TRIES, facet_home=facet_home)
+    done, _files = _run_vs(
+        tmp_path, ["ready"], [BAD_HEARD] * (2 * MAX_TRIES), facet_home=facet_home
+    )
     assert done.returncode == 0, done.stdout + done.stderr
     cache_dir = facet_home / "data" / "voicestudio" / "clip-cache"
     cached = list(cache_dir.glob("*.wav")) if cache_dir.exists() else []
@@ -177,7 +179,7 @@ def test_clone_cache_honored(tmp_path: Path) -> None:
     done, files = _run_vs(
         tmp_path,
         ["ready"],
-        [TEXT],
+        [TEXT, TEXT],
         facet_home=facet_home,
         spec=_RunVS(
             capability="voicestudio.clone",
@@ -204,6 +206,7 @@ def test_verify_dropout_fails(tmp_path: Path) -> None:
     model_dir = tmp_path / "mw"
     model_dir.mkdir()
     (model_dir / "faster-whisper-small").mkdir()
+    (model_dir / "faster-whisper-medium").mkdir()
     inputs = {
         "voice": "narradora",
         "model": "voxcpm2",
@@ -217,7 +220,10 @@ def test_verify_dropout_fails(tmp_path: Path) -> None:
         "inputs": inputs,
         "out_dir": str(out),
         "piece_dir": str(out),
-        "models": {"faster-whisper-small-verify": str(model_dir / "faster-whisper-small")},
+        "models": {
+            "faster-whisper-small-verify": str(model_dir / "faster-whisper-small"),
+            "faster-whisper-medium-verify": str(model_dir / "faster-whisper-medium"),
+        },
         "assets": [str(wav_path)],
     }
     req_path = tmp_path / "vreq.json"
@@ -229,7 +235,7 @@ def test_verify_dropout_fails(tmp_path: Path) -> None:
         **os.environ,
         "PYTHONPATH": str(stub_dir),
         "STUB_CALLS": str(calls),
-        "STUB_HEARD": json.dumps([TEXT]),
+        "STUB_HEARD": json.dumps([TEXT, TEXT]),
     }
     done = subprocess.run(
         [
@@ -261,7 +267,7 @@ def test_run_cache_bypass(tmp_path: Path) -> None:
     done, files = _run_vs(
         tmp_path,
         ["ready"],
-        [TEXT],
+        [TEXT, TEXT],
         facet_home=facet_home,
         spec=_RunVS(extra_inputs={"cache": False}),
     )
@@ -279,7 +285,7 @@ def test_run_failed_final_cached_hit_keeps_wav(tmp_path: Path) -> None:
     key = _vs_cache_key("voxcpm2", "narradora", TEXT, "es", None, None, final_seed)
     cache_wav = facet_home / "data" / "voicestudio" / "clip-cache" / f"{key}.wav"
     _write_dropout_wav(cache_wav, int(RATE_HZ * 2.5))
-    heard = [BAD_HEARD] * (MAX_TRIES - 1) + [TEXT]
+    heard = [BAD_HEARD] * (2 * (MAX_TRIES - 1)) + [TEXT, TEXT]
     done, files = _run_vs(tmp_path, ["ready"], heard, facet_home=facet_home)
     assert done.returncode == 0, done.stdout + done.stderr
     result = _result(tmp_path / "run-result.json")

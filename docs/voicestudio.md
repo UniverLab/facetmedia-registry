@@ -66,15 +66,18 @@ The length gate catches gross failures — a stuck loop, trailing noise, or swal
 
 ## Verification and retries
 
-The length gate and a silence check join the existing word-error loop. An attempt fails if any check fails:
+The length gate and a silence check join the existing word-error loop, and a second faster-whisper listener (`medium`, on CPU with int8, loaded once per run like `small`) hears every clip too. An attempt fails if any check fails:
 
 - word error rate over `wer_max` (0.05),
-- duration outside 0.5×–2.0× of the expected duration, or
-- a run of digital silence (all-zero samples) longer than 200 ms between the clip's first and last non-silent sample (a dropout, not a pause).
+- duration outside 0.5×–2.0× of the expected duration,
+- a run of digital silence (all-zero samples) longer than 200 ms between the clip's first and last non-silent sample (a dropout, not a pause), or
+- a suspect word: a word of the clip's text missed by both listeners.
 
-On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); on failure a `VERIFY` message names which check failed and notes it is not retrying — adjust the text or punctuation to vary pronunciation.
+On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); on failure a `VERIFY` message names which check failed and notes it is not retrying — adjust the text or punctuation to vary pronunciation. A suspect word on `clone` fails the run naming every one. Fix a suspect word by changing how it is written or, once the person has heard it, accept it with the piece-level `accepted-words` list. The second listener adds the time of the medium model to each run.
 
-`verify` reports failing duration, word error, or dropout with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind.
+A word that a listener repairs because it knows it, such as «nihilismo» said «nijilismo», passes this check, so a clip that passes is not proof of a correct pronunciation and a person still listens to the words that matter.
+
+`verify` reports failing duration, word error, dropout, or suspect word with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind.
 
 ## Correcting a clone clip
 
@@ -98,7 +101,8 @@ The run record keeps, for each clip as produced by the runner:
 - the parameters used (including `num-step` and `guidance-scale` as sent, and the effective seed, which is `null` for `voicestudio.clone`),
 - the expected and actual durations,
 - the transcript and word error rate,
-- the attempt count, and
+- the attempt count,
+- `suspect_words` (empty when no word was missed by both listeners), and
 - `properties.cached` indicating whether the clip came from the verified-clip cache.
 
 When a piece omits `num-step` or `guidance-scale`, the request omits them so the engine uses its own default; the backend does not report the engine's effective default back.
