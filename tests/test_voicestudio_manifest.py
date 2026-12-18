@@ -333,6 +333,7 @@ def test_the_index_lists_the_package() -> None:
         "audiogram",
         "upscale",
         "terrain",
+        "stock",
     ]
 
 
