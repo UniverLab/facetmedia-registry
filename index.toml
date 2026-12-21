@@ -32,6 +32,9 @@ name = "kokoro"
 name = "whisper"
 
 [[packages]]
+name = "cohere-transcribe"
+
+[[packages]]
 name = "voicestudio"
 
 [[packages]]

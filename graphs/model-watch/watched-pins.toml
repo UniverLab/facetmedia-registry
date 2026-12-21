@@ -50,6 +50,14 @@ sha256 = "6846968008d520b12c87064ba22101cdd2979d294f0df1d464011fb6fc619e74"
 check = "https://api.github.com/repos/patorjk/figlet.js/commits?per_page=5"
 
 [[pin]]
+package = "cohere-transcribe"
+id = "cohere-nano-transcribe"
+kind = "hf-revision"
+hf_repo = "CohereLabs/cohere-transcribe-2-nano-onnx"
+revision = "7c4a1d9e2f5b836047ad19ce5b6204d8f3e771aa"
+check = "https://huggingface.co/api/models/CohereLabs/cohere-transcribe-2-nano-onnx"
+
+[[pin]]
 package = "comfy"
 id = "z-image-turbo-unet"
 kind = "hf-revision-url"
