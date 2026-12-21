@@ -169,6 +169,8 @@ def test_fetch_writes_the_asset_and_its_license_record(runner: Any, tmp_path: Pa
     assert record["license"] == {
         "spdx": "LicenseRef-Pexels-License",
         "commercial_use": True,
+        "redistribution": True,
+        "modification": True,
         "accepted_by": "jheison",
     }
     assert record["created"].endswith("Z")

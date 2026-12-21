@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import prepublish
 import stock_client
 from facet_runner_sdk import Request, Runner, secret
 from stock_client import StockError
@@ -82,6 +83,17 @@ def _commercial(inputs: dict[str, Any]) -> bool:
     if not isinstance(commercial, bool):
         raise ValueError("commercial must be true or false")
     return commercial
+
+
+def _usage(inputs: dict[str, Any]) -> dict[str, bool]:
+    """The pre-publish use flags: strict booleans, all defaulting to False."""
+    usage = {}
+    for flag in ("commercial", "network", "modify"):
+        value = inputs.get(flag, False)
+        if not isinstance(value, bool):
+            raise ValueError(f"{flag} must be true or false")
+        usage[flag] = value
+    return usage
 
 
 def _provider(inputs: dict[str, Any]) -> str:
@@ -185,6 +197,8 @@ def _write_record(
         "license": {
             "spdx": license_entry.get("spdx"),
             "commercial_use": license_entry.get("commercial_use"),
+            "redistribution": license_entry.get("redistribution"),
+            "modification": license_entry.get("modification"),
             "accepted_by": accepted_by,
         },
         "created": _created(),
@@ -324,7 +338,48 @@ def _verify_record(asset: Path) -> dict[str, Any]:
 def verify(req: Request) -> dict[str, Any]:
     if not req.assets:
         return {"checks": [_check("records", True, "no assets; nothing to verify")]}
-    return {"checks": [_verify_record(Path(asset)) for asset in req.assets]}
+    usage = _usage(_inputs(req))
+    checks = []
+    for asset in req.assets:
+        record_check = _verify_record(Path(asset))
+        if not record_check["ok"]:
+            checks.append(record_check)
+            continue
+        try:
+            record = json.loads(Path(f"{asset}.facet.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            checks.append(
+                _check(
+                    Path(asset).name,
+                    False,
+                    f"the licence ficha cannot be read: {exc}",
+                    f"fetch {Path(asset).name} again",
+                )
+            )
+            continue
+        licence = record.get("license") if isinstance(record, dict) else None
+        checks.append(
+            prepublish.check_asset(
+                Path(asset).name,
+                licence,
+                usage["commercial"],
+                usage["network"],
+                usage["modify"],
+            )
+        )
+    if not all(check["ok"] for check in checks):
+        return {"checks": checks}
+    receipt = {
+        "created": _created(),
+        "usage": usage,
+        "checks": checks,
+        "ok": True,
+    }
+    name = "prepublish-receipt.json"
+    (req.piece_dir / name).write_text(
+        json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return {"checks": checks, "receipt": name}
 
 
 def _doctor_imports() -> dict[str, Any]:

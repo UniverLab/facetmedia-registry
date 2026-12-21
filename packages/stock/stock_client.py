@@ -42,19 +42,24 @@ LICENSED_HOSTS = {
     "pixabay": frozenset({"cdn.pixabay.com"}),
 }
 
-#: Each provider's licence by slug: SPDX id and commercial use. Both provider
-#: licences allow commercial use; the commercial flag still guards the fetch
-#: for licences no provider covers.
+#: Each provider's licence by slug: SPDX id plus commercial, redistribution
+#: and modification use. Both provider licences allow all three; the flags
+#: still guard the fetch and the pre-publish gate for licences no provider
+#: covers.
 LICENSES: dict[str, dict[str, Any]] = {
     "pexels": {
         "slug": "pexels",
         "spdx": "LicenseRef-Pexels-License",
         "commercial_use": True,
+        "redistribution": True,
+        "modification": True,
     },
     "pixabay": {
         "slug": "pixabay",
         "spdx": "LicenseRef-Pixabay-Content-License",
         "commercial_use": True,
+        "redistribution": True,
+        "modification": True,
     },
 }
 
@@ -63,6 +68,8 @@ UNKNOWN_LICENSE: dict[str, Any] = {
     "slug": "unknown",
     "spdx": "LicenseRef-Stock-Unknown-License",
     "commercial_use": False,
+    "redistribution": False,
+    "modification": False,
 }
 
 KINDS = ("video", "image", "audio")
@@ -120,6 +127,24 @@ def check_commercial(entry: Mapping[str, Any], commercial: bool) -> None:
     if commercial and entry.get("commercial_use") is not True:
         name = str(entry.get("spdx") or entry.get("slug") or "unknown")
         raise StockError(f"commercial use refused: the {name} licence forbids it")
+
+
+def check_usage(entry: Mapping[str, Any], commercial: bool, network: bool, modify: bool) -> None:
+    """Refuse a use the licence entry forbids, naming the SPDX and restriction.
+
+    One truth table: commercial needs ``commercial_use``, network needs
+    ``redistribution``, modify needs ``modification``. A missing flag fails
+    closed, so a record without the flag blocks instead of passing.
+    """
+    wants = (
+        (commercial, "commercial_use", "commercial use"),
+        (network, "redistribution", "network redistribution"),
+        (modify, "modification", "modification"),
+    )
+    for wanted, flag, label in wants:
+        if wanted and entry.get(flag) is not True:
+            name = str(entry.get("spdx") or entry.get("slug") or "unknown")
+            raise StockError(f"{label} refused: the {name} licence forbids it")
 
 
 def _check_search_args(query: str, kind: str, orientation: str | None, page: int) -> None:

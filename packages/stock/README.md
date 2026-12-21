@@ -40,11 +40,17 @@ no orientation, so it is unfiltered there.
 `run` writes the file into the output directory and `<asset>.facet.json`
 beside it: `sha256` of the bytes, `provenance` with `provider`,
 `remote_id`, `page_url` and `capability`, `license` with `spdx`,
-`commercial_use` and `accepted_by`, and `created`. `verify` re-reads each
-asset's record and checks the shape and the sha256. The commercial flag
-fails closed: a file URL on no host the provider licenses carries the
-unknown license, which forbids commercial use, so `commercial = true`
-refuses it naming `LicenseRef-Stock-Unknown-License`.
+`commercial_use`, `redistribution`, `modification` and `accepted_by`, and
+`created`. `verify` re-reads each asset's record, checks the shape and the
+sha256, then contrasts the piece's use — `commercial`, `network`,
+`modify`, all strict booleans defaulting to `false` — against the license
+in each ficha: an asset whose license forbids the use, or with no ficha or
+no usable license, blocks the piece with the asset and the restriction
+named. An all-pass verify writes `prepublish-receipt.json` into the piece
+directory with the use, the checks and the time, as the audit trail. The
+commercial flag fails closed: a file URL on no host the provider licenses
+carries the unknown license, which forbids commercial use, so
+`commercial = true` refuses it naming `LicenseRef-Stock-Unknown-License`.
 
 ## Keys and authentication
 

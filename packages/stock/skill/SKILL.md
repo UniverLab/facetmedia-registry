@@ -99,7 +99,12 @@ before fetching, and prefer the richest `file_url` the catalogue offers.
 A fetch answer is the asset plus its record: the record's `sha256` must
 match the file (that is what `verify` re-checks), `provenance.page_url`
 should be the catalogue page rather than the file URL, and
-`license.accepted_by` must name who accepted it.
+`license.accepted_by` must name who accepted it. Before publishing, run
+`verify` with the piece's use (`commercial`, `network`, `modify`, all
+defaulting to `false`): it contrasts each asset against its ficha, blocks
+the piece naming the asset and the restriction when a license forbids the
+use or no ficha covers it, and on an all-pass run writes
+`prepublish-receipt.json` into the piece directory as the audit trail.
 
 `preview` is not part of this package: judge the pixels with the video or
 image facet's own preview after the fetch lands.
