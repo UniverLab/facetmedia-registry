@@ -472,3 +472,13 @@ kind = "hf-revision"
 hf_repo = "Systran/faster-whisper-large-v3"
 revision = "edaa852ec7e145841d8ffdb056a99866b5f0a478"
 check = "https://huggingface.co/api/models/Systran/faster-whisper-large-v3"
+
+[[pin]]
+package = "bob"
+id = "bob-linux-x86_64"
+kind = "github-release"
+repo = "facet/bob"
+tag = "v0.1.0"
+url = "https://github.com/facet/bob/releases/download/v0.1.0/bob-linux-x86_64.tar.gz"
+sha256 = "9f2c41d7e8b05a3f6d1c7e9248b5f0a13c6d9e275a4b8c1d0f3e6a785b2c4d10"
+check = "https://api.github.com/repos/facet/bob/releases/latest"
