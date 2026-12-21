@@ -156,6 +156,12 @@ required = false
 description = "Words the person already heard and accepted: a word both listeners miss is suspect unless its folded form is in this list."
 items = { type = "string" }
 
+[capabilities.speak.inputs.lexicon-words]
+type = "array"
+required = false
+description = "Words spelled as spoken: each must name an entry of the voice's lexicon file (lexicon/<voice>.toml), whose phonetic spelling rewrites the clip text before synthesis; a word with no entry fails as invalid_input."
+items = { type = "string" }
+
 [capabilities.speak.verify]
 # cps_es copies the pinned backend's services/speech_rate.py per-language table (es 15.5).
 thresholds = { wer_max = 0.05, cps_es = 15.5, duration_min_ratio = 0.5, duration_max_ratio = 2.0 }
@@ -197,6 +203,12 @@ description = "reuse verified clip; false bypasses"
 type = "array"
 required = false
 description = "Words the person already heard and accepted: a word both listeners miss is suspect unless its folded form is in this list."
+items = { type = "string" }
+
+[capabilities.clone.inputs.lexicon-words]
+type = "array"
+required = false
+description = "Words spelled as spoken: each must name an entry of the voice's lexicon file (lexicon/<voice>.toml), whose phonetic spelling rewrites the clip text before synthesis; a word with no entry fails as invalid_input."
 items = { type = "string" }
 
 [capabilities.clone.inputs.clip]

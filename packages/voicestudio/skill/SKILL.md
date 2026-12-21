@@ -83,6 +83,13 @@ name the engine reads letter by letter fails the word error rate, as
 Normalise numbers, units and symbols the same way before synthesis — spell
 them out as spoken — so verification stays the backstop, not the first fix.
 
+For recurring hard words, use the pronunciation lexicon instead of respelling
+every piece: each voice owns a file under the package's `lexicon/` directory
+(`lexicon/narradora.toml`, `"LaTeX" = "latej"`), and a piece opts words in
+with the `lexicon-words` input (on `speak` and `clone`). The runner rewrites
+each clip's text with the voice's entries before synthesis; a declared word
+with no entry fails as `invalid_input` naming the word and the voice.
+
 The first clip on an engine installs it (about 8 GB for `voxcpm2`, 13 GB for
 `cosyvoice`); `cosyvoice` needs `g++` on the machine to build.
 

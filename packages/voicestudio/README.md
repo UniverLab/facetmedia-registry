@@ -41,6 +41,10 @@ the record reports the final `seed` and the `attempts` count). `voicestudio.clon
 no `model` field: the piece-level `model` is the only model field anywhere in the
 format, so a mixed-engine piece is not representable by construction.
 
+## Pronunciation lexicon
+
+Each voice owns a pronunciation file under `lexicon/` (`lexicon/narradora.toml`), mapping a word as written to its spoken spelling (`"LaTeX" = "latej"`). A piece opts words in with the `lexicon-words` input (on `speak` and `clone`); the runner rewrites each clip's text with the voice's entries before synthesis, longest match first on word boundaries. Words with no entry pass through intact; a declared word the file does not name fails as `invalid_input` before any synthesis.
+
 ## One engine per piece
 
 One `.toml`, one engine. Two engines do not fit in 8 GB of VRAM, and two

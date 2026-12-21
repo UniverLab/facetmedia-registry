@@ -1,0 +1,4 @@
+# Pronunciation lexicon for the narradora voice: written word = spoken spelling.
+# The runner rewrites each clip text with these entries before synthesis.
+"LaTeX" = "latej"
+"facetMedia" = "faset media"

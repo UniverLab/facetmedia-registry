@@ -12,6 +12,7 @@ User-facing notes for the `voicestudio` package: `voicestudio.speak` (narrator e
 | `guidance-scale` | number | above 0, up to 20 | the engine default (2.0 on both engines) |
 | `cache` | boolean | `true` or `false` | `true` (reuse a verified cached clip) |
 | `accepted-words` | array of strings | words the person already heard and accepted | `[]` (a word missed by both listeners is suspect unless it is listed) |
+| `lexicon-words` | array of strings | words with a phonetic entry for the voice | `[]` (each must name an entry of `lexicon/<voice>.toml`; a word with no entry fails as `invalid_input`) |
 
 When a piece does not set `num-step` or `guidance-scale` they are omitted from the request, so each engine keeps its own default.
 
@@ -39,6 +40,17 @@ name = "intro"
 text = "In this laboratory we test an English voice."
 seed = 7
 ```
+
+## Pronunciation lexicon
+
+Proper nouns and technical terms get one file per voice under the package's `lexicon/` directory (`lexicon/narradora.toml`), mapping each word as written to its phonetic spelling:
+
+```toml
+"LaTeX" = "latej"
+"facetMedia" = "faset media"
+```
+
+A piece opts words in with the `lexicon-words` input (accepted by `voicestudio.speak` and `voicestudio.clone`); before synthesis the runner rewrites each clip's text with the voice's entries (longest match first, on word boundaries, so `LaTeXiano` stays intact). Words with no entry pass through unchanged, and a declared word the file does not name fails the run as `invalid_input` before any synthesis, naming the word and the voice. Entries are user data, not manifest: a voice with no file simply has no overrides.
 
 ## Making a profile (`voicestudio.profile`)
 

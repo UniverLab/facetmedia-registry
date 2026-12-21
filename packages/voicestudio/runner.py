@@ -1,35 +1,28 @@
 """The voicestudio package runner: the facet voice on a VoiceStudio backend.
 
-Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
-environment at pull): ``run`` narrates the clips through the backend (the
-piece's voice and engine — ``narradora`` on ``voxcpm2``, or on ``omnivoice``
-when the piece selects the approved narrator engine) and verifies each clip
-by transcribing it with faster-whisper ``small`` and ``medium`` — a clip
-over the word error rate, or with a word both listeners miss, is
-regenerated with ``seed + 1`` (at most three tries per clip, the last
-attempt kept), ``verify`` transcribes existing
-assets, ``preview`` writes the audio preview file, ``doctor`` checks the
-machine (an NVIDIA GPU, its VRAM readable, no model but the backend's
-holding GPU memory) plus the package (imports, models) at ``quick``
-depth, and, at ``full`` depth, the backend status, the default profile and
-each sidecar engine's install state.
+Four verbs on the runner SDK (``facet_runner_sdk``, copied into the environment at pull):
+``run`` narrates the clips through the backend (the piece's voice and engine — ``narradora`` on
+``voxcpm2``, or on ``omnivoice`` when the piece selects the approved narrator engine) and verifies
+each clip by transcribing it with faster-whisper ``small`` and ``medium`` — a clip over the word
+error rate, or with a word both listeners miss, is regenerated with ``seed + 1`` (at most three
+tries per clip, the last attempt kept), ``verify`` transcribes existing assets, ``preview`` writes
+the audio preview file, ``doctor`` checks the machine (an NVIDIA GPU, its VRAM readable, no model
+but the backend's holding GPU memory) plus the package (imports, models) at ``quick`` depth, and,
+at ``full`` depth, the backend status, the default profile and each sidecar engine's install state.
 
-The runner never reimplements the licence gate: an ``omnivoice`` piece whose
-CC-BY-NC terms are not recorded fails in the core with
-``license_not_accepted`` (exit 4), before the runner starts. Once ready, the
-run forwards that recorded acceptance to the backend's own Model Catalogue
+The runner never reimplements the licence gate: an ``omnivoice`` piece whose CC-BY-NC terms are
+not recorded fails in the core with ``license_not_accepted`` (exit 4), before the runner starts.
+Once ready, the run forwards that recorded acceptance to the backend's own Model Catalogue
 (``preflight``, two repos for ``omnivoice``) before any narration.
 
-This runner is a client of a facet-managed server: facet pulls VoiceStudio
-from its pinned ``uv.lock`` and starts it for each run, with its state
-under ``<FACET_HOME>/data/voicestudio/``. The base URL is
-``FACET_SERVER_URL`` (the managed server), else ``VOICESTUDIO_URL``, else
-``http://127.0.0.1:3900`` — the environment that ``facet run`` sets up
-reaches the runner untouched.
+This runner is a client of a facet-managed server: facet pulls VoiceStudio from its pinned
+``uv.lock`` and starts it for each run, with its state under ``<FACET_HOME>/data/voicestudio/``.
+The base URL is ``FACET_SERVER_URL`` (the managed server), else ``VOICESTUDIO_URL``, else
+``http://127.0.0.1:3900`` — the environment that ``facet run`` sets up reaches the runner untouched.
 
-Heavy imports go through ``importlib`` inside the functions: the verification
-side (``textnorm``) is stdlib-only, so a broken environment still lets the
-doctor report *which* import fails instead of dying on a top-level import.
+Heavy imports go through ``importlib`` inside the functions: the verification side (``textnorm``) is
+stdlib-only, so a broken environment still lets the doctor report *which* import fails instead of
+dying on a top-level import.
 """
 
 from __future__ import annotations
@@ -52,6 +45,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import clipcache
+import lexicon
 import preflight
 import suspect
 from facet_lib import textnorm  # noqa: E402  (path insert must run first)
@@ -204,7 +198,12 @@ def _clips(params: dict[str, Any]) -> list[dict[str, Any]]:
         "cache": bool(params.get("cache", True)),
         "accepted": suspect.accepted_words(params.get("accepted-words", [])),
     }
-    return [_clip(word, piece) for word in params.get("clip", [])]
+    entries = lexicon.load(piece["voice"])
+    lexicon.check(lexicon.words(params.get("lexicon-words", [])), entries, piece["voice"])
+    clips = [_clip(word, piece) for word in params.get("clip", [])]
+    for clip in clips:
+        clip["text"] = lexicon.apply(clip["text"], entries)
+    return clips
 
 
 def _speak_body(clip: dict[str, Any], seed: int | None) -> dict[str, Any]:

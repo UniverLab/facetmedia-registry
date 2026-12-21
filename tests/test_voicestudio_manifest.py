@@ -453,9 +453,11 @@ def test_the_skill_teaches_the_managed_backend() -> None:
         ("num-step", True),
         ("guidance-scale", True),
         ("cache", True),
+        ("accepted-words", True),
+        ("lexicon-words", True),
     ],
 )
-def test_the_piece_inputs_are_exactly_the_four(input_name: str, present: bool) -> None:
+def test_the_piece_inputs_are_the_declared_set(input_name: str, present: bool) -> None:
     assert (input_name in INPUTS) is present
 
 
@@ -639,6 +641,18 @@ def test_accepted_words_is_an_optional_string_list(capability: str) -> None:
     assert accepted["required"] is False
     assert accepted["items"] == {"type": "string"}
     assert "suspect" in accepted["description"]
+
+
+@pytest.mark.parametrize("capability", ["speak", "clone"])
+def test_lexicon_words_is_an_optional_string_list(capability: str) -> None:
+    """Both narrating capabilities take the words spelled as spoken."""
+    inputs = MANIFEST["capabilities"][capability]["inputs"]
+    declared = inputs["lexicon-words"]
+    assert declared["type"] == "array"
+    assert declared["required"] is False
+    assert declared["items"] == {"type": "string"}
+    assert "lexicon" in declared["description"]
+    assert "invalid_input" in declared["description"]
 
 
 def test_the_readme_names_the_second_listener() -> None:
