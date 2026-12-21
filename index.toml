@@ -47,6 +47,9 @@ name = "deck"
 name = "acestep"
 
 [[packages]]
+name = "markitdown"
+
+[[packages]]
 name = "moss"
 
 [[packages]]

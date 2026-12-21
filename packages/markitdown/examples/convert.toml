@@ -1,0 +1,5 @@
+capability = "markitdown.convert"
+
+[inputs]
+source = "report.docx"
+name = "report"
