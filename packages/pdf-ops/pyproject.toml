@@ -1,7 +1,7 @@
 [project]
 name = "facet-pdf-ops"
-version = "0.1.0"
-description = "Deterministic CPU PDF manipulation with pikepdf and pypdfium2: merge, split, compress, and rasterize."
+version = "0.2.0"
+description = "Deterministic CPU PDF manipulation with pikepdf and pypdfium2: merge, split, compress, rasterize, and sign."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

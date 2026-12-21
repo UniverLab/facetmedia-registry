@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import math
 import re
 import tempfile
 import tomllib
@@ -282,11 +283,128 @@ def _run_rasterize(
         doc.close()
 
 
+def _finite_number(value: object, field: str) -> float:
+    """Return a finite number input or fail with a clear error."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"sign: {field} must be a number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"sign: {field} must be a finite number")
+    return number
+
+
+def _sign_page(value: object) -> int:
+    """Return the 1-based page number or fail."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("sign: page must be an integer >= 1")
+    return value
+
+
+def _load_signature(path: Path) -> Any:
+    """Open a signature image as RGBA or fail with invalid_input."""
+    try:
+        image_mod = _pil_image()
+        with image_mod.open(path) as img:
+            img.load()
+            return img.convert("RGBA")
+    except Exception as exc:
+        raise ValueError(f"sign: signature image is not readable: {exc}") from exc
+
+
+def _page_box(page: Any) -> tuple[float, float]:
+    """Return a page's mediabox width and height in points."""
+    mediabox = page.mediabox
+    return float(mediabox[2]) - float(mediabox[0]), float(mediabox[3]) - float(mediabox[1])
+
+
+def _stamp_signature(
+    pikepdf: Any,
+    target: Any,
+    rgba: Any,
+    position: tuple[float, float],
+    scale: float,
+) -> None:
+    """Stamp a signature image onto a PDF page."""
+    pw, ph = _page_box(target)
+    x, y = position
+    width_px, height_px = rgba.size
+    w2 = width_px * scale
+    h2 = height_px * scale
+    if x < 0 or y < 0 or x + w2 > pw or y + h2 > ph:
+        raise ValueError("sign: signature position is outside the page")
+    overlay = pikepdf.Pdf.new()
+    overlay.add_blank_page(page_size=(pw, ph))
+    overlay_page = overlay.pages[0]
+    image_stream = overlay.make_stream(rgba.convert("RGB").tobytes())
+    image_stream[pikepdf.Name.Type] = pikepdf.Name.XObject
+    image_stream[pikepdf.Name.Subtype] = pikepdf.Name.Image
+    image_stream[pikepdf.Name.Width] = width_px
+    image_stream[pikepdf.Name.Height] = height_px
+    image_stream[pikepdf.Name.ColorSpace] = pikepdf.Name.DeviceRGB
+    image_stream[pikepdf.Name.BitsPerComponent] = 8
+    alpha = rgba.split()[-1]
+    if alpha.getextrema() != (255, 255):
+        smask = overlay.make_stream(alpha.tobytes())
+        smask[pikepdf.Name.Type] = pikepdf.Name.XObject
+        smask[pikepdf.Name.Subtype] = pikepdf.Name.Image
+        smask[pikepdf.Name.Width] = width_px
+        smask[pikepdf.Name.Height] = height_px
+        smask[pikepdf.Name.ColorSpace] = pikepdf.Name.DeviceGray
+        smask[pikepdf.Name.BitsPerComponent] = 8
+        image_stream[pikepdf.Name.SMask] = smask
+    name = overlay_page.add_resource(image_stream, pikepdf.Name.XObject, prefix="Im")
+    content = f"q {w2:.6f} 0 0 {h2:.6f} {x:.6f} {y:.6f} cm {name} Do Q\n".encode()
+    overlay_page.Contents = overlay.make_stream(content)
+    target.add_overlay(overlay_page)
+
+
+def _run_sign(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list[dict[str, Any]]:
+    """Stamp a signature image onto one PDF page at a given position."""
+    source = _resolve_path(piece_dir, params.get("pdf"))
+    if not source.is_file():
+        raise ValueError(f"sign: {source} is not a file")
+    signature_path = _resolve_path(piece_dir, params.get("signature"))
+    if not signature_path.is_file():
+        raise ValueError(f"sign: {signature_path} is not a file")
+    name = _checked_name(params)
+    page_number = _sign_page(params.get("page"))
+    x = _finite_number(params.get("x"), "x")
+    y = _finite_number(params.get("y"), "y")
+    scale = _finite_number(params.get("scale"), "scale")
+    if scale <= 0:
+        raise ValueError("sign: scale must be greater than 0")
+    rgba = _load_signature(signature_path)
+
+    pikepdf = _pikepdf()
+    with pikepdf.open(source) as pdf:
+        if page_number > len(pdf.pages):
+            raise ValueError(f"sign: page {page_number} is outside 1-{len(pdf.pages)}")
+        target = pdf.pages[page_number - 1]
+        _stamp_signature(pikepdf, target, rgba, (x, y), scale)
+        out = out_dir / f"{name}.pdf"
+        count = len(pdf.pages)
+        pdf.save(out, linearize=True)
+
+    properties = {"page_count": count, "signed_page": page_number}
+    resolved = {
+        "pdf": str(source),
+        "signature": str(signature_path),
+        "page": page_number,
+        "x": x,
+        "y": y,
+        "scale": scale,
+        "name": name,
+    }
+    inputs = [source, signature_path]
+    return [_asset(name, out.name, "document", MIME["pdf"], properties, resolved, inputs)]
+
+
 CAPABILITY_VERBS: dict[str, Callable[[Mapping[str, Any], Path, Path], list[dict[str, Any]]]] = {
     "merge": _run_merge,
     "split": _run_split,
     "compress": _run_compress,
     "rasterize": _run_rasterize,
+    "sign": _run_sign,
 }
 
 
@@ -312,7 +430,7 @@ def _expected_pages(cap: str, params: Mapping[str, Any], piece_dir: Path) -> int
     total = _page_count(source)
     if cap == "split":
         return len(_parse_pages(str(params.get("pages")), total))
-    if cap == "compress":
+    if cap in ("compress", "sign"):
         return total
     raise ValueError(f"{cap}: no document verifier for this capability")
 

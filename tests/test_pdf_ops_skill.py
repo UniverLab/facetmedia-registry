@@ -16,7 +16,13 @@ PACKAGE = ROOT / "packages" / "pdf-ops"
 SKILL = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
 SOURCES = (PACKAGE / "skill" / "references" / "sources.md").read_text(encoding="utf-8")
 HEADINGS = ("## When to use", "## Pieces", "## Judging the result", "## Pitfalls")
-CAPABILITIES = ("pdf-ops.merge", "pdf-ops.split", "pdf-ops.compress", "pdf-ops.rasterize")
+CAPABILITIES = (
+    "pdf-ops.merge",
+    "pdf-ops.split",
+    "pdf-ops.compress",
+    "pdf-ops.rasterize",
+    "pdf-ops.sign",
+)
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
 
@@ -57,6 +63,12 @@ def test_the_skill_teaches_tables_not_strings_and_page_rules() -> None:
     assert "150" in body
     assert "72" in body
     assert "300" in body
+    assert "signature" in body
+    assert "scale" in body
+    assert "x" in body
+    assert "y" in body
+    assert "invalid_input" in body
+    assert "outside the page" in body.lower() or "outside page" in body.lower()
 
 
 def test_the_sources_table_names_each_dependency_licence() -> None:

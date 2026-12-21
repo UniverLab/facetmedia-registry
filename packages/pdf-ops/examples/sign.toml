@@ -1,0 +1,10 @@
+capability = "pdf-ops.sign"
+
+[inputs]
+pdf = "doc.pdf"
+signature = "signature.png"
+page = 1
+x = 72
+y = 72
+scale = 0.25
+name = "signed-doc"

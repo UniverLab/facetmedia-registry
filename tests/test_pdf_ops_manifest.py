@@ -32,7 +32,7 @@ DPI_MAX = 300
 
 def test_the_package_is_a_cpu_python_env_with_pdf_tooling() -> None:
     assert MANIFEST["name"] == "pdf-ops"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "text"
@@ -83,8 +83,8 @@ def test_the_root_readme_lists_the_package_under_text() -> None:
 
 
 def test_the_four_capabilities_have_kinds_and_viewers() -> None:
-    assert set(CAPABILITIES) == {"merge", "split", "compress", "rasterize"}
-    for name in ("merge", "split", "compress"):
+    assert set(CAPABILITIES) == {"merge", "split", "compress", "rasterize", "sign"}
+    for name in ("merge", "split", "compress", "sign"):
         assert CAPABILITIES[name]["kind"] == "document"
         assert CAPABILITIES[name]["preview"] == {"viewer": "document"}
     assert CAPABILITIES["rasterize"]["kind"] == "image"
@@ -153,3 +153,31 @@ def test_rasterize_renders_at_a_bounded_dpi_with_optional_pages() -> None:
     assert dpi["default"] == DPI_DEFAULT
     assert dpi["min"] == DPI_MIN
     assert dpi["max"] == DPI_MAX
+
+
+def test_sign_takes_pdf_signature_page_xy_scale_name() -> None:
+    capability = CAPABILITIES["sign"]
+    assert capability["kind"] == "document"
+    assert capability["preview"] == {"viewer": "document"}
+    assert capability["summary"].strip()
+    assert capability["i18n"]["es"]["summary"].strip()
+
+    assert _field("sign", "pdf")["type"] == "path"
+    assert _field("sign", "pdf")["required"] is True
+    assert _field("sign", "signature")["type"] == "path"
+    assert _field("sign", "signature")["required"] is True
+
+    page = _field("sign", "page")
+    assert page["type"] == "integer"
+    assert page["required"] is True
+    assert page["min"] == 1
+
+    for coord in ("x", "y", "scale"):
+        field = _field("sign", coord)
+        assert field["type"] == "number"
+        assert field["required"] is True
+
+    name = _field("sign", "name")
+    assert name["type"] == "string"
+    assert name["required"] is True
+    assert name["pattern"] == NAME_PATTERN.pattern

@@ -1,6 +1,6 @@
 ---
 name: pdf-ops
-description: Deterministic CPU PDF merge, split, compress, and rasterize with pikepdf and pypdfium2 — combine PDFs, extract pages, linearize, and render PNGs.
+description: Deterministic CPU PDF merge, split, compress, rasterize, and sign with pikepdf and pypdfium2 — combine, extract, linearize, render PNGs, stamp signatures.
 ---
 # pdf-ops
 
@@ -11,6 +11,7 @@ description: Deterministic CPU PDF merge, split, compress, and rasterize with pi
 - `pdf-ops.split` extracts a page selection into `<name>.pdf`.
 - `pdf-ops.compress` recompresses streams and linearizes into `<name>.pdf`.
 - `pdf-ops.rasterize` renders pages into `<name>-page-01.png`, etc.
+- `pdf-ops.sign` stamps a signature image onto one page of a PDF.
 
 ## When to use
 
@@ -18,9 +19,10 @@ description: Deterministic CPU PDF merge, split, compress, and rasterize with pi
   images — and nothing heavier: no OCR, no text reflow, no generation.
 - When a reviewer must look at a PDF: `rasterize` at 150 dpi gives
   readable page PNGs the image viewer shows inline.
+- When a PDF needs a visible signature stamp at a known position.
 - When the work is heavier — scanned-page OCR, layout analysis, form
   filling — leave it to a dedicated document package; `pdf-ops` only
-  moves, squeezes, and pictures pages.
+  moves, squeezes, pictures, and stamps pages.
 
 ## Pieces
 
@@ -68,6 +70,25 @@ dpi = 150
 order. `pages` is optional (renders every page when omitted); `dpi`
 is an integer from 72 to 300, defaulting to 150.
 
+```toml
+capability = "pdf-ops.sign"
+
+[inputs]
+pdf = "doc.pdf"
+signature = "signature.png"
+page = 1
+x = 72
+y = 72
+scale = 0.25
+name = "signed-doc"
+```
+
+`sign` writes `<name>.pdf` with the signature image drawn on the given
+1-based `page`. `x` and `y` are the signature bottom-left corner in PDF
+points (origin at the page bottom-left). `scale` multiplies the image
+pixel size (`width_px * scale`, `height_px * scale` in points) and must
+be greater than 0.
+
 ## Judging the result
 
 `verify` re-opens every produced PDF with `pikepdf` and demands the
@@ -79,7 +100,9 @@ document kind's fields for each PDF — `page_count` plus per-page PNGs
 rendered at 150 dpi — and the image kind's fields for each rasterized
 PNG: `prompt` is `pdf-ops rasterize of <stem>`, `seed` 0 because the
 render is deterministic and the seed only labels the record, and
-`width`/`height` measured from the file.
+`width`/`height` measured from the file. For `sign` it re-opens the
+produced PDF and demands the same page count as the source; the signed
+PDF keeps selectable text and leaves other pages intact.
 
 ## Pitfalls
 
@@ -95,6 +118,11 @@ render is deterministic and the seed only labels the record, and
 - **Rasterize names carry the page.** The asset is
   `<name>-page-01.png` with 2 digits; a PDF with 100+ pages still
   numbers `100` plainly — sort by the numeric suffix, not the string.
+- **Sign coordinates are bottom-left PDF points.** `x` and `y` are
+  measured from the page bottom-left in points; `scale` is applied to
+  the signature image pixel size. A position outside the page, an
+  unreadable signature image, or a 1-based `page` outside the document
+  fails with `invalid_input`.
 
 Sources for these rules, with their licences, are in
 `skill/references/sources.md`.
