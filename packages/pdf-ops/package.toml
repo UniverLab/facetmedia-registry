@@ -222,3 +222,64 @@ description = "Asset base name; writes <name>.pdf."
 
 [capabilities.ocr.preview]
 viewer = "document"
+
+[capabilities.redact]
+summary = "Burn text or rectangular regions out of a PDF so the content is no longer recoverable"
+kind = "document"
+
+[capabilities.redact.i18n.es]
+summary = "Tacha textos o regiones de un PDF de forma irreversible para que el contenido no sea recuperable"
+
+[capabilities.redact.inputs.pdf]
+type = "path"
+required = true
+description = "Source PDF resolved relative to the piece file."
+
+[capabilities.redact.inputs.texts]
+type = "array"
+required = false
+description = "Text strings to burn wherever they occur (case-sensitive substring match); at least one of texts or rects is required."
+
+[capabilities.redact.inputs.texts.items]
+type = "string"
+description = "One text string to redact."
+
+[capabilities.redact.inputs.rects]
+type = "array"
+required = false
+description = "Rectangular regions to burn, in PDF points with the origin at the page bottom-left; at least one of texts or rects is required."
+
+[capabilities.redact.inputs.rects.items.page]
+type = "integer"
+required = true
+min = 1
+description = "1-based page number of the region."
+
+[capabilities.redact.inputs.rects.items.x]
+type = "number"
+required = true
+description = "Region bottom-left X position in PDF points."
+
+[capabilities.redact.inputs.rects.items.y]
+type = "number"
+required = true
+description = "Region bottom-left Y position in PDF points."
+
+[capabilities.redact.inputs.rects.items.w]
+type = "number"
+required = true
+description = "Region width in PDF points; must be greater than 0."
+
+[capabilities.redact.inputs.rects.items.h]
+type = "number"
+required = true
+description = "Region height in PDF points; must be greater than 0."
+
+[capabilities.redact.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.pdf."
+
+[capabilities.redact.preview]
+viewer = "document"

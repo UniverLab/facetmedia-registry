@@ -1,6 +1,6 @@
 ---
 name: pdf-ops
-description: Deterministic CPU PDF merge, split, compress, rasterize, sign and OCR — combine, extract, linearize, render PNGs, stamp signatures, transcribe scans.
+description: Deterministic CPU PDF merge, split, compress, rasterize, sign, redact and OCR — combine, extract, linearize, render PNGs, stamp signatures, burn text, transcribe scans.
 ---
 # pdf-ops
 
@@ -15,6 +15,8 @@ local `rapidocr-onnxruntime` model for OCR:
 - `pdf-ops.sign` stamps a signature image onto one page of a PDF.
 - `pdf-ops.ocr` overlays invisible OCR text on scanned pages into
   `<name>.pdf` so they read as searchable documents.
+- `pdf-ops.redact` burns text strings or rectangular regions out of a
+  PDF into `<name>.pdf` so the content is no longer recoverable.
 
 ## When to use
 
@@ -27,6 +29,10 @@ local `rapidocr-onnxruntime` model for OCR:
 - When a scanned PDF must read as text: `ocr` renders each page at
   300 dpi, runs the local OCR model (`eng` or `spa`), and writes the
   words back as invisible text aligned word by word over the image.
+- When text must leave a PDF for good: `redact` burns the strings or
+  regions so they extract as nothing and survive in no stream — a
+  black box drawn on top without rebuilding the page is not
+  redaction.
 - When the work is heavier — layout analysis, form filling — leave
   it to a dedicated document package; `pdf-ops` only moves,
   squeezes, pictures, stamps, and transcribes pages.
@@ -97,6 +103,26 @@ pixel size (`width_px * scale`, `height_px * scale` in points) and must
 be greater than 0.
 
 ```toml
+capability = "pdf-ops.redact"
+
+[inputs]
+pdf = "doc.pdf"
+texts = ["ALPHA", "BRAVO"]
+name = "redacted-doc"
+```
+
+`redact` writes `<name>.pdf` with the same page count as the source:
+every page holding a `texts` match or a `rects` region is rasterized
+at 150 dpi, painted black over each box, and rebuilt as an image-only
+page, so the burned content extracts as nothing and survives in no
+stream of the file. `texts` matches case-sensitive substrings wherever
+they occur; `rects` is an array of `{page, x, y, w, h}` tables in PDF
+points from the page bottom-left, with 1-based `page` and `w`/`h`
+greater than 0. At least one of `texts` or `rects` is required. Texts
+with no match are reported in `unmatched` and never fail the piece;
+only affected pages lose selectability, the rest keep their text.
+
+```toml
 capability = "pdf-ops.ocr"
 
 [inputs]
@@ -116,8 +142,8 @@ Spanish; anything else fails the piece.
 
 `verify` re-opens every produced PDF with `pikepdf` and demands the
 exact expected page count: the sum of the inputs for `merge`, the
-selection length for `split`, the input count for `compress` and
-`sign`, and the source count for `ocr`. A
+selection length for `split`, the input count for `compress`,
+`sign` and `redact`, and the source count for `ocr`. A
 wrong count fails. For `rasterize` it demands the expected PNG count
 with positive Pillow dimensions on each. `preview` writes the
 document kind's fields for each PDF — `page_count` plus per-page PNGs
@@ -128,7 +154,9 @@ render is deterministic and the seed only labels the record, and
 produced PDF and demands the same page count as the source; the signed
 PDF keeps selectable text and leaves other pages intact. For `ocr`
 it re-opens the produced PDF and demands the source page count; the
-visible content must extract as text.
+visible content must extract as text. For `redact` it re-opens the
+produced PDF and demands the source page count; the burned text must
+extract as nothing and appear in no stream of the file.
 
 ## Pitfalls
 
@@ -149,6 +177,10 @@ visible content must extract as text.
   the signature image pixel size. A position outside the page, an
   unreadable signature image, or a 1-based `page` outside the document
   fails with `invalid_input`.
+- **Redaction burns; it never fails on a miss.** A pattern with no
+  match lands in `unmatched` and the piece still passes — check that
+  list instead of retrying. Only pages holding a box are rebuilt as
+  images; the rest keep selectable text.
 - **OCR speaks `eng` or `spa`.** `lang` takes only those two codes;
   any other value fails with `invalid_input`. The model runs locally
   on CPU — no service, no download at piece time — and the output

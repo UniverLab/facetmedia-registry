@@ -33,6 +33,9 @@ IMAGE_PREVIEW_KEYS = set(IMAGE_SCHEMA["required"])
 #: The committed fixtures: a.pdf and b.pdf hold one page, doc.pdf holds two.
 SINGLE_PAGE_COUNT = 1
 DOUBLE_PAGE_COUNT = 2
+#: "ALPHA BRAVO" searched as two words yields one box each; one rect yields one box.
+TWO_TEXT_BOXES = 2
+ONE_RECT_BOX = 1
 
 STUB_SDK = """
 import json
@@ -610,3 +613,110 @@ def test_ocr_bad_lang_fails(tmp_path: Path) -> None:
     assert done.returncode != 0
     combined = (done.stderr or "") + (done.stdout or "")
     assert "lang" in combined.lower() or "invalid_input" in combined.lower()
+
+
+def _text_pdf(path: Path) -> None:
+    code = """
+from pikepdf import Dictionary, Name, Pdf
+import sys
+pdf = Pdf.new()
+pdf.add_blank_page(page_size=(612, 792))
+page = pdf.pages[-1]
+font = pdf.make_indirect(
+    Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+)
+page.Resources = Dictionary(Font=Dictionary(F1=font))
+content = b"BT /F1 24 Tf 72 700 Td (ALPHA BRAVO) Tj ET"
+page.Contents = pdf.make_stream(content)
+pdf.save(sys.argv[1])
+"""
+    proc = _run_pkg_python(code, str(path))
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_redact_removes_two_texts(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "secret.pdf"
+    _text_pdf(pdf_path)
+    inputs = {"pdf": str(pdf_path), "texts": ["ALPHA", "BRAVO"], "name": "redacted-doc"}
+    run_res = _invoke(tmp_path, "run", capability="pdf-ops.redact", inputs=inputs)
+    asset = run_res["assets"][0]
+    assert asset["kind"] == "document"
+    assert asset["file"] == "redacted-doc.pdf"
+    assert asset["properties"]["page_count"] == SINGLE_PAGE_COUNT
+    assert asset["properties"]["redacted_boxes"] == TWO_TEXT_BOXES
+    assert asset["properties"]["unmatched"] == []
+    out_file = tmp_path / "out" / asset["file"]
+    assert out_file.is_file()
+
+    texts = _page_texts(out_file)
+    assert len(texts) == SINGLE_PAGE_COUNT
+    assert "ALPHA" not in texts[0]
+    assert "BRAVO" not in texts[0]
+    raw = out_file.read_bytes()
+    assert b"ALPHA" not in raw
+    assert b"BRAVO" not in raw
+
+    ver_res = _invoke(
+        tmp_path, "verify", capability="pdf-ops.redact", inputs=inputs, assets=[out_file]
+    )
+    assert ver_res["assets"][0]["passed"] is True
+
+    prev_res = _invoke(
+        tmp_path, "preview", capability="pdf-ops.redact", inputs=inputs, assets=[out_file]
+    )
+    preview_data = json.loads((tmp_path / "out" / prev_res["assets"][0]["preview"]).read_text())
+    assert preview_data["kind"] == "document"
+    assert preview_data["page_count"] == SINGLE_PAGE_COUNT
+
+
+def test_redact_unmatched_warns(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "secret.pdf"
+    _text_pdf(pdf_path)
+    inputs = {"pdf": str(pdf_path), "texts": ["NOEXISTE"], "name": "redacted-doc"}
+    run_res = _invoke(tmp_path, "run", capability="pdf-ops.redact", inputs=inputs)
+    asset = run_res["assets"][0]
+    assert asset["properties"]["page_count"] == SINGLE_PAGE_COUNT
+    assert asset["properties"]["unmatched"] == ["NOEXISTE"]
+    out_file = tmp_path / "out" / asset["file"]
+    assert out_file.is_file()
+
+    ver_res = _invoke(
+        tmp_path, "verify", capability="pdf-ops.redact", inputs=inputs, assets=[out_file]
+    )
+    assert ver_res["assets"][0]["passed"] is True
+
+
+def test_redact_rect_region(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "secret.pdf"
+    _text_pdf(pdf_path)
+    rect = {"page": 1, "x": 70, "y": 695, "w": 85, "h": 25}
+    inputs = {"pdf": str(pdf_path), "rects": [rect], "name": "redacted-doc"}
+    run_res = _invoke(tmp_path, "run", capability="pdf-ops.redact", inputs=inputs)
+    asset = run_res["assets"][0]
+    assert asset["properties"]["page_count"] == SINGLE_PAGE_COUNT
+    assert asset["properties"]["redacted_boxes"] == ONE_RECT_BOX
+    out_file = tmp_path / "out" / asset["file"]
+    assert out_file.is_file()
+
+    texts = _page_texts(out_file)
+    assert "ALPHA" not in texts[0]
+    assert b"ALPHA" not in out_file.read_bytes()
+
+    ver_res = _invoke(
+        tmp_path, "verify", capability="pdf-ops.redact", inputs=inputs, assets=[out_file]
+    )
+    assert ver_res["assets"][0]["passed"] is True
+
+
+def test_redact_needs_texts_or_rects(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "secret.pdf"
+    _text_pdf(pdf_path)
+    done = _run_raw(
+        tmp_path,
+        "run",
+        "pdf-ops.redact",
+        {"pdf": str(pdf_path), "name": "bad-redact"},
+    )
+    assert done.returncode != 0
+    combined = (done.stderr or "") + (done.stdout or "")
+    assert "texts" in combined.lower() or "invalid_input" in combined.lower()

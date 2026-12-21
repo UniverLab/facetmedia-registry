@@ -3,12 +3,12 @@
 The registry suite runs without the core, so the input contract is
 asserted as data: ``facet run`` validates pieces against these fields
 before the runner sees them. The package is a CPU python-env with
-pinned pikepdf, pypdfium2, Pillow and rapidocr-onnxruntime; its six
+pinned pikepdf, pypdfium2, Pillow and rapidocr-onnxruntime; its seven
 capabilities are ``pdf-ops.merge``, ``pdf-ops.split``,
-``pdf-ops.compress``, ``pdf-ops.sign`` and ``pdf-ops.ocr`` (document
-kind, document viewer) plus ``pdf-ops.rasterize`` (image kind, image
-viewer); and ``index.toml`` is the only way a package reaches the
-registry.
+``pdf-ops.compress``, ``pdf-ops.sign``, ``pdf-ops.ocr`` and
+``pdf-ops.redact`` (document kind, document viewer) plus
+``pdf-ops.rasterize`` (image kind, image viewer); and ``index.toml``
+is the only way a package reaches the registry.
 """
 
 from __future__ import annotations
@@ -86,9 +86,17 @@ def test_the_root_readme_lists_the_package_under_text() -> None:
     assert len(rows) == 1
 
 
-def test_the_six_capabilities_have_kinds_and_viewers() -> None:
-    assert set(CAPABILITIES) == {"merge", "split", "compress", "rasterize", "sign", "ocr"}
-    for name in ("merge", "split", "compress", "sign", "ocr"):
+def test_the_seven_capabilities_have_kinds_and_viewers() -> None:
+    assert set(CAPABILITIES) == {
+        "merge",
+        "split",
+        "compress",
+        "rasterize",
+        "sign",
+        "ocr",
+        "redact",
+    }
+    for name in ("merge", "split", "compress", "sign", "ocr", "redact"):
         assert CAPABILITIES[name]["kind"] == "document"
         assert CAPABILITIES[name]["preview"] == {"viewer": "document"}
     assert CAPABILITIES["rasterize"]["kind"] == "image"
@@ -203,6 +211,35 @@ def test_ocr_takes_a_pdf_a_lang_and_a_name() -> None:
     assert lang["required"] is True
 
     name = _field("ocr", "name")
+    assert name["type"] == "string"
+    assert name["required"] is True
+    assert name["pattern"] == NAME_PATTERN.pattern
+
+
+def test_redact_takes_pdf_texts_rects_and_a_name() -> None:
+    assert CAPABILITIES["redact"]["kind"] == "document"
+    assert CAPABILITIES["redact"]["preview"] == {"viewer": "document"}
+    assert CAPABILITIES["redact"]["summary"].strip()
+    assert CAPABILITIES["redact"]["i18n"]["es"]["summary"].strip()
+
+    assert set(CAPABILITIES["redact"]["inputs"]) == {"pdf", "texts", "rects", "name"}
+    assert _field("redact", "pdf")["type"] == "path"
+    assert _field("redact", "pdf")["required"] is True
+
+    texts = _field("redact", "texts")
+    assert texts["type"] == "array"
+    assert texts["required"] is False
+    assert _field("redact", "texts.items")["type"] == "string"
+
+    rects = _field("redact", "rects")
+    assert rects["type"] == "array"
+    assert rects["required"] is False
+    assert _field("redact", "rects.items.page")["type"] == "integer"
+    assert _field("redact", "rects.items.page")["min"] == 1
+    for coord in ("x", "y", "w", "h"):
+        assert _field("redact", f"rects.items.{coord}")["type"] == "number"
+
+    name = _field("redact", "name")
     assert name["type"] == "string"
     assert name["required"] is True
     assert name["pattern"] == NAME_PATTERN.pattern

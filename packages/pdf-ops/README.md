@@ -10,8 +10,10 @@ recompresses streams and linearizes into `<name>.pdf` for fast web
 viewing; `pdf-ops.rasterize` renders pages into `<name>-page-01.png`
 files at 72–300 dpi (default 150) for visual inspection;
 `pdf-ops.sign` stamps a signature image onto a page at a given
-bottom-left position in PDF points; `pdf-ops.ocr` overlays invisible
-OCR text on scanned pages into `<name>.pdf` (`eng` or `spa`).
+bottom-left position in PDF points; `pdf-ops.redact` burns text
+strings or rectangular regions out of a PDF irreversibly;
+`pdf-ops.ocr` overlays invisible OCR text on scanned pages into
+`<name>.pdf` (`eng` or `spa`).
 
 ## When to use
 
@@ -47,8 +49,12 @@ plus `name`; `split` also takes `pages` (`1-3,5`, 1-based inclusive).
 150), writing `<name>-page-01.png` per page in order. `sign` takes
 `pdf`, `signature`, a 1-based `page`, `x`/`y` bottom-left coordinates
 in PDF points, `scale` (> 0, applied to image pixels), and `name`,
-writing `<name>.pdf`. `ocr` takes `pdf`, `lang` (`eng` or `spa`),
-and `name`, writing `<name>.pdf` with the same page count.
+writing `<name>.pdf`. `redact` takes `pdf`, `name`, and at least
+one of `texts` (case-sensitive substrings) or `rects` (`{page, x, y,
+w, h}` tables in PDF points), writing `<name>.pdf` with the same page
+count and the burned content in no stream. `ocr` takes `pdf`, `lang`
+(`eng` or `spa`), and `name`, writing `<name>.pdf` with the same page
+count.
 
 ```toml
 capability = "pdf-ops.ocr"
@@ -69,7 +75,10 @@ each. `preview` writes the document kind's fields per PDF
 (`page_count` plus per-page PNGs) and the image kind's fields per
 rasterized PNG. `sign` keeps the same page count and preserves
 selectable text; out-of-page coordinates or an unreadable signature
-fail with `invalid_input`. `ocr` keeps the same page count and makes
+fail with `invalid_input`. `redact` keeps the same page count while
+the burned text extracts as nothing and survives in no stream; texts
+with no match are reported in `unmatched` without failing. `ocr`
+keeps the same page count and makes
 the visible content extractable; an unsupported `lang` fails with
 `invalid_input`. `doctor` checks the four imports, and at
 `full` depth splits page 1 off a tiny 2-page PDF and rasterizes it to

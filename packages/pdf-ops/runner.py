@@ -1,9 +1,9 @@
 """The pdf-ops package runner: deterministic CPU PDF manipulation.
 
-Six verbs on the runner SDK (``facet_runner_sdk``, copied into the
+Seven verbs on the runner SDK (``facet_runner_sdk``, copied into the
 environment at pull): ``run`` executes ``merge``, ``split``, ``compress``,
-``rasterize``, ``sign`` or ``ocr`` with pikepdf and pypdfium2 (and the
-local RapidOCR model for ``ocr``); ``verify`` re-opens produced
+``rasterize``, ``sign``, ``ocr`` or ``redact`` with pikepdf and pypdfium2
+(and the local RapidOCR model for ``ocr``); ``verify`` re-opens produced
 PDFs with pikepdf and checks the exact expected page count, or checks the
 PNG count and Pillow dimensions for rasterize; ``preview`` writes the
 document preview shape (per-page PNGs rendered with pypdfium2) or the
@@ -407,6 +407,11 @@ def _ocr_layer() -> Any:
     return importlib.import_module("ocr_layer")
 
 
+def _redact() -> Any:
+    """Lazily import the beside-runner redaction helper like the OCR one."""
+    return importlib.import_module("redact")
+
+
 def _run_ocr(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list[dict[str, Any]]:
     """Overlay invisible local-OCR text on each page so scans read as searchable."""
     ocr = _ocr_layer()
@@ -442,6 +447,34 @@ def _run_ocr(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list[
     return [_asset(name, out.name, "document", MIME["pdf"], properties, resolved, [source])]
 
 
+def _run_redact(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list[dict[str, Any]]:
+    """Burn text strings and rectangular regions out of a PDF irreversibly."""
+    redact = _redact()
+    source = _resolve_path(piece_dir, params.get("pdf"))
+    if not source.is_file():
+        raise ValueError(f"redact: {source} is not a file")
+    name = _checked_name(params)
+    texts = redact.checked_texts(params.get("texts"))
+    rects = redact.checked_rects(params.get("rects"))
+    if not texts and not rects:
+        raise ValueError("redact: one of texts or rects is required")
+    out = out_dir / f"{name}.pdf"
+    page_count = _page_count(source)
+    parsed = redact.parse_rects(rects, page_count)
+    redacted, unmatched = redact.burn_pages(
+        _pikepdf(), _pypdfium2(), source, out, texts, parsed, DEFAULT_DPI
+    )
+    properties = {
+        "page_count": page_count,
+        "redacted_boxes": redacted,
+        "unmatched": unmatched,
+    }
+    resolved = {"pdf": str(source), "texts": texts, "name": name}
+    if rects:
+        resolved["rects"] = [{k: v for k, v in item.items()} for item in rects]
+    return [_asset(name, out.name, "document", MIME["pdf"], properties, resolved, [source])]
+
+
 CAPABILITY_VERBS: dict[str, Callable[[Mapping[str, Any], Path, Path], list[dict[str, Any]]]] = {
     "merge": _run_merge,
     "split": _run_split,
@@ -449,6 +482,7 @@ CAPABILITY_VERBS: dict[str, Callable[[Mapping[str, Any], Path, Path], list[dict[
     "rasterize": _run_rasterize,
     "sign": _run_sign,
     "ocr": _run_ocr,
+    "redact": _run_redact,
 }
 
 
@@ -474,7 +508,7 @@ def _expected_pages(cap: str, params: Mapping[str, Any], piece_dir: Path) -> int
     total = _page_count(source)
     if cap == "split":
         return len(_parse_pages(str(params.get("pages")), total))
-    if cap in ("compress", "sign", "ocr"):
+    if cap in ("compress", "sign", "ocr", "redact"):
         return total
     raise ValueError(f"{cap}: no document verifier for this capability")
 

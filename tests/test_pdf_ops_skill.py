@@ -1,4 +1,4 @@
-"""The pdf-ops skill teaches the six capabilities and their decided rules.
+"""The pdf-ops skill teaches the seven capabilities and their decided rules.
 
 The skill is the only place an agent learns the package, so these tests
 pin what a person reads: the front matter and the four headings the core
@@ -23,6 +23,7 @@ CAPABILITIES = (
     "pdf-ops.rasterize",
     "pdf-ops.sign",
     "pdf-ops.ocr",
+    "pdf-ops.redact",
 )
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
@@ -51,10 +52,18 @@ def test_the_four_headings_appear_in_order() -> None:
     assert positions == sorted(positions)
 
 
-def test_the_skill_names_all_six_capabilities() -> None:
+def test_the_skill_names_all_seven_capabilities() -> None:
     body = _body()
     for capability in CAPABILITIES:
         assert capability in body
+
+
+def test_the_skill_teaches_the_redact_piece_and_its_judging() -> None:
+    body = _body()
+    assert 'capability = "pdf-ops.redact"' in body
+    assert "texts" in body
+    assert "rects" in body
+    assert "unmatched" in body
 
 
 def test_the_skill_teaches_tables_not_strings_and_page_rules() -> None:
