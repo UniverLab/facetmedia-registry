@@ -22,7 +22,7 @@ runner writes uses the whisper segment shape, so the two compare.
 | `script` | string | — | — | plain-text narration, at most 2000 chars; either this with `media`, or `segments` |
 | `segments` | array | — | — | `[{text, media}]` per-segment narration with its own visual; either this, or `script` with `media` |
 | `narration` | path | yes | — | voice track built by voicestudio or kokoro; its duration sets the short's length |
-| `media` | array | — | — | visuals for a plain-text script, incl. stock-fetch assets; equal-duration slices |
+| `media` | array | — | — | visuals for a plain-text script, incl. stock-fetch assets and stock proxies; equal-duration slices |
 | `music` | path | — | — | optional music bed, looped under the narration and ducked by `duck-db` |
 | `duck-db` | number | — | `-12` | -30–0 dB the bed drops while the narration sounds |
 | `name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; writes `<name>.mp4`, `.jpg`, `.srt`, `.words.json`, `.facet.json` |
@@ -35,7 +35,12 @@ A script past 2000 characters is refused with `E_SHORT_TOO_LONG`.
 1080x1920, its duration matches the narration within 0.2 s, it carries
 an audio stream, and the `<name>.jpg` cover plus the `<name>.facet.json`
 record sit beside it with the record's tool version and sha256 matching
-the render. `preview` writes the video schema's fields per asset
+the render. Media may be stock proxies: editing cuts with the
+lightweight file, and only the render resolves each proxy to the heavy
+file its ficha names, failing when the heavy is missing or its origin
+(`provider`, `remote_id`) differs — origin, never bytes. `verify`
+propagates the stock fichas beside the media into its metrics and
+fails a proxy whose heavy would not resolve. `preview` writes the video schema's fields per asset
 (`prompt` is `render video <name>`, `seed` is 0). `doctor` checks the
 FFmpeg binary plus the NumPy, soundfile and Pillow imports at `quick`
 depth, and renders plus verifies a 2 s synthetic short in a temp dir

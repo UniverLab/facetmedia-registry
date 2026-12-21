@@ -66,6 +66,31 @@ fourth. `page-url` defaults to the file URL when the fetch skips search.
 `provenance` (provider, remote id, page URL, capability) and `license`
 (SPDX id, commercial use, accepted-by).
 
+`stock.proxy` downloads the lightweight edit file instead of the heavy
+one — 720p video, sample image — and writes `<stem>.proxy.<ext>` with
+`<proxy>.facet.json` carrying the intact license plus the heavy URL:
+
+```toml
+capability = "stock.proxy"
+
+[inputs]
+provider = "pexels"
+remote-id = "3129671"
+url = "https://videos.pexels.com/video-files/3129671/3129671-sd_960_540_25fps.mp4"
+heavy-url = "https://videos.pexels.com/video-files/3129671/3129671-hd_1920_1080_25fps.mp4"
+page-url = "https://www.pexels.com/video/3129671/"
+commercial = true
+accepted-by = "jheison"
+```
+
+Copy `url` from the hit's `proxy_url` and `heavy-url` from the same
+hit's `file_url`. Every search hit carries both URLs: `file_url` is the
+heavy file for the final render, `proxy_url` the light file for editing.
+The proxy ficha records `capability = "stock.proxy"`, `heavy_url` and
+`proxy = true` with the same license shape as a fetch. Only download the
+heavy file at the final render: it resolves each proxy through its ficha
+and fails when the heavy is missing or its origin differs.
+
 The bundled `examples/search.toml` and `examples/fetch.toml` are the same
 shape with dummy ids; dry-run them with
 `facet run search.toml --dry-run`.

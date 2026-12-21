@@ -21,7 +21,10 @@ use it for B-roll without losing provenance.
 | `commercial` | boolean | no | `false` | Refuse hits whose license forbids commercial use, naming the license |
 
 `run` answers `results` (each with `provider`, `id`, `page_url`,
-`file_url`, `width`/`height` or `duration`, and `license`) plus `count`.
+`file_url`, `proxy_url`, `width`/`height` or `duration`, and `license`)
+plus `count`. `proxy_url` is the lightweight file for the edit bench —
+the richest MP4 at most 720p, else the smallest, or the sample image —
+while `file_url` stays the heavy file the final render resolves to.
 The orientation passes through to Pexels as-is and maps to Pixabay's
 `horizontal`/`vertical` vocabulary for images; Pixabay video search takes
 no orientation, so it is unfiltered there.
@@ -51,6 +54,29 @@ directory with the use, the checks and the time, as the audit trail. The
 commercial flag fails closed: a file URL on no host the provider licenses
 carries the unknown license, which forbids commercial use, so
 `commercial = true` refuses it naming `LicenseRef-Stock-Unknown-License`.
+
+`stock.proxy` — download a lightweight editing proxy:
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `provider` | string | yes | — | `pexels` or `pixabay` |
+| `remote-id` | string | yes | — | The provider's id, copied from the search hit |
+| `url` | string | yes | — | The lightweight file URL, copied from the hit's `proxy_url` |
+| `heavy-url` | string | no | `""` | The heavy file URL, copied from the hit's `file_url`; recorded in the ficha for the final render |
+| `page-url` | string | no | file URL | The provider page to credit; copy it from the search hit |
+| `commercial` | boolean | no | `false` | Refuse the file when its license forbids commercial use, naming the license |
+| `accepted-by` | string | yes | — | Who accepted the license for this proxy |
+
+`run` writes `<stem>.proxy.<ext>` into the output directory and
+`<proxy>.facet.json` beside it: `sha256` of the proxy bytes, `provenance`
+with `provider`, `remote_id`, `page_url`, `capability = "stock.proxy"` and
+`heavy_url`, `license` with the same shape as a fetch ficha, and
+`proxy = true`. The licence check is the same fail-closed one as the
+fetch, and `verify` re-checks the proxy record the same way. The heavy
+file itself is only downloaded at the final render, which resolves each
+proxy through its ficha and fails when the heavy is missing or its
+origin (`provider`, `remote_id`) differs — the comparison is of origin,
+never of bytes, because the proxy is lightweight by definition.
 
 ## Keys and authentication
 

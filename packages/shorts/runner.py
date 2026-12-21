@@ -32,6 +32,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import proxy_resolve
 from facet_runner_sdk import Request, Runner
 
 runner = Runner()
@@ -291,6 +292,7 @@ def _resolve(params: dict[str, Any], piece_dir: Path) -> Spec:
         texts = (total,)
         visuals = tuple(_check_file(piece_dir, raw, "media") for raw in (params.get("media") or []))
         segmented = False
+    visuals = tuple(proxy_resolve._require_heavy(visual, piece_dir) for visual in visuals)
     music_raw = params.get("music")
     music = _check_file(piece_dir, music_raw, "music") if music_raw else None
     name = str(params["name"])
@@ -421,6 +423,7 @@ def _narration_duration(spec: Spec) -> float:
 
 def _segment_clip(visual: Path, seg_s: float, dest: Path) -> None:
     """One 1080x1920 clip of exact length: stills loop, videos loop around."""
+    visual = proxy_resolve._require_heavy(visual, visual.parent)
     props = _probe(visual)
     if props.get("duration_s") and props.get("video_codec"):
         loops = max(1, int(seg_s / float(props["duration_s"])) + 1)
@@ -670,6 +673,19 @@ def run(req: Request) -> dict[str, Any]:
     return {"tool": _tool(), "assets": _render(dict(req.inputs), req.out_dir, req.piece_dir)}
 
 
+def _piece_visuals(params: Mapping[str, Any], piece_dir: Path) -> list[Path]:
+    """The piece's media resolved against the piece dir; empty when unreadable."""
+    try:
+        pairs = _read_texts(params)
+    except ValueError:
+        return []
+    raws: list[Any] = [raw for _text, raw in pairs if raw is not None]
+    if not raws:
+        media = params.get("media") or []
+        raws = list(media) if isinstance(media, list) else []
+    return [_resolve_path(piece_dir, raw) for raw in raws]
+
+
 def _verify_asset(path: Path, params: Mapping[str, Any], piece_dir: Path) -> dict[str, Any]:
     """Verify one MP4: size, canvas, duration, audio stream, cover, record."""
     size = path.stat().st_size if path.is_file() else 0
@@ -697,6 +713,10 @@ def _verify_asset(path: Path, params: Mapping[str, Any], piece_dir: Path) -> dic
         cover_ok = cover.is_file() and cover.stat().st_size > 0
         record_path = path.parent / f"{stem.name}.facet.json"
         record_ok = _record_matches(record_path, path)
+        visuals = _piece_visuals(params, piece_dir)
+        fichas = proxy_resolve._collect_fichas(visuals)
+        for visual in visuals:
+            proxy_resolve._require_heavy(visual, piece_dir)
         passed = bool(duration_ok and dims_ok and audio_ok and cover_ok and record_ok)
         metrics: dict[str, Any] = {
             "bytes": size,
@@ -707,6 +727,7 @@ def _verify_asset(path: Path, params: Mapping[str, Any], piece_dir: Path) -> dic
             "audio_codec": props.get("audio_codec"),
             "cover": cover_ok,
             "record": record_ok,
+            "fichas": fichas,
         }
     except Exception as exc:  # verify reports failure instead of crashing
         return {

@@ -41,11 +41,11 @@ def _inputs(req: Request) -> dict[str, Any]:
 
 def _capability(req: Request) -> str:
     capability = str(req.capability or "")
-    if capability not in ("stock.search", "stock.fetch"):
-        raise ValueError(f"unknown capability {capability!r}: expected stock.search or stock.fetch")
-    if capability == "stock.search":
-        return capability
-    return "stock.fetch"
+    if capability not in ("stock.search", "stock.fetch", "stock.proxy"):
+        raise ValueError(
+            f"unknown capability {capability!r}: expected stock.search, stock.fetch or stock.proxy"
+        )
+    return capability
 
 
 def _query(inputs: dict[str, Any]) -> str:
@@ -124,6 +124,18 @@ def _accepted_by(inputs: dict[str, Any]) -> str:
     return accepted_by
 
 
+def _heavy_url(inputs: dict[str, Any]) -> str:
+    """The heavy file URL the proxy stands in for, recorded in the ficha.
+
+    Optional: empty when the piece only edits, and the final render then
+    fails naming the missing heavy instead of guessing it.
+    """
+    heavy = inputs.get("heavy-url", "")
+    if not isinstance(heavy, str):
+        raise ValueError("heavy-url must be a string")
+    return heavy
+
+
 def _search_keys() -> tuple[str, str]:
     """Both catalogue keys; the first absence fails naming its variable."""
     return secret("pexels-api-key"), secret("pixabay-api-key")
@@ -171,6 +183,15 @@ def _asset_name(url: str, remote_id: str) -> str:
     return stem
 
 
+def _proxy_name(url: str, remote_id: str) -> str:
+    """The file name for a proxy download: the asset stem plus ``.proxy``."""
+    base = _asset_name(url, remote_id)
+    stem, dot, ext = base.rpartition(".")
+    if not dot or not stem:
+        return f"{base}.proxy.bin"
+    return f"{stem}.proxy.{ext}"
+
+
 def _page_url(inputs: dict[str, Any], url: str) -> str:
     """The provider page to credit: the piece's, or the file URL itself."""
     page_url = inputs.get("page-url")
@@ -189,8 +210,13 @@ def _write_record(
     provenance: dict[str, Any],
     license_entry: dict[str, Any],
     accepted_by: str,
+    proxy: bool = False,
 ) -> str:
-    """The asset's record beside it: sha256, provenance, licence, created."""
+    """The asset's record beside it: sha256, provenance, licence, created.
+
+    A proxy record carries the same licence shape plus ``proxy: true``, so
+    the edit bench never loses the ficha the heavy file arrived with.
+    """
     record = {
         "sha256": digest,
         "provenance": provenance,
@@ -203,6 +229,8 @@ def _write_record(
         },
         "created": _created(),
     }
+    if proxy:
+        record["proxy"] = True
     name = f"{asset.name}.facet.json"
     (asset.parent / name).write_text(
         json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
@@ -266,11 +294,58 @@ def _run_fetch(req: Request, inputs: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _run_proxy(req: Request, inputs: dict[str, Any]) -> dict[str, Any]:
+    """Download a lightweight proxy and write its ficha with the heavy URL.
+
+    The ``url`` input is the lightweight file (the hit's ``proxy_url``); the
+    ``heavy-url`` input names the heavy file the final render resolves to.
+    The licence check is the same fail-closed one as the fetch.
+    """
+    provider = _provider(inputs)
+    remote_id = _remote_id(inputs)
+    url = _url(inputs)
+    heavy = _heavy_url(inputs)
+    commercial = _commercial(inputs)
+    accepted_by = _accepted_by(inputs)
+    license_entry = stock_client.license_for(provider, url=url)
+    try:
+        stock_client.check_commercial(license_entry, commercial)
+    except StockError as exc:
+        raise ValueError(f"proxy refused: {exc}") from exc
+    key = _provider_key(provider)
+    try:
+        data = stock_client.fetch_bytes(url, key)
+    except StockError as exc:
+        raise ValueError(f"proxy failed: {exc}") from exc
+    name = _proxy_name(url, remote_id)
+    asset = req.out_dir / name
+    asset.write_bytes(data)
+    digest = _sha256_bytes(data)
+    provenance = {
+        "provider": provider,
+        "remote_id": remote_id,
+        "page_url": _page_url(inputs, url),
+        "capability": "stock.proxy",
+        "heavy_url": heavy,
+    }
+    record_name = _write_record(asset, digest, provenance, license_entry, accepted_by, proxy=True)
+    return {
+        "tool": _tool(),
+        "assets": [{"file": name}],
+        "record": record_name,
+        "sha256": digest,
+        "license": license_entry,
+    }
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
     inputs = _inputs(req)
-    if _capability(req) == "stock.search":
+    capability = _capability(req)
+    if capability == "stock.search":
         return _run_search(req, inputs)
+    if capability == "stock.proxy":
+        return _run_proxy(req, inputs)
     return _run_fetch(req, inputs)
 
 
@@ -280,6 +355,11 @@ def _dry_post_text(inputs: dict[str, Any], capability: str) -> str:
         return (
             f"search stock {inputs.get('kind', 'video')} for "
             f"{inputs.get('query')!r} (page {inputs.get('page', 1)})"
+        )
+    if capability == "stock.proxy":
+        return (
+            f"fetch stock proxy {inputs.get('provider')}/{inputs.get('remote-id')} "
+            f"from {inputs.get('url')}"
         )
     return (
         f"fetch stock {inputs.get('provider')}/{inputs.get('remote-id')} from {inputs.get('url')}"
@@ -303,6 +383,8 @@ def dry_run(req: Request) -> dict[str, Any]:
         _url(inputs)
         _commercial(inputs)
         _accepted_by(inputs)
+        if capability == "stock.proxy":
+            _heavy_url(inputs)
         warnings = _missing([SECRET_NAMES[_provider(inputs)]])
     post = {"text": _dry_post_text(inputs, capability), "media": [], "cost": None}
     return {"posts": [post], "warnings": warnings}

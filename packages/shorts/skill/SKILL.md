@@ -20,6 +20,10 @@ the static FFmpeg binary bundled by `imageio-ffmpeg` (`libx264`,
 - When **each line needs its own visual**: pass `segments` (a list of
   `{text, media}`) instead of `script` with `media`, never both — each
   segment keeps its visual over a word-count time slice.
+- When **media is still proxy-only**: pass the `stock.proxy` files as
+  `media` while cutting — only the final render resolves each proxy to
+  its heavy file through the proxy ficha, failing when the heavy is
+  missing or its origin differs.
 - When the short needs a **music bed**: pass `music` (looped under the
   narration) and set `duck-db` (default `-12`, the bed drops that far
   in dB while the narration sounds, same scale as `ffmpeg.mix`).

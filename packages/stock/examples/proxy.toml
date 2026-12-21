@@ -1,0 +1,15 @@
+# Fetch a lightweight editing proxy with its license recorded.
+# Dry-run only: facet run proxy.toml --dry-run sends nothing and touches no network.
+# The ids and URLs below are dummies: copy url from a stock.search hit's proxy_url
+# and heavy-url from the same hit's file_url, so the final render resolves
+# the proxy back to the heavy file it stands in for.
+capability = "stock.proxy"
+
+[inputs]
+provider = "pexels"
+remote-id = "3129671"
+url = "https://videos.pexels.com/video-files/3129671/3129671-sd_960_540_25fps.mp4"
+heavy-url = "https://videos.pexels.com/video-files/3129671/3129671-hd_1920_1080_25fps.mp4"
+page-url = "https://www.pexels.com/video/3129671/"
+commercial = true
+accepted-by = "jheison"

@@ -75,7 +75,7 @@ description = "The voice track resolved relative to the piece file, built by voi
 
 [capabilities.render.inputs.media]
 type = "array"
-description = "Visuals for a plain-text script, each an image or video resolved relative to the piece file (stock-fetch assets allowed); reframed to 1080x1920 by center crop and shown in equal-duration slices."
+description = "Visuals for a plain-text script, each an image or video resolved relative to the piece file (stock-fetch assets allowed); stock proxies resolve to their heavy file at render through the proxy ficha. Reframed to 1080x1920 by center crop and shown in equal-duration slices."
 
 [capabilities.render.inputs.media.items]
 type = "path"

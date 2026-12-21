@@ -186,6 +186,35 @@ def _best_pexels_file(files: Any) -> dict[str, Any]:
     return best
 
 
+#: The widest proxy the edit bench pulls: 720p stays light while the heavy
+#: file waits for the final render.
+PROXY_VIDEO_MAX_WIDTH = 1280
+
+
+def _proxy_pexels_file(files: Any) -> dict[str, Any]:
+    """The lightweight MP4 rendition of a Pexels video, or an empty mapping.
+
+    The richest rendition at most 1280 wide; when every rendition is wider,
+    the smallest one, so the edit bench never pulls the heavy file.
+    """
+    best: dict[str, Any] = {}
+    smallest: dict[str, Any] = {}
+    for entry in files if isinstance(files, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("file_type") != "video/mp4" or not entry.get("link"):
+            continue
+        width = entry.get("width") if isinstance(entry.get("width"), int) else 0
+        small_width = smallest.get("width")
+        if not isinstance(small_width, int) or width < small_width:
+            smallest = entry
+        if width <= PROXY_VIDEO_MAX_WIDTH:
+            best_width = best.get("width") if isinstance(best.get("width"), int) else 0
+            if width >= best_width:
+                best = entry
+    return best or smallest
+
+
 def _pexels_photo_hit(item: dict[str, Any]) -> dict[str, Any]:
     """One Pexels photo as a hit: provider, id, URLs, dimensions, licence."""
     sources = item.get("src") if isinstance(item.get("src"), dict) else {}
@@ -195,6 +224,7 @@ def _pexels_photo_hit(item: dict[str, Any]) -> dict[str, Any]:
         "id": item.get("id"),
         "page_url": str(item.get("url") or ""),
         "file_url": file_url,
+        "proxy_url": _proxy_image_url(item),
         "width": item.get("width"),
         "height": item.get("height"),
         "duration": None,
@@ -206,11 +236,13 @@ def _pexels_video_hit(item: dict[str, Any]) -> dict[str, Any]:
     """One Pexels video as a hit: provider, id, URLs, duration, licence."""
     rendition = _best_pexels_file(item.get("video_files"))
     file_url = str(rendition.get("link") or "")
+    proxy = _proxy_pexels_file(item.get("video_files"))
     return {
         "provider": "pexels",
         "id": item.get("id"),
         "page_url": str(item.get("url") or ""),
         "file_url": file_url,
+        "proxy_url": str(proxy.get("link") or ""),
         "width": rendition.get("width", item.get("width")),
         "height": rendition.get("height", item.get("height")),
         "duration": item.get("duration"),
@@ -249,6 +281,38 @@ def _best_pixabay_rendition(videos: Any) -> dict[str, Any]:
     return {}
 
 
+def _proxy_pixabay_rendition(videos: Any) -> dict[str, Any]:
+    """The lightweight Pixabay rendition: medium (720p) first, then smaller.
+
+    Falls back to large only when it is the sole rendition, so the edit
+    bench pulls a light file whenever the catalogue offers one.
+    """
+    if not isinstance(videos, dict):
+        return {}
+    for size in ("medium", "small", "tiny", "large"):
+        rendition = videos.get(size)
+        if isinstance(rendition, dict) and rendition.get("url"):
+            return rendition
+    return {}
+
+
+def _proxy_image_url(item: dict[str, Any]) -> str:
+    """The sample image URL of a photo hit: a smaller Pexels src variant, or
+    Pixabay's preview, so stills edit from a muestra instead of the heavy."""
+    src = item.get("src")
+    if isinstance(src, dict):
+        for key in ("medium", "small", "large", "original"):
+            url = src.get(key)
+            if isinstance(url, str) and url:
+                return url
+        return ""
+    for key in ("previewURL", "webformatURL", "largeImageURL"):
+        url = item.get(key)
+        if isinstance(url, str) and url:
+            return url
+    return ""
+
+
 def _pixabay_image_hit(item: dict[str, Any]) -> dict[str, Any]:
     """One Pixabay image as a hit: provider, id, URLs, dimensions, licence."""
     file_url = str(item.get("largeImageURL") or item.get("webformatURL") or item.get("previewURL"))
@@ -257,6 +321,7 @@ def _pixabay_image_hit(item: dict[str, Any]) -> dict[str, Any]:
         "id": item.get("id"),
         "page_url": str(item.get("pageURL") or ""),
         "file_url": file_url,
+        "proxy_url": _proxy_image_url(item),
         "width": item.get("imageWidth"),
         "height": item.get("imageHeight"),
         "duration": None,
@@ -268,11 +333,13 @@ def _pixabay_video_hit(item: dict[str, Any]) -> dict[str, Any]:
     """One Pixabay video as a hit: provider, id, URLs, duration, licence."""
     rendition = _best_pixabay_rendition(item.get("videos"))
     file_url = str(rendition.get("url") or "")
+    proxy = _proxy_pixabay_rendition(item.get("videos"))
     return {
         "provider": "pixabay",
         "id": item.get("id"),
         "page_url": str(item.get("pageURL") or ""),
         "file_url": file_url,
+        "proxy_url": str(proxy.get("url") or ""),
         "width": rendition.get("width"),
         "height": rendition.get("height"),
         "duration": item.get("duration"),
@@ -330,6 +397,19 @@ def search(
     hits = _pexels_search(query, kind, orientation, page, pexels_key, get)
     hits.extend(_pixabay_search(query, kind, orientation, page, pixabay_key, get))
     return hits
+
+
+def proxy_url_for(hit: Mapping[str, Any]) -> str:
+    """The lightweight URL a hit edits from: its proxy, else its heavy file.
+
+    Falls back to the heavy ``file_url`` when the catalogues offered no
+    lighter rendition, so the edit bench always has a URL to pull.
+    """
+    proxy = hit.get("proxy_url")
+    if isinstance(proxy, str) and proxy:
+        return proxy
+    heavy = hit.get("file_url")
+    return heavy if isinstance(heavy, str) else ""
 
 
 def fetch_bytes(url: str, key: str, http_get: HttpGet | None = None) -> bytes:

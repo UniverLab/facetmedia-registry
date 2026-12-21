@@ -117,3 +117,46 @@ description = "Who accepted the license for this fetch, recorded in the asset re
 
 [capabilities.fetch.preview]
 viewer = "generic"
+
+[capabilities.proxy]
+summary = "Download a lightweight editing proxy (720p video, sample image) and write its record with sha256, provenance, the heavy file URL and license."
+kind = "video"
+
+[capabilities.proxy.i18n.es]
+summary = "Descarga un proxy liviano de edición (video 720p, imagen de muestra) y escribe su registro con sha256, procedencia, URL del pesado y licencia."
+
+[capabilities.proxy.inputs.provider]
+type = "string"
+required = true
+description = "The provider holding the file: pexels or pixabay."
+
+[capabilities.proxy.inputs.remote-id]
+type = "string"
+required = true
+description = "The provider's id of the file, copied from the search hit."
+
+[capabilities.proxy.inputs.url]
+type = "string"
+required = true
+description = "The lightweight file URL to download, copied from the search hit's proxy_url."
+
+[capabilities.proxy.inputs.heavy-url]
+type = "string"
+description = "The heavy file URL the final render resolves to, copied from the search hit's file_url; recorded in the proxy ficha."
+
+[capabilities.proxy.inputs.page-url]
+type = "string"
+description = "The provider page to credit in the record, copied from the search hit; defaults to the file URL when the proxy skips search."
+
+[capabilities.proxy.inputs.commercial]
+type = "boolean"
+default = false
+description = "Refuse the file when its license forbids commercial use, naming the license, instead of downloading it."
+
+[capabilities.proxy.inputs.accepted-by]
+type = "string"
+required = true
+description = "Who accepted the license for this proxy, recorded in the asset record."
+
+[capabilities.proxy.preview]
+viewer = "generic"
