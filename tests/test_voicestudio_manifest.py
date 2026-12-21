@@ -314,6 +314,7 @@ def test_the_index_lists_the_package() -> None:
         "letria",
         "typst",
         "mermaid",
+        "d2",
         "rhubarb",
         "svganim",
         "freecad",

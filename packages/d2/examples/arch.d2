@@ -1,0 +1,21 @@
+web: Web {
+  shape: rectangle
+}
+api: API {
+  shape: rectangle
+}
+worker: Worker {
+  shape: rectangle
+}
+db: Orders DB {
+  shape: cylinder
+}
+cache: Session cache {
+  shape: stored_data
+}
+
+web -> api: TLS
+api -> worker: enqueue jobs
+worker -> db: read/write rows
+api -> db: read rows
+api -> cache: get/set

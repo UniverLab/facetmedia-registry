@@ -62,6 +62,9 @@ name = "typst"
 name = "mermaid"
 
 [[packages]]
+name = "d2"
+
+[[packages]]
 name = "rhubarb"
 
 [[packages]]

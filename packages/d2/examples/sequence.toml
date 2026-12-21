@@ -1,0 +1,6 @@
+capability = "d2.diagram"
+
+[inputs]
+source = "sequence.d2"
+name = "sequence"
+format = "svg"

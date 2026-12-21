@@ -1,0 +1,6 @@
+capability = "d2.diagram"
+
+[inputs]
+source = "er.d2"
+name = "er"
+format = "png"

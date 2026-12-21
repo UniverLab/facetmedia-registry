@@ -1,0 +1,18 @@
+User: {
+  shape: class
+  +id: int
+  +name: string
+  +email(): string
+}
+
+Order: {
+  shape: class
+  +id: int
+  +total: float
+  +place(): bool
+}
+
+User -> Order: places {
+  source-arrowhead: 1
+  target-arrowhead: *
+}

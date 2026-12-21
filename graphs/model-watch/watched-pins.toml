@@ -413,6 +413,16 @@ sha256 = "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c"
 check = "https://api.github.com/repos/typst/typst/releases/latest"
 
 [[pin]]
+package = "d2"
+id = "d2-0.12.0-linux-amd64"
+kind = "github-release"
+repo = "d2lang/d2"
+tag = "v0.12.0"
+url = "https://github.com/d2lang/d2/releases/download/v0.12.0/d2-v0.12.0-linux-amd64.tar.gz"
+sha256 = "8daa31858e841345798c8b1ab54ef815f07b3f4318f39e764784d23178124001"
+check = "https://api.github.com/repos/d2lang/d2/releases/latest"
+
+[[pin]]
 package = "upscale"
 id = "realesrgan-ncnn-vulkan-20220424-ubuntu"
 kind = "github-release"
