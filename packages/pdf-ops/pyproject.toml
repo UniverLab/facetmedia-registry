@@ -9,6 +9,7 @@ dependencies = [
   "pikepdf==10.18.3",
   "pypdfium2==5.15.2",
   "pillow==13.0.0",
+  "rapidocr-onnxruntime==1.4.4",
 ]
 
 [tool.uv]

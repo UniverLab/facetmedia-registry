@@ -34,6 +34,14 @@ spdx = "Apache-2.0"
 subject = "pillow"
 spdx = "MIT-CMU"
 
+[[licenses]]
+subject = "rapidocr-onnxruntime"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "onnxruntime"
+spdx = "MIT"
+
 [capabilities.merge]
 summary = "Combine two or more PDFs into one PDF, in the given order"
 kind = "document"
@@ -186,4 +194,31 @@ pattern = "^[a-z0-9][a-z0-9-]*$"
 description = "Asset base name; writes <name>.pdf."
 
 [capabilities.sign.preview]
+viewer = "document"
+
+[capabilities.ocr]
+summary = "Overlay invisible OCR text on scanned PDF pages so they read as searchable documents"
+kind = "document"
+
+[capabilities.ocr.i18n.es]
+summary = "Superpone texto OCR invisible en páginas escaneadas para que el PDF sea legible por máquina"
+
+[capabilities.ocr.inputs.pdf]
+type = "path"
+required = true
+description = "Source PDF resolved relative to the piece file."
+
+[capabilities.ocr.inputs.lang]
+type = "enum"
+values = ["eng", "spa"]
+required = true
+description = "OCR language: eng for English, spa for Spanish."
+
+[capabilities.ocr.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.pdf."
+
+[capabilities.ocr.preview]
 viewer = "document"

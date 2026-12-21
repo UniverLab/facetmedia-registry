@@ -1,8 +1,9 @@
 """The pdf-ops package runner: deterministic CPU PDF manipulation.
 
-Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
-environment at pull): ``run`` executes ``merge``, ``split``, ``compress``
-or ``rasterize`` with pikepdf and pypdfium2; ``verify`` re-opens produced
+Six verbs on the runner SDK (``facet_runner_sdk``, copied into the
+environment at pull): ``run`` executes ``merge``, ``split``, ``compress``,
+``rasterize``, ``sign`` or ``ocr`` with pikepdf and pypdfium2 (and the
+local RapidOCR model for ``ocr``); ``verify`` re-opens produced
 PDFs with pikepdf and checks the exact expected page count, or checks the
 PNG count and Pillow dimensions for rasterize; ``preview`` writes the
 document preview shape (per-page PNGs rendered with pypdfium2) or the
@@ -43,6 +44,8 @@ MERGE_MIN_ITEMS = 2
 #: The render resolution bounds, in dots per inch.
 DPI_MIN = 72
 DPI_MAX = 300
+#: The render resolution for OCR source PNGs, in dots per inch.
+OCR_DPI = 300
 #: The pages of the tiny PDF the full doctor check builds.
 DOCTOR_PAGES = 2
 MIME = {
@@ -399,12 +402,53 @@ def _run_sign(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list
     return [_asset(name, out.name, "document", MIME["pdf"], properties, resolved, inputs)]
 
 
+def _ocr_layer() -> Any:
+    """Lazily import the beside-runner OCR helper so doctor reports breakage."""
+    return importlib.import_module("ocr_layer")
+
+
+def _run_ocr(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list[dict[str, Any]]:
+    """Overlay invisible local-OCR text on each page so scans read as searchable."""
+    ocr = _ocr_layer()
+    source = _resolve_path(piece_dir, params.get("pdf"))
+    if not source.is_file():
+        raise ValueError(f"ocr: {source} is not a file")
+    name = _checked_name(params)
+    lang = ocr.check_lang(params.get("lang"))
+    pikepdf = _pikepdf()
+    pdfium = _pypdfium2()
+    out = out_dir / f"{name}.pdf"
+    doc = pdfium.PdfDocument(str(source))
+    try:
+        total = len(doc)
+        if total == 0:
+            raise ValueError("ocr: the PDF has no pages")
+        tmp = tempfile.TemporaryDirectory(prefix="pdf-ops-ocr-")
+        with tmp, pikepdf.open(source) as pdf:
+            for index in range(total):
+                png = Path(tmp.name) / f"page-{index + 1:02d}.png"
+                width_px, height_px = _render_page(doc, index, OCR_DPI, png)
+                page_width, page_height = _page_box(pdf.pages[index])
+                boxes = ocr.ocr_page_boxes(png, lang)
+                stream = ocr.invisible_stream(boxes, width_px, height_px, page_width, page_height)
+                ocr.overlay_page(pdf, index, stream)
+            count = len(pdf.pages)
+            pdf.save(out, linearize=True)
+    finally:
+        doc.close()
+
+    properties = {"page_count": count}
+    resolved = {"pdf": str(source), "lang": lang, "name": name}
+    return [_asset(name, out.name, "document", MIME["pdf"], properties, resolved, [source])]
+
+
 CAPABILITY_VERBS: dict[str, Callable[[Mapping[str, Any], Path, Path], list[dict[str, Any]]]] = {
     "merge": _run_merge,
     "split": _run_split,
     "compress": _run_compress,
     "rasterize": _run_rasterize,
     "sign": _run_sign,
+    "ocr": _run_ocr,
 }
 
 
@@ -430,7 +474,7 @@ def _expected_pages(cap: str, params: Mapping[str, Any], piece_dir: Path) -> int
     total = _page_count(source)
     if cap == "split":
         return len(_parse_pages(str(params.get("pages")), total))
-    if cap in ("compress", "sign"):
+    if cap in ("compress", "sign", "ocr"):
         return total
     raise ValueError(f"{cap}: no document verifier for this capability")
 
@@ -601,9 +645,9 @@ def _doctor_check(ok: bool, detail: str, fix: str, name: str = "pdf-ops") -> dic
 
 
 def _quick_checks() -> list[dict[str, Any]]:
-    """Prove the three heavy imports resolve."""
+    """Prove the four heavy imports resolve."""
     checks: list[dict[str, Any]] = []
-    for module in ("pikepdf", "pypdfium2", "PIL"):
+    for module in ("pikepdf", "pypdfium2", "PIL", "rapidocr_onnxruntime"):
         try:
             importlib.import_module(module)
         except ImportError as exc:

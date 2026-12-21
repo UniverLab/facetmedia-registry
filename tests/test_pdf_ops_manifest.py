@@ -3,9 +3,10 @@
 The registry suite runs without the core, so the input contract is
 asserted as data: ``facet run`` validates pieces against these fields
 before the runner sees them. The package is a CPU python-env with
-pinned pikepdf, pypdfium2 and Pillow; its four capabilities are
-``pdf-ops.merge``, ``pdf-ops.split``, ``pdf-ops.compress`` (document
-kind, document viewer) and ``pdf-ops.rasterize`` (image kind, image
+pinned pikepdf, pypdfium2, Pillow and rapidocr-onnxruntime; its six
+capabilities are ``pdf-ops.merge``, ``pdf-ops.split``,
+``pdf-ops.compress``, ``pdf-ops.sign`` and ``pdf-ops.ocr`` (document
+kind, document viewer) plus ``pdf-ops.rasterize`` (image kind, image
 viewer); and ``index.toml`` is the only way a package reaches the
 registry.
 """
@@ -55,6 +56,8 @@ def test_the_licenses_name_each_pdf_dependency() -> None:
         "pikepdf": "MPL-2.0",
         "pypdfium2": "Apache-2.0",
         "pillow": "MIT-CMU",
+        "rapidocr-onnxruntime": "Apache-2.0",
+        "onnxruntime": "MIT",
     }
 
 
@@ -64,6 +67,7 @@ def test_the_pyproject_pins_the_pdf_stack() -> None:
         "pikepdf==10.18.3",
         "pypdfium2==5.15.2",
         "pillow==13.0.0",
+        "rapidocr-onnxruntime==1.4.4",
     ]
     assert pyproject["tool"]["uv"]["package"] is False
     assert (PACKAGE / "uv.lock").is_file()
@@ -82,9 +86,9 @@ def test_the_root_readme_lists_the_package_under_text() -> None:
     assert len(rows) == 1
 
 
-def test_the_four_capabilities_have_kinds_and_viewers() -> None:
-    assert set(CAPABILITIES) == {"merge", "split", "compress", "rasterize", "sign"}
-    for name in ("merge", "split", "compress", "sign"):
+def test_the_six_capabilities_have_kinds_and_viewers() -> None:
+    assert set(CAPABILITIES) == {"merge", "split", "compress", "rasterize", "sign", "ocr"}
+    for name in ("merge", "split", "compress", "sign", "ocr"):
         assert CAPABILITIES[name]["kind"] == "document"
         assert CAPABILITIES[name]["preview"] == {"viewer": "document"}
     assert CAPABILITIES["rasterize"]["kind"] == "image"
@@ -178,6 +182,27 @@ def test_sign_takes_pdf_signature_page_xy_scale_name() -> None:
         assert field["required"] is True
 
     name = _field("sign", "name")
+    assert name["type"] == "string"
+    assert name["required"] is True
+    assert name["pattern"] == NAME_PATTERN.pattern
+
+
+def test_ocr_takes_a_pdf_a_lang_and_a_name() -> None:
+    assert CAPABILITIES["ocr"]["kind"] == "document"
+    assert CAPABILITIES["ocr"]["preview"] == {"viewer": "document"}
+    assert CAPABILITIES["ocr"]["summary"].strip()
+    assert CAPABILITIES["ocr"]["i18n"]["es"]["summary"].strip()
+
+    assert set(CAPABILITIES["ocr"]["inputs"]) == {"pdf", "lang", "name"}
+    assert _field("ocr", "pdf")["type"] == "path"
+    assert _field("ocr", "pdf")["required"] is True
+
+    lang = _field("ocr", "lang")
+    assert lang["type"] == "enum"
+    assert lang["values"] == ["eng", "spa"]
+    assert lang["required"] is True
+
+    name = _field("ocr", "name")
     assert name["type"] == "string"
     assert name["required"] is True
     assert name["pattern"] == NAME_PATTERN.pattern

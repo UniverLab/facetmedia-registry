@@ -86,10 +86,13 @@ def _invoke(
     inputs: dict[str, Any] | None = None,
     assets: list[Path] | None = None,
     depth: str = "quick",
+    stubs: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     sdk_dir = tmp_path / "sdk"
     sdk_dir.mkdir(exist_ok=True)
     (sdk_dir / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
+    for name, body in (stubs or {}).items():
+        (sdk_dir / name).write_text(body, encoding="utf-8")
 
     out_dir = tmp_path / "out"
     out_dir.mkdir(exist_ok=True)
@@ -525,9 +528,85 @@ def test_sign_rejects_bad_page_and_scale(tmp_path: Path) -> None:
 
 def test_doctor_proves_the_imports_and_the_roundtrip(tmp_path: Path) -> None:
     quick = _invoke(tmp_path, "doctor", capability="pdf-ops.merge", depth="quick")
-    assert {check["name"] for check in quick["checks"]} == {"pikepdf", "pypdfium2", "PIL"}
+    assert {check["name"] for check in quick["checks"]} == {
+        "pikepdf",
+        "pypdfium2",
+        "PIL",
+        "rapidocr_onnxruntime",
+    }
     assert all(check["ok"] for check in quick["checks"])
 
     full = _invoke(tmp_path, "doctor", capability="pdf-ops.merge", depth="full")
     assert all(check["ok"] for check in full["checks"])
     assert len(full["checks"]) == len(quick["checks"]) + 1
+
+
+#: Stand-in for rapidocr_onnxruntime: fixed word boxes per page, no model download.
+RAPIDOCR_STUB = """
+class RapidOCR:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __call__(self, img_content, **kwargs):
+        name = str(img_content)
+        if "page-02" in name:
+            words = ["meadow", "compass"]
+        else:
+            words = ["harbor", "lantern"]
+        entries = []
+        x = 200.0
+        for word in words:
+            x1 = x + len(word) * 40.0
+            quad = [[x, 200.0], [x1, 200.0], [x1, 280.0], [x, 280.0]]
+            entries.append([quad, word, 0.99, [quad], [word], [0.99]])
+            x = x1 + 40.0
+        return entries, [0.01]
+"""
+
+
+def _ocr_inputs() -> dict[str, Any]:
+    return {"pdf": "ocr-2p.pdf", "lang": "eng", "name": "ocr-doc"}
+
+
+def test_ocr_embeds_searchable_text(tmp_path: Path) -> None:
+    inputs = _ocr_inputs()
+    stubs = {"rapidocr_onnxruntime.py": RAPIDOCR_STUB}
+    run_res = _invoke(tmp_path, "run", capability="pdf-ops.ocr", inputs=inputs, stubs=stubs)
+    asset = run_res["assets"][0]
+    assert asset["kind"] == "document"
+    assert asset["file"] == "ocr-doc.pdf"
+    assert asset["properties"]["page_count"] == DOUBLE_PAGE_COUNT
+    out_file = tmp_path / "out" / asset["file"]
+    assert out_file.is_file()
+
+    texts = _page_texts(out_file)
+    assert len(texts) == DOUBLE_PAGE_COUNT
+    assert "harbor" in texts[0]
+    assert "lantern" in texts[0]
+    assert "meadow" in texts[1]
+    assert "compass" in texts[1]
+
+    ver_res = _invoke(
+        tmp_path, "verify", capability="pdf-ops.ocr", inputs=inputs, assets=[out_file]
+    )
+    assert ver_res["assets"][0]["passed"] is True
+    assert ver_res["assets"][0]["metrics"]["page_count"] == DOUBLE_PAGE_COUNT
+
+    prev_res = _invoke(
+        tmp_path, "preview", capability="pdf-ops.ocr", inputs=inputs, assets=[out_file]
+    )
+    preview_data = json.loads((tmp_path / "out" / prev_res["assets"][0]["preview"]).read_text())
+    assert preview_data["kind"] == "document"
+    assert preview_data["page_count"] == DOUBLE_PAGE_COUNT
+
+
+def test_ocr_bad_lang_fails(tmp_path: Path) -> None:
+    done = _run_raw(
+        tmp_path,
+        "run",
+        "pdf-ops.ocr",
+        {"pdf": "ocr-2p.pdf", "lang": "fra", "name": "bad-ocr"},
+    )
+    assert done.returncode != 0
+    combined = (done.stderr or "") + (done.stdout or "")
+    assert "lang" in combined.lower() or "invalid_input" in combined.lower()

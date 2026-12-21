@@ -1,28 +1,35 @@
 ---
 name: pdf-ops
-description: Deterministic CPU PDF merge, split, compress, rasterize, and sign with pikepdf and pypdfium2 — combine, extract, linearize, render PNGs, stamp signatures.
+description: Deterministic CPU PDF merge, split, compress, rasterize, sign and OCR — combine, extract, linearize, render PNGs, stamp signatures, transcribe scans.
 ---
 # pdf-ops
 
 `pdf-ops` manipulates PDFs deterministically on CPU with `pikepdf`
-(QPDF) for structure and `pypdfium2` (PDFium) for rendering:
+(QPDF) for structure, `pypdfium2` (PDFium) for rendering, and the
+local `rapidocr-onnxruntime` model for OCR:
 
 - `pdf-ops.merge` concatenates 2+ PDFs into `<name>.pdf`, in order.
 - `pdf-ops.split` extracts a page selection into `<name>.pdf`.
 - `pdf-ops.compress` recompresses streams and linearizes into `<name>.pdf`.
 - `pdf-ops.rasterize` renders pages into `<name>-page-01.png`, etc.
 - `pdf-ops.sign` stamps a signature image onto one page of a PDF.
+- `pdf-ops.ocr` overlays invisible OCR text on scanned pages into
+  `<name>.pdf` so they read as searchable documents.
 
 ## When to use
 
-- When a piece needs pages combined, extracted, shrunk, or seen as
-  images — and nothing heavier: no OCR, no text reflow, no generation.
+- When a piece needs pages combined, extracted, shrunk, seen as
+  images, or made searchable from scans — and nothing heavier: no
+  text reflow, no generation.
 - When a reviewer must look at a PDF: `rasterize` at 150 dpi gives
   readable page PNGs the image viewer shows inline.
 - When a PDF needs a visible signature stamp at a known position.
-- When the work is heavier — scanned-page OCR, layout analysis, form
-  filling — leave it to a dedicated document package; `pdf-ops` only
-  moves, squeezes, pictures, and stamps pages.
+- When a scanned PDF must read as text: `ocr` renders each page at
+  300 dpi, runs the local OCR model (`eng` or `spa`), and writes the
+  words back as invisible text aligned word by word over the image.
+- When the work is heavier — layout analysis, form filling — leave
+  it to a dedicated document package; `pdf-ops` only moves,
+  squeezes, pictures, stamps, and transcribes pages.
 
 ## Pieces
 
@@ -89,11 +96,28 @@ points (origin at the page bottom-left). `scale` multiplies the image
 pixel size (`width_px * scale`, `height_px * scale` in points) and must
 be greater than 0.
 
+```toml
+capability = "pdf-ops.ocr"
+
+[inputs]
+pdf = "scan.pdf"
+lang = "eng"
+name = "scan-searchable"
+```
+
+`ocr` writes `<name>.pdf` with the same page count as the source:
+each page is rendered at 300 dpi, read by the local OCR model, and
+the recognized words are written back as invisible text (`3 Tr`)
+positioned word by word over the scanned image, so the visible
+content extracts as text. `lang` is `eng` for English or `spa` for
+Spanish; anything else fails the piece.
+
 ## Judging the result
 
 `verify` re-opens every produced PDF with `pikepdf` and demands the
 exact expected page count: the sum of the inputs for `merge`, the
-selection length for `split`, the input count for `compress`. A
+selection length for `split`, the input count for `compress` and
+`sign`, and the source count for `ocr`. A
 wrong count fails. For `rasterize` it demands the expected PNG count
 with positive Pillow dimensions on each. `preview` writes the
 document kind's fields for each PDF — `page_count` plus per-page PNGs
@@ -102,7 +126,9 @@ PNG: `prompt` is `pdf-ops rasterize of <stem>`, `seed` 0 because the
 render is deterministic and the seed only labels the record, and
 `width`/`height` measured from the file. For `sign` it re-opens the
 produced PDF and demands the same page count as the source; the signed
-PDF keeps selectable text and leaves other pages intact.
+PDF keeps selectable text and leaves other pages intact. For `ocr`
+it re-opens the produced PDF and demands the source page count; the
+visible content must extract as text.
 
 ## Pitfalls
 
@@ -123,6 +149,10 @@ PDF keeps selectable text and leaves other pages intact.
   the signature image pixel size. A position outside the page, an
   unreadable signature image, or a 1-based `page` outside the document
   fails with `invalid_input`.
+- **OCR speaks `eng` or `spa`.** `lang` takes only those two codes;
+  any other value fails with `invalid_input`. The model runs locally
+  on CPU — no service, no download at piece time — and the output
+  keeps the scanned image with invisible text laid over it.
 
 Sources for these rules, with their licences, are in
 `skill/references/sources.md`.

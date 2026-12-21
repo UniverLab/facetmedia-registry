@@ -1,4 +1,4 @@
-"""The pdf-ops skill teaches the four capabilities and their decided rules.
+"""The pdf-ops skill teaches the six capabilities and their decided rules.
 
 The skill is the only place an agent learns the package, so these tests
 pin what a person reads: the front matter and the four headings the core
@@ -22,6 +22,7 @@ CAPABILITIES = (
     "pdf-ops.compress",
     "pdf-ops.rasterize",
     "pdf-ops.sign",
+    "pdf-ops.ocr",
 )
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
@@ -50,7 +51,7 @@ def test_the_four_headings_appear_in_order() -> None:
     assert positions == sorted(positions)
 
 
-def test_the_skill_names_all_four_capabilities() -> None:
+def test_the_skill_names_all_six_capabilities() -> None:
     body = _body()
     for capability in CAPABILITIES:
         assert capability in body
@@ -69,6 +70,9 @@ def test_the_skill_teaches_tables_not_strings_and_page_rules() -> None:
     assert "y" in body
     assert "invalid_input" in body
     assert "outside the page" in body.lower() or "outside page" in body.lower()
+    assert "lang" in body
+    assert "spa" in body
+    assert "300" in body
 
 
 def test_the_sources_table_names_each_dependency_licence() -> None:
@@ -78,6 +82,9 @@ def test_the_sources_table_names_each_dependency_licence() -> None:
     assert "Apache-2.0" in SOURCES
     assert "pillow" in SOURCES.lower()
     assert "MIT-CMU" in SOURCES
+    assert "rapidocr" in SOURCES.lower()
+    assert "onnxruntime" in SOURCES.lower()
+    assert "MIT" in SOURCES
 
 
 def test_the_package_readme_mirrors_the_skill() -> None:
