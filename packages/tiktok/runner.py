@@ -146,18 +146,20 @@ def _check_video(path: Path) -> int:
 
 
 def _chunk_plan(size: int) -> tuple[int, int]:
-    """The chunk size and count inside TikTok's chunk rule.
+    """Even chunk spread inside TikTok's init rule.
 
-    Every chunk but the last rides at ``CHUNK_SIZE``; a trailing fragment
-    below the minimum merges into the previous chunk instead of riding
-    alone, which TikTok would refuse.
+    TikTok's init validates ``count == ceil(size / CHUNK_SIZE)`` with
+    ``chunk == size // count``, ``chunk >= MIN_CHUNK`` and
+    ``chunk * count <= size``. Spreading the bytes evenly keeps every
+    plan inside that rule: a naive ceil overshoots (``3 * 10MiB``
+    over a 30.9MB video fails init), while merging the trailing
+    fragment breaks the count the other way.
     """
     if size < MIN_CHUNK:
         return size, 1
     count = (size + CHUNK_SIZE - 1) // CHUNK_SIZE
-    if count > 1 and size % CHUNK_SIZE != 0 and size % CHUNK_SIZE < MIN_CHUNK:
-        count -= 1
-    return CHUNK_SIZE, count
+    chunk = size // count
+    return chunk, count
 
 
 def _expired(exc: TikTokError) -> bool:
