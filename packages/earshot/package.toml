@@ -1,0 +1,87 @@
+name = "earshot"
+version = "0.1.0"
+requires_facet = ">=0.1.0b1,<0.2"
+protocol = 1
+provider = "Leon Lin (earshot)"
+tool_name = "earshot"
+description = "Deterministic offline SFX and foley rendered in pure Python, normalised to a loudness target, at most 30 s per effect."
+facet = "audio"
+uses = ["audiopreview"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[engine.source]
+repo = "https://github.com/Leonxlnx/earshot.git"
+rev = "613c86743cc912c1dbbbf7a8c54ac472184b5b05"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 2
+disk_gb = 1
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "earshot"
+spdx = "MIT"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[capabilities.sfx]
+summary = "Sound effect or foley cue from an English description, rendered offline in pure Python with no model, at most 30 s."
+kind = "audio"
+
+[capabilities.sfx.i18n.es]
+summary = "Efecto de sonido o foley desde una descripción en inglés, generado sin conexión en Python puro sin modelo, máximo 30 s."
+
+[capabilities.sfx.inputs.description]
+type = "string"
+required = true
+description = "English effect description; the family is read from its keywords (bell, rain, whoosh, knock, click)."
+
+[capabilities.sfx.inputs.seconds]
+type = "number"
+required = true
+max = 30
+description = "Seconds of effect, up to 30; the synth renders exactly this length."
+
+[capabilities.sfx.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.wav at 48 kHz mono."
+
+[capabilities.sfx.inputs.target-lufs]
+type = "number"
+default = -23.0
+min = -30
+max = -10
+description = "Levelling target in LUFS; the cue is normalised to it: -23 suits beds under voice, pass a louder target for hits."
+
+[capabilities.sfx.inputs.seed]
+type = "integer"
+default = 0
+min = 0
+description = "Random seed; the same seed with the same inputs renders the same bytes."
+
+[capabilities.sfx.verify]
+thresholds = { lufs_tol = 1.0, peak_cap_dbfs = -1.0 }
+
+[capabilities.sfx.preview]
+viewer = "audio"

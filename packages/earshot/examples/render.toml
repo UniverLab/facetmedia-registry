@@ -1,0 +1,6 @@
+capability = "earshot.sfx"
+
+[inputs]
+description = "Rain falling on a window with distant thunder, steady and soft"
+name = "rain-window"
+seconds = 8
