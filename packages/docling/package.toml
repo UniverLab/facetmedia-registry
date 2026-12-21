@@ -1,0 +1,93 @@
+name = "docling"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "LF AI & Data (Docling)"
+tool_name = "Docling"
+description = "Structured PDF extraction (headings, sections, tables) to Markdown and JSON with Docling, CPU-first with optional CUDA GPU acceleration"
+facet = "text"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 4
+disk_gb = 4
+exclusive = true
+platforms = ["linux"]
+
+[[licenses]]
+subject = "docling"
+spdx = "MIT"
+
+[[licenses]]
+subject = "docling-core"
+spdx = "MIT"
+
+[[licenses]]
+subject = "docling-parse"
+spdx = "MIT"
+
+[[licenses]]
+subject = "docling-ibm-models"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pydantic"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pypdfium2"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "rapidocr"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "torch"
+spdx = "BSD-3-Clause"
+
+[capabilities.extract]
+summary = "Extract a complex PDF (tables and hierarchy) to Markdown and JSON on CPU, with optional GPU acceleration."
+kind = "text"
+
+[capabilities.extract.i18n.es]
+summary = "Extrae un PDF complejo (tablas y jerarquía) a Markdown y JSON en CPU, con aceleración GPU opcional."
+
+[capabilities.extract.inputs.source]
+type = "path"
+required = true
+description = "PDF document to extract, resolved relative to the piece file."
+
+[capabilities.extract.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.md, <name>.json, or both."
+
+[capabilities.extract.inputs.format]
+type = "enum"
+values = ["markdown", "json", "both"]
+default = "both"
+description = "Output format: markdown (<name>.md), json (<name>.json), or both."
+
+[capabilities.extract.inputs.device]
+type = "enum"
+values = ["cpu", "cuda", "auto"]
+default = "cpu"
+description = "Compute device: cpu (default), cuda (fails without CUDA), or auto (uses CUDA when available, else cpu)."
+
+[capabilities.extract.inputs.ocr]
+type = "boolean"
+default = false
+description = "Enable OCR for scanned PDFs; false by default for digital PDFs."
+
+[capabilities.extract.preview]
+viewer = "generic"

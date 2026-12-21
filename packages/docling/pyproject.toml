@@ -1,0 +1,13 @@
+[project]
+name = "facet-docling"
+version = "0.1.0"
+description = "Structured PDF extraction (tables and hierarchy) to Markdown and JSON with Docling."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "docling==2.159.1",
+]
+
+[tool.uv]
+package = false

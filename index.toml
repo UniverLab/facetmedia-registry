@@ -50,6 +50,9 @@ name = "acestep"
 name = "markitdown"
 
 [[packages]]
+name = "docling"
+
+[[packages]]
 name = "moss"
 
 [[packages]]
