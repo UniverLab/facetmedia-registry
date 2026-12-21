@@ -1,13 +1,13 @@
 # voicecorpus
 
-User-facing notes for the `voicecorpus` package: `voicecorpus.extract` cuts clean clips of one chosen speaker out of a long recording with several voices, using the recording, its `whisper.transcribe` timed transcript, and a reference clip of that person. It separates the named person by voice similarity; it never identifies anyone. The person in the reference clip must have agreed to the use of their voice.
+User-facing notes for the `voicecorpus` package: `voicecorpus.extract` cuts clean clips of one chosen speaker out of a long recording with several voices, using the recording, its timed transcript (a `<name>.json` sidecar from `whisper.transcribe` or `cohere-transcribe.transcribe`), and a reference clip of that person. It separates the named person by voice similarity; it never identifies anyone. The person in the reference clip must have agreed to the use of their voice.
 
 ## Inputs
 
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
 | `audio` | path | the long recording | — (required) |
-| `transcript` | path | the `<name>.json` sidecar `whisper.transcribe` writes, with the timed segments | — (required) |
+| `transcript` | path | the `<name>.json` sidecar `whisper.transcribe` or `cohere-transcribe.transcribe` writes, with the timed segments | — (required) |
 | `reference` | path | a clean clip of the target speaker, 7 to 30 s | — (required) |
 | `name` | string | `^[a-z0-9][a-z0-9-]*$` | — (required) |
 | `threshold` | number | 0.3 to 0.9 | `0.55` |

@@ -1,14 +1,14 @@
 # video-ops
 
-User-facing notes for the `video-ops` package: how `video-ops.transcode` snaps its trim to the words of a recording with a `whisper.transcribe` transcript, instead of fixed `start-s`/`end-s` times; and how `video-ops.highlights` cuts a long recording into top-N highlight clips cited to that transcript.
+User-facing notes for the `video-ops` package: how `video-ops.transcode` snaps its trim to the words of a recording with a `whisper.transcribe` or `cohere-transcribe.transcribe` transcript, instead of fixed `start-s`/`end-s` times; and how `video-ops.highlights` cuts a long recording into top-N highlight clips cited to that transcript.
 
 ## Snapping a trim to words
 
-A trim made with `start-s` and `end-s` can follow the words of a recording instead of the clock. Set `snap-words` to a `whisper.transcribe` sidecar (`<name>.json`, resolved relative to the piece) and both trim times move to word boundaries before FFmpeg runs, keeping a margin around each word so a render never clips a word in half nor leaves a sliver of silence behind it.
+A trim made with `start-s` and `end-s` can follow the words of a recording instead of the clock. Set `snap-words` to a `whisper.transcribe` or `cohere-transcribe.transcribe` sidecar (`<name>.json`, resolved relative to the piece) and both trim times move to word boundaries before FFmpeg runs, keeping a margin around each word so a render never clips a word in half nor leaves a sliver of silence behind it.
 
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
-| `snap-words` | path | a `whisper.transcribe` sidecar, `<name>.json` | — (no snapping) |
+| `snap-words` | path | a `whisper.transcribe` or `cohere-transcribe.transcribe` sidecar, `<name>.json` | — (no snapping) |
 | `snap-margin-s` | number | 0 to 0.5 | `0.08` |
 
 The sidecar keeps the timed words under `segments[*].words[*]`, each with `start_s` and `end_s`. `snap-margin-s` only takes effect when `snap-words` is set.
@@ -68,7 +68,7 @@ The record keeps the trim the piece asked for beside the trim the run applied: `
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
 | `video` | path | a video the bundled FFmpeg decodes | — (required) |
-| `transcript` | path | a `whisper.transcribe` sidecar, `<name>.json` | — (required) |
+| `transcript` | path | a `whisper.transcribe` or `cohere-transcribe.transcribe` sidecar, `<name>.json` | — (required) |
 | `count` | integer | 1 to 10 | `3` |
 | `min-duration-s` | number | at least 0 | `15.0` |
 | `max-duration-s` | number | at least 0 | `60.0` |
