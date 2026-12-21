@@ -625,3 +625,55 @@ description = "Constant Rate Factor for libx264 (lower means higher quality and 
 
 [capabilities.fx.preview]
 viewer = "video"
+
+[capabilities.highlights]
+summary = "Cut a long video into top-N highlight clips cited to whisper transcript timestamps with title and score"
+kind = "video"
+
+[capabilities.highlights.i18n.es]
+summary = "Corta un video largo en N clips destacados citados a los tiempos de la transcripción de whisper, con título y puntaje"
+
+[capabilities.highlights.inputs.video]
+type = "path"
+required = true
+description = "Source long video file resolved relative to the piece file."
+
+[capabilities.highlights.inputs.transcript]
+type = "path"
+required = true
+description = "A whisper.transcribe sidecar (<name>.json) with the recording's timed words; every clip cites its timestamps."
+
+[capabilities.highlights.inputs.count]
+type = "integer"
+default = 3
+min = 1
+max = 10
+description = "How many highlight clips to cut, top-scoring non-overlapping segments first."
+
+[capabilities.highlights.inputs.min-duration-s]
+type = "number"
+default = 15.0
+min = 0
+description = "Minimum clip duration in seconds; shorter winning segments expand around their center."
+
+[capabilities.highlights.inputs.max-duration-s]
+type = "number"
+default = 60.0
+min = 0
+description = "Maximum clip duration in seconds; longer winning segments shrink around their center."
+
+[capabilities.highlights.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>-h<i>.mp4 per clip and <name>.highlights.json."
+
+[capabilities.highlights.inputs.crf]
+type = "integer"
+default = 23
+min = 14
+max = 38
+description = "Constant Rate Factor for libx264 (lower means higher quality and larger files)."
+
+[capabilities.highlights.preview]
+viewer = "video"

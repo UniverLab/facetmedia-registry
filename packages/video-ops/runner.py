@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cutpoints
 import fx_jumpcut
 import graph
+import highlights
 from facet_lib import snapwords
 from facet_runner_sdk import Request, Runner
 
@@ -457,6 +458,35 @@ def _run_jumpcut(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> l
     return fx_jumpcut.run_jumpcut(params, out_dir, piece_dir, _ops())
 
 
+def _run_highlights(
+    params: Mapping[str, Any], out_dir: Path, piece_dir: Path
+) -> list[dict[str, Any]]:
+    """Cut top-N scored transcript segments into cited clips plus a sidecar."""
+    video = _resolve_path(piece_dir, params["video"])
+    name = str(params["name"])
+    if params.get("transcript") is None:
+        raise ValueError("highlights: no transcript: the transcript input is required")
+    sidecar = _resolve_path(piece_dir, params["transcript"])
+    records, doc = highlights.prepare(params, name, str(video), sidecar)
+    crf = int(params.get("crf", 23))
+    assets: list[dict[str, Any]] = []
+    for record in records:
+        out = out_dir / record["file"]
+        opts = graph.TranscodeOptions(crf=crf, start_s=record["start_s"], end_s=record["end_s"])
+        _ffmpeg(graph.transcode_args(video, out, opts))
+        props = _probe_stderr(out)
+        props["highlights_file"] = f"{name}.highlights.json"
+        assets.append(
+            _asset(
+                record["asset"], out.name, "video", MIME["mp4"], props, record["resolved"], [video]
+            )
+        )
+    (out_dir / f"{name}.highlights.json").write_text(
+        json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return assets
+
+
 def _run_fx(params: Mapping[str, Any], out_dir: Path, piece_dir: Path) -> list[dict[str, Any]]:
     """Apply deterministic stylized visual finishes."""
     return fx_jumpcut.run_fx(params, out_dir, piece_dir, _ops())
@@ -474,6 +504,7 @@ CAPABILITY_VERBS: dict[str, Callable[[Mapping[str, Any], Path, Path], list[dict[
     "reframe": _run_reframe,
     "jumpcut": _run_jumpcut,
     "fx": _run_fx,
+    "highlights": _run_highlights,
 }
 
 
