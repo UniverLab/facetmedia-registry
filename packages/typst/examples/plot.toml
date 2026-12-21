@@ -1,0 +1,7 @@
+capability = "typst.plot"
+
+[inputs]
+main = "plot.typ"
+name = "plot"
+format = "png"
+ppi = 144

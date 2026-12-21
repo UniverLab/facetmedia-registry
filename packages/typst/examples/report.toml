@@ -1,0 +1,6 @@
+capability = "typst.document"
+
+[inputs]
+main = "report.typ"
+name = "report"
+ppi = 144

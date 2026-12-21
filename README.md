@@ -56,6 +56,7 @@ the core:
 | text | ascii | ASCII art from images, figlet banners in any pyfiglet or figlet.js font, and the full font list with its source plus a contact sheet of every font |
 | text | recipes | Complete-piece recipes that chain existing packages into ordered plans — narrated explainer video, architectural render, voiced material with music and tool demo — as data a stdlib-only `plan` answers, plus a stdlib-only `status` that reports each step as done, missing or stale with the next step to run |
 | text | letria | Long documents (reports, articles, theses) to verified PDF with real pagination, footnotes, indexes, bibliography and math via the person-installed letria binary, with per-page PNG previews |
+| text | typst | Deterministic documents, technical reports, Lilaq scientific plots and Touying slides rendered in milliseconds with the pinned Typst 0.15.1 Rust binary and pypdfium2/Pillow previews, without Chromium |
 | text | pdf-ops | Deterministic CPU PDF manipulation with pikepdf and pypdfium2: merge PDFs in order, split page ranges, recompress and linearize, rasterize pages to PNGs for visual inspection, stamp a signature image onto a page at a given position, burn text strings or rectangular regions out of a PDF irreversibly, and overlay invisible OCR text on scanned pages in English or Spanish |
 | voice | kokoro | Narration from text on CPU (Spanish and English), checked by transcription and silence |
 | voice | whisper | Transcripts and subtitles from audio on CPU, checked by confidence or reference text |

@@ -56,6 +56,9 @@ name = "earshot"
 name = "letria"
 
 [[packages]]
+name = "typst"
+
+[[packages]]
 name = "mermaid"
 
 [[packages]]
