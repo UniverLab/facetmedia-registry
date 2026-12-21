@@ -211,3 +211,6 @@ name = "byok-video"
 
 [[packages]]
 name = "byok-stt"
+
+[[packages]]
+name = "lavasr"

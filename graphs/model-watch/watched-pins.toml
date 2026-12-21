@@ -315,6 +315,14 @@ revision = "536b0662742c02347bc0e980a01041f333bce120"
 check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
 
 [[pin]]
+package = "lavasr"
+id = "lavasr-v2"
+kind = "hf-revision"
+hf_repo = "YatharthS/LavaSR"
+revision = "b98dc8be472da45ab7b6346ad7997e1dfeb5911d"
+check = "https://huggingface.co/api/models/YatharthS/LavaSR"
+
+[[pin]]
 package = "moss"
 id = "moss-soundeffect-v2"
 kind = "hf-revision"
