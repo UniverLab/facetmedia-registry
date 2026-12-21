@@ -353,6 +353,56 @@ sha256 = "a9a9074862cff4b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667"
 check = "https://api.github.com/repos/DanielSWolf/rhubarb-lip-sync/releases/latest"
 
 [[pin]]
+package = "sculta"
+id = "sculta-linux-x86_64"
+kind = "github-release"
+repo = "wrong-nebula/sculta"
+tag = "v0.4.7"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-linux-x86_64-musl.tar.gz"
+sha256 = "6372c368ff2fd2c5525d400ef1746ea8765617c0c0f701809933027d6d107f29"
+check = "https://api.github.com/repos/wrong-nebula/sculta/releases/latest"
+
+[[pin]]
+package = "sculta"
+id = "sculta-linux-aarch64"
+kind = "github-release"
+repo = "wrong-nebula/sculta"
+tag = "v0.4.7"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-linux-aarch64-musl.tar.gz"
+sha256 = "214a9b47ebfdcca1d7e2f16b012c8f73300663c81f85b783384d12f1ae4e532d"
+check = "https://api.github.com/repos/wrong-nebula/sculta/releases/latest"
+
+[[pin]]
+package = "sculta"
+id = "sculta-macos-aarch64"
+kind = "github-release"
+repo = "wrong-nebula/sculta"
+tag = "v0.4.7"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-macos-aarch64.tar.gz"
+sha256 = "5dad2c36edd2341759995ee164d1462e0f54d67aeedbf73d1cc2a4467e7ae554"
+check = "https://api.github.com/repos/wrong-nebula/sculta/releases/latest"
+
+[[pin]]
+package = "sculta"
+id = "sculta-macos-x86_64"
+kind = "github-release"
+repo = "wrong-nebula/sculta"
+tag = "v0.4.7"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-macos-x86_64.tar.gz"
+sha256 = "df10df3d161469af1540b35d14dcd3450871097845d17a4dda5904c4a93af9cc"
+check = "https://api.github.com/repos/wrong-nebula/sculta/releases/latest"
+
+[[pin]]
+package = "sculta"
+id = "sculta-windows-x86_64"
+kind = "github-release"
+repo = "wrong-nebula/sculta"
+tag = "v0.4.7"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-windows-x86_64.zip"
+sha256 = "e3219806d314595138a8cba5ab9cbee6c8dc3f2d212ceaa5bbff75808eb30eea"
+check = "https://api.github.com/repos/wrong-nebula/sculta/releases/latest"
+
+[[pin]]
 package = "upscale"
 id = "realesrgan-ncnn-vulkan-20220424-ubuntu"
 kind = "github-release"
