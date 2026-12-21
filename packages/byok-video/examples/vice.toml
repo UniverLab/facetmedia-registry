@@ -1,0 +1,8 @@
+# A paid clip: the vice jaw closing, macro push-in.
+# Dry-run only: facet run vice.toml --dry-run sends nothing and quotes the cost.
+capability = "byok-video.clip"
+
+[inputs]
+prompt = "A vice jaw closing on a brass rod, macro, slow push-in."
+model = "seedance-1-0-pro"
+duration-seconds = 5

@@ -199,3 +199,15 @@ name = "bob"
 
 [[packages]]
 name = "f3d"
+
+[[packages]]
+name = "byok-image"
+
+[[packages]]
+name = "byok-tts"
+
+[[packages]]
+name = "byok-video"
+
+[[packages]]
+name = "byok-stt"

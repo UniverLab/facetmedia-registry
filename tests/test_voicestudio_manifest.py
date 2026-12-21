@@ -344,6 +344,10 @@ def test_the_index_lists_the_package() -> None:
         "sculta",
         "bob",
         "f3d",
+        "byok-image",
+        "byok-tts",
+        "byok-video",
+        "byok-stt",
     ]
 
 

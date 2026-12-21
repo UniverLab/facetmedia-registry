@@ -1,0 +1,8 @@
+# A paid narration: one catalogue passage in a chosen voice.
+# Dry-run only: facet run catalogue.toml --dry-run sends nothing and quotes the cost.
+capability = "byok-tts.speak"
+
+[inputs]
+text = "En este laboratorio probamos una voz generada para el catálogo."
+voice-id = "pNInz6obpgDQGcFmaJgB"
+model = "eleven_multilingual_v2"
