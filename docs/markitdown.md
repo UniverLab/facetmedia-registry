@@ -59,3 +59,12 @@ completely offline:
 
 - `examples/convert.toml` (`examples/report.docx` → `report.md`) —
   `facet example markitdown.convert --run`
+
+## Choosing the right `text` tool
+
+- **`markitdown`** (`markitdown.convert`): Office documents (`.docx`,
+  `.xlsx`, `.pptx`) to Markdown on CPU, no models.
+- **`docling`** (`docling.extract`): complex PDFs with tables and
+  document hierarchy to Markdown and JSON (see [docling](docling.md)).
+- **`pdf-ops`**: PDF file operations (merge, split, compress, rasterize,
+  sign, redact, OCR overlay) rather than extraction.
