@@ -7,9 +7,10 @@ them, in order, from the flow's own `params` first and then the piece's entry
 neither provides fails the run. The lab's `tools/comfy.py` called these
 `"$clave"` entries; the registry writes `"$key"`.
 
-The package ships four flows, derived from the official ComfyUI templates
+The package ships six flows, derived from the official ComfyUI templates
 shipped with the pinned ComfyUI's `comfyui_workflow_templates_json` 0.11.78
-— the still and edit sizes open to 1344 × 768 and the clip to 1280 × 704:
+and Comfy-Org's native SeedVR2 templates — the still, edit and restore sizes
+open to 1344 × 768 and the clip and restore-clip sizes to 1280 × 704:
 
 | Flow file | Capability | Models loaded |
 |-----------|------------|---------------|
@@ -17,6 +18,8 @@ shipped with the pinned ComfyUI's `comfyui_workflow_templates_json` 0.11.78
 | `qwen-image-edit.json` | `edit` | Qwen-Image-Edit-2511 unet (Apache-2.0), Qwen2.5-VL clip, Qwen-Image VAE |
 | `wan22-i2v-14b.json` | `clip` | Wan 2.2 I2V 14B high- and low-noise unets, UMT5 clip, Wan 2.1 VAE |
 | `wan22-i2v-14b-fast.json` | `clip` | The same, plus the high- and low-noise lightx2v LoRAs |
+| `seedvr2.json` | `restore` | SeedVR2 3B int8 unet (Apache-2.0), SeedVR2 EMA VAE |
+| `seedvr2-video.json` | `restore-clip` | SeedVR2 3B int8 unet (Apache-2.0), SeedVR2 EMA VAE |
 
 The unet, clip, vae and LoRAs load by the filenames of the manifest models.
 
@@ -43,6 +46,20 @@ The unet, clip, vae and LoRAs load by the filenames of the manifest models.
   Params: the same size, length and fps with steps 4, cfg 1, sampler
   `euler`, scheduler `simple` and `lora_strength` 1.0; the high-noise stage
   samples steps 0–2, the low-noise stage steps 2 to the end.
+- `seedvr2`: `$image`, `$width`, `$height`, `$seed`, `$steps`, `$cfg`,
+  `$sampler`, `$scheduler`, `$name`. Params: image `""`, name `"restore"`,
+  width 1344, height 768, seed 0, steps 1, cfg 1, sampler `euler`,
+  scheduler `simple`. No text encoder and no `shift`: uses native
+  `SeedVR2Preprocess`, `SeedVR2Conditioning` and `SeedVR2PostProcessing`.
+  Requires at least 18 GB VRAM (8 GB lab card cannot run it; doctor names
+  RelayVSR X2 as the fallback).
+- `seedvr2-video`: `$image`, `$width`, `$height`, `$seed`, `$steps`, `$cfg`,
+  `$sampler`, `$scheduler`, `$name`. Params: image `""`, name
+  `"restore-clip"`, width 1280, height 704, length 49, fps 24, seed 0,
+  steps 1, cfg 1, sampler `euler`, scheduler `simple`. Uses native
+  `LoadVideo`, `GetVideoComponents`, `SeedVR2Preprocess`,
+  `SeedVR2Conditioning`, `SeedVR2PostProcessing`, `CreateVideo` and
+  `SaveVideo`. Requires at least 18 GB VRAM (fallback: RelayVSR X2).
 
 `$prompt`, `$seed`, `$width`, `$height`, `$length`, `$name` and the five
 sampling knobs come from the entry; `$image` comes from an upload (below);
@@ -53,14 +70,15 @@ with the client's unknown-key error before the server starts.
 
 ## Uploads
 
-The edit and clip flows declare `uploads` (`["image"]`): instead of a value
-they take a local file. Before filling the graph the runner posts the
-piece's `source` — or each clip entry's first frame — to the server's
-`/upload/image` endpoint (the lab's multipart protocol, `overwrite` set) and
-fills `$image` with the name the server answers, `subfolder/name` when it
-names one. One upload serves every edit entry; a clip uploads once per
-entry. The run prints `<file> uploaded as <name>` — the file's name and the
-name the server stored — so the log shows what reached the server.
+The edit, clip and restore flows declare `uploads` (`["image"]`): instead of a
+value they take a local file. Before filling the graph the runner posts the
+piece's `source` — or each clip / video-restore entry's `image` file — to the
+server's `/upload/image` endpoint (the lab's multipart protocol, `overwrite`
+set) and fills `$image` with the name the server answers, `subfolder/name` when
+it names one. One upload serves every edit or image-restore entry; a clip or
+video-restore uploads once per entry. The run prints `<file> uploaded as <name>`
+— the file's name and the name the server stored — so the log shows what reached
+the server.
 
 ## Clip length
 

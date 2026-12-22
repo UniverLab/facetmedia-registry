@@ -1,0 +1,32 @@
+{
+  "about": "SeedVR2 3B int8 (ByteDance-Seed / Comfy-Org, Apache-2.0), one-step diffusion video restoration. Template: ComfyUI utility_seedvr2_3b_int8_upscale_video. No text encoder; uses native LoadVideo, GetVideoComponents, SeedVR2Preprocess, SeedVR2Conditioning, SeedVR2PostProcessing, CreateVideo and SaveVideo. Requires at least 18 GB VRAM.",
+  "uploads": ["image"],
+  "params": {
+    "image": "",
+    "name": "restore-clip",
+    "width": 1280,
+    "height": 704,
+    "length": 49,
+    "fps": 24,
+    "seed": 0,
+    "steps": 1,
+    "cfg": 1,
+    "sampler": "euler",
+    "scheduler": "simple"
+  },
+  "graph": {
+    "unet": { "class_type": "UNETLoader", "inputs": { "unet_name": "seedvr2_3b_int8_convrot.safetensors", "weight_dtype": "default" } },
+    "vae": { "class_type": "VAELoader", "inputs": { "vae_name": "seedvr2_ema_vae_fp16.safetensors" } },
+    "source": { "class_type": "LoadVideo", "inputs": { "file": "$image" } },
+    "components": { "class_type": "GetVideoComponents", "inputs": { "video": ["source", 0] } },
+    "sized": { "class_type": "ImageScale", "inputs": { "image": ["components", 0], "upscale_method": "lanczos", "width": "$width", "height": "$height", "crop": "disabled" } },
+    "preprocess": { "class_type": "SeedVR2Preprocess", "inputs": { "resized_images": ["sized", 0] } },
+    "latent": { "class_type": "VAEEncode", "inputs": { "pixels": ["preprocess", 0], "vae": ["vae", 0] } },
+    "conditioning": { "class_type": "SeedVR2Conditioning", "inputs": { "model": ["unet", 0], "vae_conditioning": ["latent", 0] } },
+    "sampler": { "class_type": "KSampler", "inputs": { "model": ["unet", 0], "positive": ["conditioning", 0], "negative": ["conditioning", 1], "latent_image": ["latent", 0], "seed": "$seed", "steps": "$steps", "cfg": "$cfg", "sampler_name": "$sampler", "scheduler": "$scheduler", "denoise": 1 } },
+    "decode": { "class_type": "VAEDecode", "inputs": { "samples": ["sampler", 0], "vae": ["vae", 0] } },
+    "postprocess": { "class_type": "SeedVR2PostProcessing", "inputs": { "images": ["decode", 0], "original_resized_images": ["sized", 0], "color_correction_method": "none" } },
+    "video": { "class_type": "CreateVideo", "inputs": { "images": ["postprocess", 0], "audio": ["components", 1], "fps": ["components", 2], "bit_depth": ["components", 3] } },
+    "save": { "class_type": "SaveVideo", "inputs": { "video": ["video", 0], "filename_prefix": "$name", "format": "mp4", "codec": "h264" } }
+  }
+}

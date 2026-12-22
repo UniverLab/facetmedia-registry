@@ -48,6 +48,9 @@ DEFAULT_WORKFLOW = "z-image"
 EDIT_FLOW = "qwen-image-edit"
 #: The flows a clip uses: Wan 2.2 I2V 14B animating what is inside a still.
 CLIP_FLOW_NAMES = ("wan22-i2v-14b", "wan22-i2v-14b-fast")
+#: The flows for SeedVR2 diffusion restoration of stills and videos.
+RESTORE_FLOW_NAMES = ("seedvr2",)
+RESTORE_CLIP_FLOW_NAMES = ("seedvr2-video",)
 #: The half-time flow whose output is a draft, never a final render.
 DRAFT_FLOW = "wan22-i2v-14b-fast"
 #: What a draft asset's name carries before its suffix: ``<name>-borrador.mp4``.
@@ -55,6 +58,26 @@ DRAFT_SUFFIX = "borrador"
 STILL_CAPABILITY = "comfy-xl.still"
 EDIT_CAPABILITY = "comfy-xl.edit"
 CLIP_CAPABILITY = "comfy-xl.clip"
+RESTORE_CAPABILITY = "comfy-xl.restore"
+RESTORE_CLIP_CAPABILITY = "comfy-xl.restore-clip"
+CAPABILITIES = (
+    STILL_CAPABILITY,
+    EDIT_CAPABILITY,
+    CLIP_CAPABILITY,
+    RESTORE_CAPABILITY,
+    RESTORE_CLIP_CAPABILITY,
+)
+VIDEO_CAPABILITIES = (CLIP_CAPABILITY, RESTORE_CLIP_CAPABILITY)
+CAPABILITY_FLOWS: dict[str, tuple[tuple[str, ...], str]] = {
+    STILL_CAPABILITY: (FLOW_NAMES, DEFAULT_WORKFLOW),
+    CLIP_CAPABILITY: (CLIP_FLOW_NAMES, CLIP_FLOW_NAMES[0]),
+    RESTORE_CAPABILITY: (RESTORE_FLOW_NAMES, RESTORE_FLOW_NAMES[0]),
+    RESTORE_CLIP_CAPABILITY: (RESTORE_CLIP_FLOW_NAMES, RESTORE_CLIP_FLOW_NAMES[0]),
+}
+#: SeedVR2 requires at least 18 GB VRAM; doctor names RelayVSR X2 below that.
+SEEDVR2_MIN_VRAM_GB = 18
+MIB_PER_GIB = 1024.0
+RELAYVSR_FALLBACK = "RelayVSR X2"
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
@@ -86,6 +109,8 @@ MODEL_DIRS = {
     "qwen-edit-unet": "models/diffusion_models",
     "qwen-edit-clip": "models/text_encoders",
     "qwen-edit-vae": "models/vae",
+    "seedvr2-unet": "models/diffusion_models",
+    "seedvr2-vae": "models/vae",
 }
 
 
@@ -177,10 +202,7 @@ def _flow_name(capability: str, inputs: dict[str, Any]) -> str:
     """The flow the request asks for: an edit is always the img2img one."""
     if capability == EDIT_CAPABILITY:
         return EDIT_FLOW
-    if capability == CLIP_CAPABILITY:
-        names, fallback = CLIP_FLOW_NAMES, CLIP_FLOW_NAMES[0]
-    else:
-        names, fallback = FLOW_NAMES, DEFAULT_WORKFLOW
+    names, fallback = CAPABILITY_FLOWS.get(capability, (FLOW_NAMES, DEFAULT_WORKFLOW))
     workflow = str(inputs.get("workflow", fallback))
     if workflow not in names:
         raise ValueError(f"unknown workflow: {workflow}")
@@ -270,27 +292,64 @@ def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]
         entry["width"], entry["height"] = w, h
 
 
+def _size_restore(
+    req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
+) -> None:
+    """Size restoration entries from the degraded image or video source."""
+    if req.capability == RESTORE_CAPABILITY:
+        _size_edit(req, flow, entries, inputs)
+        return
+    fw, fh = flow["params"]["width"], flow["params"]["height"]
+    for entry in entries:
+        probe = comfyclient.probe_video(_entry_image(req, entry))
+        sw, sh = int(probe["width"]), int(probe["height"])
+        try:
+            w, h = size_helper.compute_size(
+                (sw, sh), (fw, fh), (entry.get("width"), entry.get("height"))
+            )
+        except ValueError as exc:
+            raise RuntimeError(f"runner_failed: {exc}") from exc
+        entry["width"], entry["height"] = w, h
+
+
+def _size_entries(
+    req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
+) -> None:
+    """Populate width/height for capabilities that derive size from their source."""
+    if req.capability == EDIT_CAPABILITY:
+        _size_edit(req, flow, entries, inputs)
+    elif req.capability == CLIP_CAPABILITY:
+        _size_clip(req, flow, entries)
+    elif req.capability in (RESTORE_CAPABILITY, RESTORE_CLIP_CAPABILITY):
+        _size_restore(req, flow, entries, inputs)
+
+
+def _resolve_source(req: Request, flow: dict[str, Any], inputs: dict[str, Any]) -> Path | None:
+    """Piece-level source image resolved against ``piece_dir`` when relative."""
+    source = _source_path(flow, inputs)
+    if source is None:
+        return None
+    return source if source.is_absolute() else req.piece_dir / source
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
-    if req.capability not in (STILL_CAPABILITY, EDIT_CAPABILITY, CLIP_CAPABILITY):
+    if req.capability not in CAPABILITIES:
         raise ValueError(f"unknown capability: {req.capability}")
     inputs = dict(req.inputs)
     entries = _entry_list(inputs)
     if not entries:
         raise ValueError("the piece has no image entries")
-    video = req.capability == CLIP_CAPABILITY
+    video = req.capability in VIDEO_CAPABILITIES
     manifest = comfyclient.manifest(PACKAGE_DIR)
     flow, draft, meta = _load_flow(req, inputs)
-    if req.capability == EDIT_CAPABILITY:
-        _size_edit(req, flow, entries, inputs)
-    elif req.capability == CLIP_CAPABILITY:
-        _size_clip(req, flow, entries)
+    _size_entries(req, flow, entries, inputs)
     planned = [comfyclient.values(flow, entry) for entry in entries]
     allowed = comfyclient.model_files(manifest)
     for entry_values in planned:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
     license_info = _license(manifest, flow)
-    source = None if video else _source_path(flow, inputs)
+    source = None if video else _resolve_source(req, flow, inputs)
     comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
     uploaded = comfyclient.upload(source) if source is not None else ""
     if source is not None:
@@ -336,11 +395,15 @@ def _size(path: Path) -> tuple[int, int]:
 
 
 def _expected_from_source(
-    flow: dict[str, Any], source: Path, entry: dict[str, Any]
+    flow: dict[str, Any], source: Path, entry: dict[str, Any], video_source: bool = False
 ) -> tuple[int, int] | None:
     """The size the helper picks for this entry, or None when it cannot be read."""
     try:
-        width, height = _size(source)
+        if video_source:
+            probe = comfyclient.probe_video(source)
+            width, height = int(probe["width"]), int(probe["height"])
+        else:
+            width, height = _size(source)
         frame = (int(flow["params"]["width"]), int(flow["params"]["height"]))
         return size_helper.compute_size(
             (width, height), frame, (entry.get("width"), entry.get("height"))
@@ -359,7 +422,7 @@ def _verify_source(
     """
     if flow is None:
         return None
-    if req.capability == CLIP_CAPABILITY:
+    if req.capability in VIDEO_CAPABILITIES:
         return _entry_image(req, entry)
     try:
         source = _source_path(flow, inputs)
@@ -384,7 +447,9 @@ def _expected_size(
     """
     source = _verify_source(req, inputs, flow, entry)
     if flow is not None and source is not None:
-        computed = _expected_from_source(flow, source, entry)
+        computed = _expected_from_source(
+            flow, source, entry, req.capability == RESTORE_CLIP_CAPABILITY
+        )
         if computed is not None:
             return computed
     width, height = entry.get("width"), entry.get("height")
@@ -476,7 +541,7 @@ def _verify_asset(
     path: Path,
 ) -> dict[str, Any]:
     """A clip's MP4 is probed with FFmpeg; a still's PNG with Pillow."""
-    if req.capability == CLIP_CAPABILITY:
+    if req.capability in VIDEO_CAPABILITIES:
         return _verify_video(req, inputs, flow, entries, path)
     entry = _entry_for(entries, path)
     if req.capability == EDIT_CAPABILITY:
@@ -509,8 +574,13 @@ def _verify_asset(
 
 
 def _verify_flow(req: Request, inputs: dict[str, Any]) -> dict[str, Any] | None:
-    """The flow a verify sizes against: only an edit or a clip has one."""
-    if req.capability not in (EDIT_CAPABILITY, CLIP_CAPABILITY):
+    """The flow a verify sizes against: edit, clip and restore capabilities."""
+    if req.capability not in (
+        EDIT_CAPABILITY,
+        CLIP_CAPABILITY,
+        RESTORE_CAPABILITY,
+        RESTORE_CLIP_CAPABILITY,
+    ):
         return None
     try:
         flow, _draft, _meta = _load_flow(req, inputs)
@@ -571,7 +641,7 @@ def _preview_video(entry: dict[str, Any], path: Path) -> dict[str, Any]:
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
     entries = _entries(req)
-    video = req.capability == CLIP_CAPABILITY
+    video = req.capability in VIDEO_CAPABILITIES
     results: list[dict[str, Any]] = []
     for path in req.assets:
         entry = _entry_for(entries, path)
@@ -584,12 +654,53 @@ def preview(req: Request) -> dict[str, Any]:
     return {"assets": results}
 
 
+def _doctor_restore_vram() -> dict[str, Any]:
+    """SeedVR2 requires at least 18 GB VRAM; below that doctor names RelayVSR X2."""
+    done = comfyclient.nvidia_smi("--query-gpu=memory.total", "--format=csv,noheader,nounits")
+    if done is None or done.returncode != 0:
+        return comfyclient.check(
+            "restore_vram",
+            False,
+            f"cannot read GPU VRAM; SeedVR2 requires at least {SEEDVR2_MIN_VRAM_GB} GB VRAM "
+            f"(fallback: {RELAYVSR_FALLBACK})",
+            f"use {RELAYVSR_FALLBACK} below {SEEDVR2_MIN_VRAM_GB} GB VRAM or fix nvidia-smi",
+        )
+    first = next((line.strip() for line in done.stdout.splitlines() if line.strip()), "")
+    try:
+        total_mib = float(first.split(",")[0].strip())
+    except (ValueError, IndexError):
+        return comfyclient.check(
+            "restore_vram",
+            False,
+            f"unreadable GPU VRAM {first!r}; SeedVR2 requires at least {SEEDVR2_MIN_VRAM_GB} GB "
+            f"VRAM (fallback: {RELAYVSR_FALLBACK})",
+            f"use {RELAYVSR_FALLBACK} below {SEEDVR2_MIN_VRAM_GB} GB VRAM or check nvidia-smi",
+        )
+    total_gb = total_mib / MIB_PER_GIB
+    ok = total_gb >= SEEDVR2_MIN_VRAM_GB
+    if ok:
+        return comfyclient.check(
+            "restore_vram",
+            True,
+            f"{total_gb:.1f} GB VRAM meets SeedVR2 minimum ({SEEDVR2_MIN_VRAM_GB} GB)",
+        )
+    return comfyclient.check(
+        "restore_vram",
+        False,
+        f"{total_gb:.1f} GB VRAM is below SeedVR2 minimum ({SEEDVR2_MIN_VRAM_GB} GB); "
+        f"fall back to {RELAYVSR_FALLBACK}",
+        f"SeedVR2 requires at least {SEEDVR2_MIN_VRAM_GB} GB VRAM (no silent OOM); "
+        f"use {RELAYVSR_FALLBACK} instead",
+    )
+
+
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     manifest = comfyclient.manifest(PACKAGE_DIR)
     checks = [
         comfyclient.doctor_gpu(),
         comfyclient.doctor_gpu_free(),
+        _doctor_restore_vram(),
         comfyclient.doctor_models(req, manifest, PULL_FIX),
         comfyclient.doctor_licenses(manifest),
         comfyclient.doctor_checkout(manifest, PULL_FIX),

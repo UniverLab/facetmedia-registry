@@ -297,6 +297,26 @@ sha256 = "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
 check = "https://huggingface.co/api/models/Comfy-Org/Qwen-Image"
 
 [[pin]]
+package = "comfy-xl"
+id = "seedvr2-unet"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/SeedVR2"
+revision = "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce"
+url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/diffusion_models/seedvr2_3b_int8_convrot.safetensors"
+sha256 = "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157"
+check = "https://huggingface.co/api/models/Comfy-Org/SeedVR2"
+
+[[pin]]
+package = "comfy-xl"
+id = "seedvr2-vae"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/SeedVR2"
+revision = "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce"
+url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/vae/seedvr2_ema_vae_fp16.safetensors"
+sha256 = "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1"
+check = "https://huggingface.co/api/models/Comfy-Org/SeedVR2"
+
+[[pin]]
 package = "deepfilter"
 id = "deep-filter-0.5.6-linux-x86_64"
 kind = "github-release"

@@ -1,0 +1,10 @@
+# Requires at least 18 GB VRAM (8 GB lab cards cannot run SeedVR2; fall back to
+# RelayVSR X2). Replace watercolor.png with your degraded source image.
+capability = "comfy-xl.restore"
+
+[inputs]
+source = "watercolor.png"
+workflow = "seedvr2"
+image = [
+  { name = "watercolor-restored", seed = 17, width = 1344, height = 768 },
+]

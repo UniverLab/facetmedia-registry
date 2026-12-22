@@ -33,7 +33,7 @@ CAPABILITIES = {
     "letria": ("document",),
     "whisper-subs": ("subtitles",),
     "comfy": ("still", "edit", "clip"),
-    "comfy-xl": ("still", "edit", "clip"),
+    "comfy-xl": ("still", "edit", "clip", "restore", "restore-clip"),
     "recipes": ("plan", "status"),
 }
 

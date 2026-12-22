@@ -32,14 +32,23 @@ FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v-14b.json").read_text(encod
 FLOW_RAPIDO = json.loads(
     (PACKAGE / "flows" / "wan22-i2v-14b-fast.json").read_text(encoding="utf-8")
 )
+FLOW_SEEDVR2 = json.loads((PACKAGE / "flows" / "seedvr2.json").read_text(encoding="utf-8"))
+FLOW_SEEDVR2_VIDEO = json.loads(
+    (PACKAGE / "flows" / "seedvr2-video.json").read_text(encoding="utf-8")
+)
 CAPABILITY = MANIFEST["capabilities"]["still"]
 EDIT = MANIFEST["capabilities"]["edit"]
 CLIP = MANIFEST["capabilities"]["clip"]
+RESTORE = MANIFEST["capabilities"]["restore"]
+RESTORE_CLIP = MANIFEST["capabilities"]["restore-clip"]
 IMAGE = CAPABILITY["inputs"]["image"]
 ITEMS = IMAGE["items"]
 EDIT_ITEMS = EDIT["inputs"]["image"]["items"]
 EDIT_SOURCE = EDIT["inputs"]["source"]
 CLIP_ITEMS = CLIP["inputs"]["image"]["items"]
+RESTORE_ITEMS = RESTORE["inputs"]["image"]["items"]
+RESTORE_SOURCE = RESTORE["inputs"]["source"]
+RESTORE_CLIP_ITEMS = RESTORE_CLIP["inputs"]["image"]["items"]
 GUARD = re.compile(ITEMS["prompt"]["pattern"])
 
 #: The requirements and image defaults the manifest declares.
@@ -120,6 +129,18 @@ FLOW_KNOBS = {
         "sampler": "euler",
         "scheduler": "simple",
         "shift": WAN_SHIFT,
+    },
+    "seedvr2": {
+        "steps": 1,
+        "cfg": 1,
+        "sampler": "euler",
+        "scheduler": "simple",
+    },
+    "seedvr2-video": {
+        "steps": 1,
+        "cfg": 1,
+        "sampler": "euler",
+        "scheduler": "simple",
     },
 }
 
@@ -266,6 +287,21 @@ LAB_MODELS = {
         253806246,
         "qwen-edit-vae/qwen_image_vae.safetensors",
     ),
+    "seedvr2-unet": (
+        "https://huggingface.co/Comfy-Org/SeedVR2/resolve/"
+        "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/"
+        "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+        "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157",
+        3458259704,
+        "seedvr2-unet/seedvr2_3b_int8_convrot.safetensors",
+    ),
+    "seedvr2-vae": (
+        "https://huggingface.co/Comfy-Org/SeedVR2/resolve/"
+        "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/vae/seedvr2_ema_vae_fp16.safetensors",
+        "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+        501324814,
+        "seedvr2-vae/seedvr2_ema_vae_fp16.safetensors",
+    ),
 }
 
 
@@ -279,15 +315,25 @@ def test_the_package_declares_the_shared_comfy_client() -> None:
     assert (ROOT / "lib" / "comfyclient.py").is_file()
 
 
-def test_the_package_is_the_image_facet_with_still_edit_and_clip() -> None:
+def test_the_package_is_the_image_facet_with_still_edit_clip_and_restore() -> None:
     assert MANIFEST["name"] == "comfy-xl"
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
-    assert sorted(MANIFEST["capabilities"]) == ["clip", "edit", "still"]
+    assert sorted(MANIFEST["capabilities"]) == [
+        "clip",
+        "edit",
+        "restore",
+        "restore-clip",
+        "still",
+    ]
     assert CAPABILITY["kind"] == "image"
     assert CAPABILITY["preview"]["viewer"] == "image"
     assert CLIP["kind"] == "video"
     assert CLIP["preview"]["viewer"] == "video"
+    assert RESTORE["kind"] == "image"
+    assert RESTORE["preview"]["viewer"] == "image"
+    assert RESTORE_CLIP["kind"] == "video"
+    assert RESTORE_CLIP["preview"]["viewer"] == "video"
 
 
 def test_the_server_is_the_pinned_comfyui_shared_with_comfy() -> None:
@@ -365,7 +411,7 @@ def test_the_image_input_is_closed_with_its_sizes_and_knobs() -> None:
 
 def test_every_size_field_is_a_multiple_of_64() -> None:
     """The core refuses a size the flows cannot honour, before anything runs."""
-    for items in (ITEMS, EDIT_ITEMS, CLIP_ITEMS):
+    for items in (ITEMS, EDIT_ITEMS, CLIP_ITEMS, RESTORE_ITEMS, RESTORE_CLIP_ITEMS):
         for side in ("width", "height"):
             field = items[side]
             assert field["type"] == "integer", side
@@ -385,12 +431,12 @@ def test_the_workflow_input_is_the_one_still_flow() -> None:
 
 def test_every_capability_takes_an_optional_flow() -> None:
     assert set(CAPABILITY["inputs"]) == {"image", "workflow", "flow"}
-    for capability in (CAPABILITY, EDIT, CLIP):
+    for capability in (CAPABILITY, EDIT, CLIP, RESTORE, RESTORE_CLIP):
         flow = capability["inputs"]["flow"]
         assert flow["type"] == "path"
         assert flow["required"] is False
-    assert "Exclusive with workflow" in CAPABILITY["inputs"]["flow"]["description"]
-    assert "Exclusive with workflow" in CLIP["inputs"]["flow"]["description"]
+    for capability in (CAPABILITY, CLIP, RESTORE, RESTORE_CLIP):
+        assert "Exclusive with workflow" in capability["inputs"]["flow"]["description"]
 
 
 def test_the_edit_capability_is_an_image_from_a_reference() -> None:
@@ -846,7 +892,7 @@ def test_every_flow_has_each_knob_as_a_placeholder_with_todays_default() -> None
 def test_every_flow_model_file_exists_in_the_model_paths() -> None:
     paths = {model["path"] for model in MANIFEST["models"]}
     names = {Path(path).name for path in paths}
-    for flow in (FLOW, FLOW_EDIT, FLOW_WAN, FLOW_RAPIDO):
+    for flow in (FLOW, FLOW_EDIT, FLOW_WAN, FLOW_RAPIDO, FLOW_SEEDVR2, FLOW_SEEDVR2_VIDEO):
         text = json.dumps(flow["graph"])
         for key in ("unet_name", "clip_name", "vae_name", "lora_name"):
             for name in re.findall(rf'"{key}": "([^"]+)"', text):
@@ -881,6 +927,8 @@ def test_the_skill_documents_the_flows_and_the_server() -> None:
         "qwen-image-edit",
         "wan22-i2v-14b",
         "wan22-i2v-14b-fast",
+        "seedvr2",
+        "seedvr2-video",
     ):
         assert flow in text
     assert "--disable-pinned-memory" in text
@@ -905,8 +953,70 @@ def test_the_skill_teaches_your_own_flow() -> None:
     assert "VRAM" in text
 
 
-def test_the_package_version_rose_for_the_edit_swap() -> None:
-    assert MANIFEST["version"] == "0.1.7"
+def test_the_package_version_rose_for_seedvr2() -> None:
+    assert MANIFEST["version"] == "0.1.8"
+
+
+def test_the_seedvr2_license_row_is_apache_2() -> None:
+    licenses = {row["subject"]: row["spdx"] for row in MANIFEST["licenses"]}
+    assert licenses["SeedVR2"] == "Apache-2.0"
+
+
+def test_the_restore_capabilities_are_closed_with_seedvr2_workflows() -> None:
+    knobs = ("steps", "cfg", "sampler", "scheduler")
+    assert set(RESTORE["inputs"]) == {"source", "image", "workflow", "flow"}
+    assert RESTORE_SOURCE["type"] == "path"
+    assert RESTORE_SOURCE["required"] is True
+    assert set(RESTORE_ITEMS) == {"name", "seed", "width", "height", *knobs}
+    _assert_knob_fields(RESTORE_ITEMS, knobs)
+    assert RESTORE["inputs"]["workflow"]["type"] == "enum"
+    assert RESTORE["inputs"]["workflow"]["values"] == ["seedvr2"]
+
+    assert set(RESTORE_CLIP["inputs"]) == {"image", "workflow", "flow"}
+    assert set(RESTORE_CLIP_ITEMS) == {"name", "image", "seed", "width", "height", "length", *knobs}
+    _assert_knob_fields(RESTORE_CLIP_ITEMS, knobs)
+    assert RESTORE_CLIP_ITEMS["image"]["type"] == "path"
+    assert RESTORE_CLIP_ITEMS["image"]["required"] is True
+    assert RESTORE_CLIP["inputs"]["workflow"]["type"] == "enum"
+    assert RESTORE_CLIP["inputs"]["workflow"]["values"] == ["seedvr2-video"]
+
+
+def test_the_seedvr2_flows_use_native_nodes_without_text_encoder() -> None:
+    expected = {
+        "image",
+        "width",
+        "height",
+        "seed",
+        "steps",
+        "cfg",
+        "sampler",
+        "scheduler",
+        "name",
+    }
+    for flow, load_node, save_node in (
+        (FLOW_SEEDVR2, "LoadImage", "SaveImage"),
+        (FLOW_SEEDVR2_VIDEO, "LoadVideo", "SaveVideo"),
+    ):
+        graph = flow["graph"]
+        assert flow["uploads"] == ["image"]
+        assert graph["source"]["class_type"] == load_node
+        assert graph["save"]["class_type"] == save_node
+        assert graph["preprocess"]["class_type"] == "SeedVR2Preprocess"
+        assert graph["conditioning"]["class_type"] == "SeedVR2Conditioning"
+        assert graph["postprocess"]["class_type"] == "SeedVR2PostProcessing"
+        assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["seedvr2-unet"][3]).name
+        assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["seedvr2-vae"][3]).name
+        assert "CLIPLoader" not in json.dumps(graph)
+        assert set(re.findall(r'"\$([a-z_]+)"', json.dumps(graph))) == expected
+
+
+def test_the_skill_states_the_18gb_seedvr2_requirement_and_fallback() -> None:
+    flat = " ".join((PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "18 GB of VRAM" in flat
+    assert "8 GB lab card cannot run this tier" in flat
+    assert "no silent OOM" in flat
+    assert "RelayVSR X2" in flat
+    assert "restore_vram" in flat
 
 
 def test_the_edit_flow_is_the_2511_drop_in() -> None:

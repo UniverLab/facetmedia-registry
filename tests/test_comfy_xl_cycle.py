@@ -45,6 +45,8 @@ MODEL_DIRS = {
     "qwen-edit-unet": "models/diffusion_models",
     "qwen-edit-clip": "models/text_encoders",
     "qwen-edit-vae": "models/vae",
+    "seedvr2-unet": "models/diffusion_models",
+    "seedvr2-vae": "models/vae",
 }
 #: The 64x48, 24 fps, 49-frame MP4 the stub serves for a clip.
 FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v-14b.json").read_text(encoding="utf-8"))

@@ -1,19 +1,26 @@
 ---
 name: comfy-xl
-description: Stills, reference-guided edits and short clips on a 24 GB GPU with ComfyUI, checked by pixel size and video probe.
+description: Stills, reference-guided edits, clips and SeedVR2 restoration on ComfyUI (18+ GB VRAM for SeedVR2), checked by pixel size and video probe.
 ---
 # ComfyUI XL
 
 Turn prompts into still illustrations with the lab's 24 GB ComfyUI flows,
-iterate one by instruction from a reference image, and animate a still into
-a short clip. The capabilities write the `image` and `video` kinds and are
-checked by pixel size and by probing the MP4.
+iterate one by instruction from a reference image, animate a still into
+a short clip, and restore degraded images or videos with SeedVR2. The
+capabilities write the `image` and `video` kinds and are checked by pixel
+size and by probing the MP4.
 
 This package needs a GPU with 24 GB of VRAM: the manifest declares
 `vram_gb = 24` and facet refuses a smaller card. The flows mirror the
 official ComfyUI templates but have not yet been run on such a GPU by the
 lab — they ship marked as not yet run on a 24 GB GPU. On an 8 GB card, use
 `comfy` instead.
+
+**SeedVR2 restoration VRAM requirement:** `comfy-xl.restore` (`seedvr2`)
+and `comfy-xl.restore-clip` (`seedvr2-video`) require **at least 18 GB of
+VRAM**. The 8 GB lab card cannot run this tier — there is no silent OOM.
+`facet doctor comfy-xl` runs the `restore_vram` check and refuses GPUs
+below 18 GB VRAM, naming **RelayVSR X2** as the fallback.
 
 ## When to use
 
@@ -35,6 +42,13 @@ lab — they ship marked as not yet run on a 24 GB GPU. On an 8 GB card, use
   frame by frame. Reach for Wan only when something inside the picture has
   to move. Even then a subtle camera move, even one the prompt names, barely
   registers; do not spend seven minutes on a move GSAP draws in one second.
+- `comfy-xl.restore` to restore a degraded still image with `seedvr2`
+  (SeedVR2 3B int8, Apache-2.0, requires at least 18 GB VRAM; fall back to
+  RelayVSR X2 below that). No text prompt is needed.
+- `comfy-xl.restore-clip` to restore a degraded MP4 clip with `seedvr2-video`
+  (SeedVR2 3B int8, Apache-2.0, requires at least 18 GB VRAM; fall back to
+  RelayVSR X2 below that). Each entry supplies its own degraded video via
+  `image`.
 - Never for anything a person must read. Text, numbers, labels, charts and
   logos belong in HTML or SVG; a generated image carries image content only.
 
@@ -135,7 +149,7 @@ skeletons and cue lists.
 
 A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry — the
-registry's form of the lab's `"$clave"`. The package ships four, derived
+registry's form of the lab's `"$clave"`. The package ships six, derived
 from the official ComfyUI templates shipped with the pinned ComfyUI's
 `comfyui_workflow_templates_json` 0.11.78 — the still size opens to
 1344 × 768 and the clip to 1280 × 704; `references/flows.md` documents
@@ -147,10 +161,12 @@ each graph's placeholders, params and uploads.
 | `qwen-image-edit` (2511, Apache-2.0) | `edit` | editing a reference image by instruction |
 | `wan22-i2v-14b` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
 | `wan22-i2v-14b-fast` | `clip` | motion drafts in half the time |
+| `seedvr2` (3B int8, Apache-2.0) | `restore` | diffusion restoration of degraded images (>= 18 GB VRAM) |
+| `seedvr2-video` (3B int8, Apache-2.0) | `restore-clip` | diffusion restoration of degraded videos (>= 18 GB VRAM) |
 
 Each flow's sampling knobs and their defaults. An entry may set any of the
-five on any flow and wins over the flow; omitting one keeps this value, so a
-piece that sets none renders exactly as before:
+knobs that flow exposes and wins over the flow; omitting one keeps this value,
+so a piece that sets none renders exactly as before:
 
 | Flow | `steps` | `cfg` | `sampler` | `scheduler` | `shift` |
 |------|---------|-------|-----------|-------------|---------|
@@ -158,6 +174,8 @@ piece that sets none renders exactly as before:
 | `qwen-image-edit` | 40 | 4 | `euler` | `simple` | 3.1 |
 | `wan22-i2v-14b` | 20 | 5 | `euler` | `simple` | 8 |
 | `wan22-i2v-14b-fast` | 4 | 1 | `euler` | `simple` | 8 |
+| `seedvr2` | 1 | 1 | `euler` | `simple` | — |
+| `seedvr2-video` | 1 | 1 | `euler` | `simple` | — |
 
 For clips, `length` is frames at 24 fps and must be `4n+1` — 49 ≈ 2 s,
 121 ≈ 5 s — because the Wan latent keeps one frame plus groups of four. A
@@ -166,7 +184,7 @@ RAM and 95 GB of disk for the pull.
 
 facet treats ComfyUI as an `[engine.server]`: `facet pull comfy-xl` clones
 the pinned revision `3c1b7a17fdf239d35ce98cc777756f572d089795`, builds its
-venv from `requirements.txt` and downloads the twelve models; for the
+venv from `requirements.txt` and downloads the fourteen models; for the
 duration of a verb facet starts
 
 ```
@@ -230,12 +248,13 @@ count and `fps` the rate.
 ## Licences
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
-Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). The twelve manifest
+Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). The fourteen manifest
 models — the Z-Image base unet, its Qwen3 clip and VAE, the two Wan 2.2 I2V
 14B unets (high and low noise), their UMT5 clip, the Wan 2.1 VAE, the two
-lightx2v LoRAs, and the Qwen-Image-Edit-2511 edit unet with its Qwen2.5-VL
-clip and VAE — are Apache-2.0, commercial use allowed, and no acceptance is
-needed. `doctor` reports this with its `licenses` check.
+lightx2v LoRAs, the Qwen-Image-Edit-2511 edit unet with its Qwen2.5-VL
+clip and VAE, and the SeedVR2 3B int8 unet with its EMA VAE — are
+Apache-2.0, commercial use allowed, and no acceptance is needed. `doctor`
+reports this with its `licenses` check.
 
 ## Pitfalls
 
@@ -253,8 +272,11 @@ needed. `doctor` reports this with its `licenses` check.
   negated ("no text") or inside a phrase ("folded letter"). The prompt
   pattern refuses those words anywhere, any case; digits stay allowed, so
   "85mm lens" passes.
-- The edit and clip flows upload the reference or each first frame to the
-  server's `/upload/image` before running; the log prints one
+- SeedVR2 (`comfy-xl.restore`, `comfy-xl.restore-clip`) requires at least
+  18 GB VRAM; the 8 GB lab card cannot run it (no silent OOM). `doctor`
+  refuses below 18 GB VRAM and names RelayVSR X2 as the fallback.
+- The edit, clip and restore flows upload the reference or each source file to
+  the server's `/upload/image` before running; the log prints one
   `<file> uploaded as <name>` line per upload.
 
 Sources for these rules, with their licences, are in
