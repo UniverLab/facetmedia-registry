@@ -25,6 +25,12 @@ Each `images` item carries `post` (integer >= 1, required, the post it
 attaches to), `path` (required) and `alt` (required — an image without alt
 text is refused). At most four images ride one post.
 
+`bluesky.repost` — post kind, outward: reposts one post by AT-URI or
+`bsky.app` URL, plain or as a quote. `target` (required string) is the
+post's `at://did/app.bsky.feed.post/rkey` URI or its `bsky.app` URL;
+`comment` (optional string, at most 300 graphemes) makes it a quote
+carrying that comment, while an absent comment means a plain repost.
+
 Credentials come from the secrets store, never the piece: `handle` and
 `app-password` (both required). `facet secret set bluesky handle` and
 `facet secret set bluesky app-password`, run by a person in their own
@@ -41,6 +47,9 @@ the byte limit and a card without a thumbnail.
 account, state `published`, one `{id, url}` per post — and facet writes
 the receipt. `verify` reads every receipt post back from the PDS and
 checks it exists, its text matches the piece and its media count matches.
+For a repost, `verify` reads the single repost back and checks it points
+at the target — `subject.uri` for a plain repost, `embed.record.uri` and
+matching text for a quote.
 `preview` writes the post schema's preview file beside the receipt:
 `images` holds every media file's name (empty for a text-only thread) and
 each post carries its `text`, `url` and `media` with alt text.
@@ -60,3 +69,4 @@ package itself is MIT like the recipe tooling.
 every file it names, into a fresh folder and runs it there:
 
 - `bluesky.post` — `examples/thread.toml`: `facet example bluesky.post --run`
+- `bluesky.repost` — `examples/repost.toml`: `facet example bluesky.repost --run`

@@ -27,6 +27,8 @@ APPVIEW_HOST = "https://api.bsky.app"
 PLC_HOST = "https://plc.directory"
 #: The post-record collection.
 POST_COLLECTION = "app.bsky.feed.post"
+#: The repost-record collection.
+REPOST_COLLECTION = "app.bsky.feed.repost"
 
 
 class XrpcError(Exception):
@@ -145,9 +147,15 @@ def upload_blob(host: str, token: str, path: str, data: bytes, mime: str) -> dic
     return dict(answer["blob"])
 
 
-def create_record(host: str, token: str, did: str, record: dict[str, Any]) -> dict[str, str]:
-    """Write one post record; answers its ``uri`` and ``cid`` for the thread."""
-    payload = json.dumps({"repo": did, "collection": POST_COLLECTION, "record": record}).encode()
+def create_record(
+    host: str,
+    token: str,
+    did: str,
+    record: dict[str, Any],
+    collection: str = POST_COLLECTION,
+) -> dict[str, str]:
+    """Write one record in ``collection``; answers its ``uri`` and ``cid``."""
+    payload = json.dumps({"repo": did, "collection": collection, "record": record}).encode()
     answer = _call(host, "com.atproto.repo.createRecord", token=token, data=payload)
     if not isinstance(answer, dict) or not answer.get("uri") or not answer.get("cid"):
         raise XrpcError("com.atproto.repo.createRecord", None, "no uri for the post")

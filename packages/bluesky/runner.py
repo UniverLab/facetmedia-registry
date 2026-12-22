@@ -25,6 +25,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import repost
 import richtext
 import xrpc_client
 from facet_runner_sdk import Request, Runner, secret
@@ -346,8 +347,49 @@ def _dry_missing() -> list[str]:
     return _missing(["handle", "app-password"])
 
 
+@dataclass(frozen=True)
+class _RepostHelp:
+    """The runner-owned helpers the repost verbs borrow: secrets stay here."""
+
+    def network(self) -> str:
+        return NETWORK
+
+    def unread_account(self) -> str:
+        return UNREAD_ACCOUNT
+
+    def account(self) -> str:
+        return _account()
+
+    def password(self) -> str:
+        return secret("app-password")
+
+    def dry_missing(self) -> list[str]:
+        return _dry_missing()
+
+    def tool(self) -> dict[str, str]:
+        return _tool()
+
+    def created_at(self) -> str:
+        return _created_at()
+
+    def public_url(self, handle: str, uri: str) -> str:
+        return _public_url(handle, uri)
+
+    def mention_resolver(self) -> Callable[[str], str | None]:
+        return _mention_resolver()
+
+    def split_uri(self, uri: str) -> tuple[str, str, str]:
+        return _split_uri(uri)
+
+
+#: The one helper object the repost verbs borrow; it holds no secrets itself.
+_REPOST_HELP = _RepostHelp()
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.dry_run(req, _REPOST_HELP)
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
     rendered = []
@@ -375,6 +417,8 @@ def dry_run(req: Request) -> dict[str, Any]:
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.run(req, _REPOST_HELP)
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
     account = _account()
@@ -482,6 +526,8 @@ def _read_media(embed: Any) -> list[dict[str, Any]]:
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.verify(req, _REPOST_HELP)
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -525,6 +571,8 @@ def _preview_media(
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.preview(req, _REPOST_HELP)
     if not req.assets:
         raise ValueError("preview needs the receipt")
     receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))

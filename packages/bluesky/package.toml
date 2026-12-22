@@ -1,5 +1,5 @@
 name = "bluesky"
-version = "0.1.4"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Bluesky Social PBC · AT Protocol"
@@ -103,4 +103,24 @@ required = true
 description = "The image's alt text; an image without alt text is refused."
 
 [capabilities.post.preview]
+viewer = "post"
+
+[capabilities.repost]
+summary = "Repost a Bluesky post by AT-URI or URL, plain or as a quote with a comment, then read it back."
+kind = "post"
+outward = true
+
+[capabilities.repost.i18n.es]
+summary = "Republica un post de Bluesky por AT-URI o URL, directo o citado con un comentario, y lo vuelve a leer."
+
+[capabilities.repost.inputs.target]
+type = "string"
+required = true
+description = "The target post's AT-URI (at://did/app.bsky.feed.post/rkey) or its bsky.app URL."
+
+[capabilities.repost.inputs.comment]
+type = "string"
+description = "Optional comment of at most 300 graphemes; absent means a plain repost, present means a quote."
+
+[capabilities.repost.preview]
 viewer = "post"
