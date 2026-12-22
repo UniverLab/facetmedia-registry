@@ -65,6 +65,7 @@ the core:
 | text | markitdown | Instant Office-to-Markdown conversion on CPU with the pinned MarkItDown distribution (docx, xlsx, pptx), preserving headings, tables and lists with no models and no GPU, verified on structure rather than size |
 | text | docling | Structured PDF extraction (headings, reading-order hierarchy, and tables) to Markdown and Docling JSON with the pinned Docling distribution, CPU-first with optional CUDA GPU acceleration, verified on table fidelity and hierarchy |
 | voice | kokoro | Narration from text on CPU (Spanish and English), checked by transcription and silence |
+| voice | qwen3tts | Spanish-first narration with Qwen3-TTS 0.6B/1.7B stock voices and consented 3-second cloning, checked by transcription |
 | voice | whisper | Transcripts and subtitles from audio on CPU, checked by confidence or reference text |
 | voice | whisper-subs | Readable SRT and VTT subtitles from a whisper JSON sidecar, shaped from word timings to common readability limits (about 20 cps, 42-char lines, at most 2 per cue, 0.8–7 s cues) and verified against them — no model, no transcription; the `.vtt` export whisper does not write |
 | voice | cohere-transcribe | Transcripts and subtitles from audio on CPU with the Cohere Transcribe 2 Nano model, checked by timed words and reference text |
