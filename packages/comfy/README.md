@@ -7,15 +7,15 @@ reference image, changing it by instruction, and `facet run comfy.clip
 <piece.toml>` animates a still into `<name>.mp4`. All three belong to the
 **`image`** facet; the first two write the **`image`** kind and show through
 the image viewer, the clip writes the **`video`** kind and shows through the
-video viewer. A GPU is required: one model at a time, about 8 s per
-1344 × 768 image on z-image-turbo, about 6 s on flux2-klein-4b, about 23 s
-per edit, and about 7 minutes per two-second clip on wan22-i2v, about half
-that on its `wan22-i2v-fast` draft variant.
+video viewer. A GPU is required: one model at a time, about 10 s per
+1344 × 768 image on flux3-klein, about 8 s on z-image-turbo, about 6 s on
+flux2-klein-4b, about 30 s per edit, and about 7 minutes per two-second
+clip on wan22-i2v, about half that on its `wan22-i2v-fast` draft variant.
 
 ComfyUI 0.39.2 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned
 revision `3c1b7a17fdf239d35ce98cc777756f572d089795` into the facet home,
-builds its venv from its `requirements.txt`, and downloads the ten models
+builds its venv from its `requirements.txt`, and downloads the twelve models
 next to it. For the duration of a verb facet starts
 `main.py --listen 127.0.0.1 --port <free> --disable-pinned-memory`; the
 runner reaches it through `FACET_SERVER_URL`. The flag is package-wide: the
@@ -34,12 +34,13 @@ The fields below are what `facet describe comfy.still --json` reports.
 | `image[].seed` | integer | yes | — | same seed and prompt give the same image |
 | `image[].width` | integer | no | `1344` | 64 to 2048, a multiple of 64 |
 | `image[].height` | integer | no | `768` | 64 to 2048, a multiple of 64 |
-| `image[].steps` | integer | no | flow default | sampling steps, at least 1; the flow's own is 8 on z-image-turbo and 4 on flux2-klein-4b |
+| `image[].steps` | integer | no | flow default | sampling steps, at least 1; the flow's own is 8 on z-image-turbo, 16 on flux3-klein and 4 on flux2-klein-4b |
 | `image[].cfg` | number | no | flow default | classifier-free guidance, at least 0; the flow's own is 1 |
-| `image[].sampler` | string | no | flow default | sampler name; the flow's own is `res_multistep` on z-image-turbo and `euler` on flux2-klein-4b |
-| `image[].scheduler` | string | no | flow default | scheduler name; the flow's own is `simple`, and flux2-klein-4b has none, so setting it there fails |
-| `image[].shift` | number | no | flow default | model sampling shift, at least 0; the flow's own is 3, and flux2-klein-4b has none, so setting it there fails |
-| `workflow` | enum | no | — | `"z-image-turbo"` or `"flux2-klein-4b"`; picks the still flow, omitting it uses `"z-image-turbo"` |
+| `image[].sampler` | string | no | flow default | sampler name; the flow's own is `res_multistep` on z-image-turbo and `euler` on the klein flows |
+| `image[].scheduler` | string | no | flow default | scheduler name; the flow's own is `simple`, and the klein flows have none, so setting it there fails |
+| `image[].shift` | number | no | flow default | model sampling shift, at least 0; the flow's own is 3, and the klein flows have none, so setting it there fails |
+| `image[].bbox` | string | no | — | boxes on the 0-1000 grid for layout, folded into the prompt; flux2-klein-4b carries none, so setting it there fails |
+| `workflow` | enum | no | — | `"flux3-klein"`, `"z-image-turbo"` or `"flux2-klein-4b"`; picks the still flow, omitting it uses `"flux3-klein"` |
 | `flow` | path | no | — | own flow file beside the piece; exclusive with `workflow` |
 
 ```toml
@@ -56,17 +57,18 @@ unknown key.
 
 ## Edits
 
-`comfy.edit` iterates an image instead of rerolling it: exactly one `source`
-reference image for the whole piece, at the `[inputs]` level, then one
-instruction per entry. Each `[[inputs.image]]` entry carries its own `name`,
-`seed`, `width`, `height` and `prompt`, and never an `image` key — piece
-validation refuses one there. A clip is the opposite: it takes no `source`,
-and `image` sits inside each entry as that clip's first frame. The lab's
-verdict on `flux2-klein-img2img` holds here: **guided by reference image, no
-denoise slider.** It is reference-guided, not strength-guided. Editing keeps
-the framing and the character and changes what the instruction says: a
-linocut restyle, another palette, a different mood. Trying amounts of change
-is not what this capability is for; if a gradual transformation needs a
+`comfy.edit` iterates an image instead of rerolling it: a first `source`
+reference image for the whole piece, at the `[inputs]` level, with up to
+nine more in `images` beside it, then one instruction per entry. Each
+`[[inputs.image]]` entry carries its own `name`, `seed`, `width`, `height`
+and `prompt`, and never an `image` key — piece validation refuses one
+there. A clip is the opposite: it takes no `source`, and `image` sits
+inside each entry as that clip's first frame. The lab's verdict on the
+edit flows holds here: **guided by reference images, no denoise slider.**
+It is reference-guided, not strength-guided. Editing keeps the framing
+and the character and changes what the instruction says: a linocut
+restyle, another palette, a different mood. Trying amounts of change is
+not what this capability is for; if a gradual transformation needs a
 strength knob, that is a separate flow.
 
 The fields below are what `facet describe comfy.edit --json` reports.
@@ -77,25 +79,27 @@ first for another framing.
 
 | Field | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|
-| `source` | path | yes | — | reference image, relative to the piece; missing fails `invalid_input` |
+| `source` | path | yes | — | first reference image, relative to the piece; missing fails `invalid_input` |
+| `images` | array | no | — | up to nine more reference images beside `source` |
 | `image` | array | yes | — | at least one entry; each writes one PNG |
 | `image[].name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; the asset base name |
 | `image[].prompt` | string | yes | — | English instruction describing the edit |
 | `image[].seed` | integer | yes | — | same seed, prompt and reference give the same image |
 | `image[].width` | integer | no | source aspect | 64 to 2048, a multiple of 64 |
 | `image[].height` | integer | no | source aspect | 64 to 2048, a multiple of 64 |
-| `image[].steps` | integer | no | flow default | sampling steps, at least 1; the flow's own is 4 |
+| `image[].steps` | integer | no | flow default | sampling steps, at least 1; the flow's own is 16 |
+| `image[].bbox` | string | no | — | boxes on the 0-1000 grid for layout, folded into the prompt |
 
 | `image[].cfg` | number | no | flow default | classifier-free guidance, at least 0; the flow's own is 1 |
 | `image[].sampler` | string | no | flow default | sampler name; the flow's own is `euler` |
 
 The entries take the same name, prompt, seed, width and height as `still`,
-plus the img2img flow's steps, cfg and sampler — not the scheduler or shift,
-which `flux2-klein-img2img` does not carry — so `verify` and `preview` work
+plus the edit flow's steps, cfg, sampler and bbox — not the scheduler or
+shift, which the klein flows do not carry — so `verify` and `preview` work
 unchanged; there is no `workflow` input, because an edit
-always uses `flux2-klein-img2img`, but it takes `flow`, an own flow file
-beside the piece. The reference is uploaded once per run and
-guides every entry; a second reference image is a second piece.
+always uses `flux3-klein-edit`, but it takes `flow`, an own flow file
+beside the piece. The references upload once per run and
+guide every entry.
 
 ```toml
 [inputs]
@@ -224,22 +228,26 @@ lettering either. Illustrations, backgrounds and mood only.
 
 A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry. The still
-piece's `workflow` input picks one of the two still flows, the clip's picks
+piece's `workflow` input picks one of the three still flows, the clip's picks
 `wan22-i2v` or its `wan22-i2v-fast` draft, and an edit always uses
-`flux2-klein-img2img`. The package ships five, copied from the lab's
-`tools/comfy/` — all unchanged except the edit flow, whose params open to
+`flux3-klein-edit`. The package ships seven, copied from the lab's
+`tools/comfy/` — all unchanged except the edit flows, whose params open to
 1344 × 768 (the lab's default 1024 × 1024):
 
 | Flow | Models | Capability | Pick it for |
 |------|--------|------------|-------------|
 | `z-image-turbo` | Z-Image Turbo unet, the shared Qwen clip, the Z-Image VAE | `still` | photographic realism |
-| `flux2-klein-4b` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `still` | palette, composition and empty space |
-| `flux2-klein-img2img` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | editing a reference image by instruction |
+| `flux3-klein` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `still` | composed scenes |
+| `flux2-klein-4b` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `still` | uncapped commercial use |
+| `flux3-klein-edit` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | editing by instruction from up to ten references |
+| `flux2-klein-img2img` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | uncapped edit from one reference (own `flow` only) |
 | `wan22-i2v` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE | `clip` | movement inside a still: fog, steam, a slow push in |
 | `wan22-i2v-fast` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE, the FastWan LoRA | `clip` | motion drafts in half the time |
 
 - `$prompt`, `$seed`, `$width`, `$height` and `$name` come from the entry;
-  the edit and clip flows add `$image`, the uploaded reference or first frame,
+  the edit and clip flows add `$image`, the uploaded reference or first frame
+  (`flux3-klein-edit` adds `$image2` to `$image10` for the `images` references
+  and `$bbox` for layout boxes, both also on `flux3-klein`),
   and the clip flow also takes `$length`.
 - `$steps`, `$cfg`, `$sampler` (filled into `sampler_name`), `$scheduler`
   and `$shift` come from the flow's `params` unless the entry sets them.
@@ -249,19 +257,22 @@ piece's `workflow` input picks one of the two still flows, the clip's picks
   | Flow | steps | cfg | sampler | scheduler | shift |
   |------|-------|-----|---------|-----------|-------|
   | `z-image-turbo` | 8 | 1 | `res_multistep` | `simple` | 3 |
+  | `flux3-klein` | 16 | 1 | `euler` | — | — |
   | `flux2-klein-4b` | 4 | 1 | `euler` | — | — |
+  | `flux3-klein-edit` | 16 | 1 | `euler` | — | — |
   | `flux2-klein-img2img` | 4 | 1 | `euler` | — | — |
   | `wan22-i2v` | 20 | 5 | `uni_pc` | `simple` | 8 |
   | `wan22-i2v-fast` | 4 | 1 | `euler` | `simple` | 8 |
 
   Setting a knob the selected flow does not carry — `scheduler` or `shift`
-  on either klein flow — fails before anything is submitted, with the
-  client's unknown-key error; the run never reaches the server. Wan's params
-  are also width 1280, height 704, length 49 and 24 fps, with Wan's own
-  Chinese negative prompt as the default. The rapido draft keeps the same
-  size, length and fps and adds `lora_strength` 1.0 for its FastWan LoRA.
+  on a klein flow, `bbox` on the FLUX.2 flows — fails before anything is
+  submitted, with the client's unknown-key error; the run never reaches the
+  server. Wan's params are also width 1280, height 704, length 49 and 24 fps,
+  with Wan's own Chinese negative prompt as the default. The rapido draft
+  keeps the same size, length and fps and adds `lora_strength` 1.0 for its
+  FastWan LoRA.
 - The unet, clip, vae and LoRA load by the filenames of the manifest models;
-  the three still and edit flows share the one Qwen clip file, while both
+  the still and edit flows share the one Qwen clip file, while both
   Wan flows load the one UMT5 clip and VAE and the rapido draft adds the
   FastWan LoRA.
 
@@ -269,10 +280,12 @@ The edit and clip flows list `uploads`: instead of a value they take a local
 file. Before filling the graph, the runner posts the piece's `source` — or
 each clip entry's first frame — to the server's `/upload/image` endpoint (the
 lab's multipart protocol, `overwrite` set) and fills `$image` with the name
-the server answers, `subfolder/name` when it names one. One upload serves
-every edit entry; a clip uploads once per entry. The run prints
-`<file> uploaded as <name>` — the file's name and the name the server stored
-— so the log shows what reached the server.
+the server answers, `subfolder/name` when it names one. On
+`flux3-klein-edit` the piece's `images` upload as `image2` onward, and empty
+slots repeat `image`. One upload set serves every edit entry; a clip uploads
+once per entry. The run prints `<file> uploaded as <name>` — the file's
+name and the name the server stored — so the log shows what reached the
+server.
 
 At run start the runner links each facet model into the checkout where
 ComfyUI looks — the unet into `models/diffusion_models/`, the clip into
@@ -346,8 +359,11 @@ as `length`, and `fps`, shown in the video viewer.
 - `gpu` (quick): `nvidia-smi -L` sees an NVIDIA GPU.
 - `gpu_free` (quick): no other process holds GPU memory, unless the server
   facet started answers `/system_stats`.
-- `models` (quick): the ten manifest models are present with their byte
+- `models` (quick): the twelve manifest models are present with their byte
   counts.
+- `licenses` (quick): no model with `commercial_use` false is mistaken for
+  an uncapped one; the FLUX Kommunity rows fail closed with the US$5M/yr
+  cap as their fix.
 - `checkout` (quick): the pinned ComfyUI checkout exists with `main.py`.
 - `server` (full): the started ComfyUI answers `/system_stats`.
 
@@ -359,19 +375,23 @@ declares, and the licence acceptance.
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
 Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause, the FFmpeg binary `verify`
-probes clips with). The ten manifest models — the Z-Image Turbo unet, the
-FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet, their three VAEs, the Qwen
-clip the still and edit flows share (one file, listed for both), the UMT5
-clip Wan loads and the FastWan LoRA — are Apache-2.0, commercial use allowed,
-and no acceptance is needed.
+probes clips with). Ten of the twelve manifest models — the Z-Image Turbo
+unet, the FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet, their three VAEs,
+the Qwen clip the still and edit flows share (one file, listed for both),
+the UMT5 clip Wan loads and the FastWan LoRA — are Apache-2.0, commercial
+use allowed, and no acceptance is needed. The other two — the FLUX 3 Image
+Klein unet and its VAE — are FLUX-Kommunity-NC: non-commercial, with
+commercial output generation only for qualifying users under US$5M/yr
+revenue, and acceptance required. Every receipt carries its flow's
+`license`, so the tier travels with the asset.
 The manifest records each model's direct URL and sha256, measured from the
 lab's clone.
 
 ## Machine cost
 
-`requirements` in the manifest: **GPU**, **16 GB RAM**, **40 GB disk**,
+`requirements` in the manifest: **GPU**, **16 GB RAM**, **48 GB disk**,
 exclusive (the default) on Linux — one heavy job at a time. The first `facet
-pull comfy` clones ComfyUI, builds its venv and downloads about 34.3 GB of
+pull comfy` clones ComfyUI, builds its venv and downloads about 40.5 GB of
 models (the shared Qwen clip downloads once); later runs are offline. A still
 or an edit fits the 8 GB reference GPU with room to spare; a clip fills it,
 about 7.8 GB of VRAM and 6.5 GB of RAM, so nothing else may hold the GPU.

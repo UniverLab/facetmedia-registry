@@ -338,6 +338,33 @@ def test_verify_video_reports_a_probe_failure(monkeypatch: pytest.MonkeyPatch) -
     assert verdict["metrics"] == {"error": "no stream"}
 
 
+def test_doctor_licenses_lists_each_model_id_with_its_tier() -> None:
+    manifest = {
+        "models": [
+            {"id": "flux3-klein-unet", "spdx": "FLUX-Kommunity-NC", "commercial_use": False},
+            {"id": "flux3-klein-vae", "spdx": "FLUX-Kommunity-NC", "commercial_use": False},
+            {"id": "flux2-klein-unet", "spdx": "Apache-2.0", "commercial_use": True},
+        ]
+    }
+    verdict = comfyclient.doctor_licenses(manifest)
+    assert verdict["name"] == "licenses"
+    assert verdict["ok"] is False
+    assert "flux3-klein-unet" in verdict["detail"]
+    assert "flux3-klein-vae" in verdict["detail"]
+    assert "FLUX-Kommunity-NC" in verdict["detail"]
+    # The capped row fails closed with the revenue cap as its fix.
+    assert "$5M" in verdict["fix"]
+    assert "flux2-klein-4b" in verdict["fix"]
+    assert "flux2-klein-unet" not in verdict["detail"]
+
+
+def test_doctor_licenses_passes_when_every_model_is_uncapped() -> None:
+    manifest = {"models": [{"id": "m1", "spdx": "Apache-2.0", "commercial_use": True}]}
+    verdict = comfyclient.doctor_licenses(manifest)
+    assert verdict["ok"] is True
+    assert verdict["fix"] == ""
+
+
 def test_check_marks_failures_with_their_fix() -> None:
     assert comfyclient.check("gpu", True, "ok") == {
         "name": "gpu",

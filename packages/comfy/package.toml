@@ -1,10 +1,10 @@
 name = "comfy"
-version = "0.1.7"
+version = "0.2.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "ComfyUI project"
 tool_name = "ComfyUI"
-description = "Stills, reference-guided edits and clips with ComfyUI's z-image-turbo, flux2-klein and wan22-i2v flows, checked by pixel size and video probe."
+description = "Stills, reference-guided edits and clips with ComfyUI's z-image-turbo, flux3-klein, flux2-klein and wan22-i2v flows, checked by pixel size and video probe."
 facet = "image"
 tier_group = "comfy"
 tier = "standard"
@@ -28,7 +28,7 @@ entry = "runner.py"
 [requirements]
 gpu = true
 ram_gb = 16
-disk_gb = 40
+disk_gb = 48
 
 [[licenses]]
 subject = "ComfyUI"
@@ -93,6 +93,28 @@ bytes = 336211292
 path = "flux2-klein-vae/flux2-vae.safetensors"
 
 [[models]]
+id = "flux3-klein-unet"
+spdx = "FLUX-Kommunity-NC"
+commercial_use = false
+requires_acceptance = true
+terms_url = "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/blob/main/LICENSE.md"
+url = "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+sha256 = "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2"
+bytes = 5827874779
+path = "flux3-klein-unet/flux3-image-klein-int8-convrot.safetensors"
+
+[[models]]
+id = "flux3-klein-vae"
+spdx = "FLUX-Kommunity-NC"
+commercial_use = false
+requires_acceptance = true
+terms_url = "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/blob/main/LICENSE.md"
+url = "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/vae/flux2-vae.safetensors"
+sha256 = "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+bytes = 336211292
+path = "flux2-klein-vae/flux2-vae.safetensors"
+
+[[models]]
 id = "flux2-qwen-clip"
 spdx = "Apache-2.0"
 commercial_use = true
@@ -143,11 +165,11 @@ bytes = 660874456
 path = "wan2v2-fastwan-lora/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"
 
 [capabilities.still]
-summary = "Still illustration with the z-image-turbo (~8 s) or flux2-klein-4b (~6 s) flow, per 1344x768 image."
+summary = "Still illustration with the flux3-klein (~10 s), z-image-turbo (~8 s) or flux2-klein-4b (~6 s) flow, per 1344x768 image."
 kind = "image"
 
 [capabilities.still.i18n.es]
-summary = "Ilustración fija con el flujo z-image-turbo (~8 s) o flux2-klein-4b (~6 s), por imagen de 1344x768."
+summary = "Ilustración fija con el flujo flux3-klein (~10 s), z-image-turbo (~8 s) o flux2-klein-4b (~6 s), por imagen de 1344x768."
 
 [capabilities.still.inputs.image]
 type = "array"
@@ -216,10 +238,15 @@ required = false
 min = 0
 description = "Model sampling shift, overriding the flow's own. Omitting it keeps the flow default (3 on z-image-turbo); flux2-klein-4b carries no shift, so setting it there fails."
 
+[capabilities.still.inputs.image.items.bbox]
+type = "string"
+required = false
+description = "Bounding boxes on the 0-1000 grid naming what goes where, e.g. [120, 300, 480, 700] pond; folded into the prompt. Omitting it keeps the flow's own (no layout guidance)."
+
 [capabilities.still.inputs.workflow]
 type = "enum"
-values = ["z-image-turbo", "flux2-klein-4b"]
-description = "Still flow: z-image-turbo for photographic realism, flux2-klein-4b for palette, composition and empty space. Omitting it uses z-image-turbo."
+values = ["z-image-turbo", "flux3-klein", "flux2-klein-4b"]
+description = "Still flow: flux3-klein for composed scenes, z-image-turbo for photographic realism, flux2-klein-4b for uncapped commercial use under Apache-2.0. Omitting it uses flux3-klein."
 
 [capabilities.still.inputs.flow]
 type = "path"
@@ -230,16 +257,25 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.edit]
-summary = "Reference-guided edit by instruction with the flux2-klein-img2img flow (~23 s); output size follows source aspect."
+summary = "Reference-guided edit by instruction with the flux3-klein-edit flow (~30 s); output size follows source aspect."
 kind = "image"
 
 [capabilities.edit.i18n.es]
-summary = "Edición guiada por referencia según instrucciones con el flujo flux2-klein-img2img (~23 s); el tamaño de salida sigue la proporción del origen."
+summary = "Edición guiada por referencia según instrucciones con el flujo flux3-klein-edit (~30 s); el tamaño de salida sigue la proporción del origen."
 
 [capabilities.edit.inputs.source]
 type = "path"
 required = true
-description = "Reference image the edits start from, relative to the piece file."
+description = "First reference image the edits start from, relative to the piece file."
+
+[capabilities.edit.inputs.images]
+type = "array"
+required = false
+max_items = 9
+description = "Up to nine more reference images beside source, relative to the piece file; they fill the edit flow's image2 to image10. Omitting it edits from the single source."
+
+[capabilities.edit.inputs.images.items]
+type = "path"
 
 [capabilities.edit.inputs.image]
 type = "array"
@@ -295,10 +331,15 @@ type = "string"
 required = false
 description = "Sampler name, overriding the flow's own. Omitting it keeps the flow default (euler)."
 
+[capabilities.edit.inputs.image.items.bbox]
+type = "string"
+required = false
+description = "Bounding boxes on the 0-1000 grid naming what goes where, e.g. [120, 300, 480, 700] pond; folded into the prompt. Omitting it keeps the flow's own (no layout guidance)."
+
 [capabilities.edit.inputs.flow]
 type = "path"
 required = false
-description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the edit flow needs uploads). Copy packages/comfy/flows/flux2-klein-img2img.json and change its knobs. Every model file it loads must be one of facet's pinned models."
+description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the edit flow needs uploads). Copy packages/comfy/flows/flux3-klein-edit.json and change its knobs. Every model file it loads must be one of facet's pinned models."
 
 [capabilities.edit.preview]
 viewer = "image"

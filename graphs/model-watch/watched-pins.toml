@@ -109,6 +109,26 @@ check = "https://huggingface.co/api/models/Comfy-Org/Flux-2-Klein-4B"
 
 [[pin]]
 package = "comfy"
+id = "flux3-klein-unet"
+kind = "hf-revision-url"
+hf_repo = "black-forest-labs/flux-3-image-klein-comfy"
+revision = "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51"
+url = "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+sha256 = "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2"
+check = "https://huggingface.co/api/models/black-forest-labs/flux-3-image-klein-comfy"
+
+[[pin]]
+package = "comfy"
+id = "flux3-klein-vae"
+kind = "hf-revision-url"
+hf_repo = "black-forest-labs/flux-3-image-klein-comfy"
+revision = "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51"
+url = "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/vae/flux2-vae.safetensors"
+sha256 = "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+check = "https://huggingface.co/api/models/black-forest-labs/flux-3-image-klein-comfy"
+
+[[pin]]
+package = "comfy"
 id = "flux2-qwen-clip"
 kind = "hf-revision-url"
 hf_repo = "Comfy-Org/Z-Image-Turbo"

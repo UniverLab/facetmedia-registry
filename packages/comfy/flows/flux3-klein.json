@@ -1,0 +1,163 @@
+{
+  "about": "FLUX 3 Image Klein distilled int8 (Black Forest Labs, FLUX-Kommunity-NC: non-commercial over US$5M/yr revenue). Template: ComfyUI image_flux3_klein_text_to_image. 16 steps, cfg 1; the bbox text joins the prompt for layout.",
+  "params": {"width": 1344, "height": 768, "seed": 0, "steps": 16, "cfg": 1, "sampler": "euler", "bbox": ""},
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "flux3-image-klein-int8-convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "flux2",
+        "device": "default"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae.safetensors"
+      }
+    },
+    "positive": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "$prompt",
+        "clip": [
+          "clip",
+          0
+        ]
+      }
+    },
+    "boxes": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "$bbox",
+        "clip": [
+          "clip",
+          0
+        ]
+      }
+    },
+    "conditioning": {
+      "class_type": "ConditioningCombine",
+      "inputs": {
+        "conditioning_1": [
+          "positive",
+          0
+        ],
+        "conditioning_2": [
+          "boxes",
+          0
+        ]
+      }
+    },
+    "negative": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "positive",
+          0
+        ]
+      }
+    },
+    "guider": {
+      "class_type": "CFGGuider",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "positive": [
+          "conditioning",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "cfg": "$cfg"
+      }
+    },
+    "latent": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": {
+        "width": "$width",
+        "height": "$height",
+        "batch_size": 1
+      }
+    },
+    "sigmas": {
+      "class_type": "Flux2Scheduler",
+      "inputs": {
+        "steps": "$steps",
+        "width": "$width",
+        "height": "$height"
+      }
+    },
+    "noise": {
+      "class_type": "RandomNoise",
+      "inputs": {
+        "noise_seed": "$seed"
+      }
+    },
+    "select": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "$sampler"
+      }
+    },
+    "sampler": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "noise",
+          0
+        ],
+        "guider": [
+          "guider",
+          0
+        ],
+        "sampler": [
+          "select",
+          0
+        ],
+        "sigmas": [
+          "sigmas",
+          0
+        ],
+        "latent_image": [
+          "latent",
+          0
+        ]
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sampler",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "decode",
+          0
+        ],
+        "filename_prefix": "$name"
+      }
+    }
+  }
+}
