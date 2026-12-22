@@ -71,11 +71,9 @@ jobs:
           # Temporary exception, expires 2027-01-05 (the audit cuts again then).
           # CVE-2026-137940 (Pillow): ImageMath integer division crash, no fixed
           # release after 13.0.0; no package calls ImageMath.
-          # CVE-2026-145808 (transformers): `transformers serve` model-pin
-          # bypass; moss never runs `serve`. Remove once moss pins >=5.25.0.
           ignores=()
           if [ "$(date -u +%Y%m%d)" -lt 20270105 ]; then
-            ignores=(--ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808)
+            ignores=(--ignore-vuln CVE-2026-137940)
           fi
           for f in packages/*/pyproject.toml; do
             [ -e "$f" ] || continue
