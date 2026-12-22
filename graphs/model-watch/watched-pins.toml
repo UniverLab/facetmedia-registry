@@ -647,3 +647,10 @@ ref = "main"
 url = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
 sha256 = "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd"
 check = "https://api.github.com/repos/facebookresearch/demucs/commits?path=demucs/remote&per_page=5"
+
+[[pin]]
+package = "pyannote"
+id = "pyannote-speaker-diarization-community-1"
+kind = "backend-gated"
+check = "https://huggingface.co/pyannote/speaker-diarization-community-1"
+note = "gated community diarization model, requires acceptance; re-verify terms by eye"

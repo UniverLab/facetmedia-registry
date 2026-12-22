@@ -1,0 +1,9 @@
+# Cross the bundled two-speaker fixture with Whisper word timings: the first
+# two words belong to SPEAKER_00, the last two to SPEAKER_01.
+capability = "pyannote.diarize"
+
+[inputs]
+audio = "two-speaker.wav"
+name = "two-speaker-cross"
+transcript = "two-speaker-whisper.json"
+mode = "exclusive"

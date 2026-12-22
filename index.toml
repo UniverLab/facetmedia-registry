@@ -223,3 +223,6 @@ name = "audio-separator"
 
 [[packages]]
 name = "senko"
+
+[[packages]]
+name = "pyannote"
