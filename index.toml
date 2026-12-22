@@ -226,3 +226,6 @@ name = "senko"
 
 [[packages]]
 name = "pyannote"
+
+[[packages]]
+name = "unlimited-svg"

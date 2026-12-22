@@ -1,0 +1,15 @@
+[project]
+name = "facet-unlimited-svg"
+version = "0.1.0"
+description = "Semantic vectorization of complex images and diagrams into clean editable SVGs with Unlimited-SVG via transformers on CPU."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "transformers==5.15.0",
+  "torch==2.13.0",
+  "pillow==13.0.0",
+]
+
+[tool.uv]
+package = false
