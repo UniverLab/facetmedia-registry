@@ -1,0 +1,177 @@
+name = "audio-separator"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Andrew Beveridge (python-audio-separator) · Meta (Demucs v4)"
+tool_name = "audio-separator"
+description = "CPU stem separation (2, 4, and 6 stems) with BS-RoFormer, Mel-Band RoFormer, and Demucs v4 using SHA-256 verified pinned models"
+facet = "audio"
+uses = ["audiopreview"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 8
+disk_gb = 6
+exclusive = true
+platforms = ["linux"]
+
+[[licenses]]
+subject = "audio-separator"
+spdx = "MIT"
+
+[[licenses]]
+subject = "Demucs v4"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[[licenses]]
+subject = "PyTorch"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "FFmpeg"
+spdx = "GPL-3.0-or-later"
+
+[[models]]
+id = "bs-ckpt"
+url = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+sha256 = "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa"
+bytes = 639331213
+path = "bs-ckpt/model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "bs-yaml"
+url = "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/model_bs_roformer_ep_317_sdr_12.9755.yaml"
+sha256 = "2bfdd16c656bd9519aba757cc4f8834b7ede675eb1e00ec4772d74ae1c41af7f"
+bytes = 2273
+path = "bs-yaml/model_bs_roformer_ep_317_sdr_12.9755.yaml"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "mel-ckpt"
+url = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_mel_band_roformer_ep_3005_sdr_11.4360.ckpt"
+sha256 = "21b9d0958e35b8ebfbe2afe69bbd5444e5ffe2f5d80ae0d583b833d2f3c0d139"
+bytes = 1007816988
+path = "mel-ckpt/model_mel_band_roformer_ep_3005_sdr_11.4360.ckpt"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "mel-yaml"
+url = "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/model_mel_band_roformer_ep_3005_sdr_11.4360.yaml"
+sha256 = "d9b083b48dfdd0bd10f8a29a9c18777b0419496d938827f48a1db31bf0193aa3"
+bytes = 1794
+path = "mel-yaml/model_mel_band_roformer_ep_3005_sdr_11.4360.yaml"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "h4-yaml"
+url = "https://raw.githubusercontent.com/facebookresearch/demucs/main/demucs/remote/htdemucs.yaml"
+sha256 = "239c445d0b14454d541ad8bd9bb271c9e536d267e8a4625208744cbb2e7bb66c"
+bytes = 21
+path = "h4-yaml/htdemucs.yaml"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "h4-th"
+url = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th"
+sha256 = "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4"
+bytes = 84141911
+path = "h4-th/955717e8-8726e21a.th"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "h6-yaml"
+url = "https://raw.githubusercontent.com/facebookresearch/demucs/main/demucs/remote/htdemucs_6s.yaml"
+sha256 = "207405151270af8fd81c2373c25d27950916682ac91dca7884a11ce13dad6f58"
+bytes = 21
+path = "h6-yaml/htdemucs_6s.yaml"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "h6-th"
+url = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
+sha256 = "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd"
+bytes = 54996327
+path = "h6-th/5c90dfd2-34c22ccb.th"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[capabilities.separate]
+summary = "Separate audio into 2, 4, or 6 stems (BS-RoFormer, Mel-Band RoFormer, Demucs v4) using verified pinned models"
+kind = "audio"
+
+[capabilities.separate.i18n.es]
+summary = "Separa audio en 2, 4 o 6 pistas (BS-RoFormer, Mel-Band RoFormer, Demucs v4) con modelos fijados y verificados por SHA-256"
+
+[capabilities.separate.inputs.audio]
+type = "path"
+required = true
+description = "Source audio or video file to separate; decoded via the bundled imageio-ffmpeg before separation."
+
+[capabilities.separate.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>-<stem>.<ext> for each separated stem."
+
+[capabilities.separate.inputs.stems]
+type = "enum"
+values = ["2", "4", "6"]
+default = "2"
+description = "Number of output stems: 2 (vocals, instrumental), 4 (drums, bass, other, vocals), or 6 (drums, bass, other, vocals, guitar, piano)."
+
+[capabilities.separate.inputs.model]
+type = "enum"
+values = ["bs-roformer", "mel-band-roformer", "htdemucs", "htdemucs-6s"]
+description = "Pinned model family; defaults to bs-roformer for 2 stems, htdemucs for 4 stems, and htdemucs-6s for 6 stems."
+
+[capabilities.separate.inputs.output-format]
+type = "enum"
+values = ["wav", "flac"]
+default = "wav"
+description = "Output container format for each separated stem."
+
+[capabilities.separate.verify]
+thresholds = { duration_tol_s = 0.25, peak_ceiling_dbfs = 0.0 }
+
+[capabilities.separate.preview]
+viewer = "audio"

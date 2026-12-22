@@ -1,0 +1,10 @@
+# Separate the bundled synthetic stereo fixture into vocals and instrumental
+# stems using BS-RoFormer with SHA-256 verified weights.
+capability = "audio-separator.separate"
+
+[inputs]
+audio = "mix.wav"
+name = "mix-stems"
+stems = "2"
+model = "bs-roformer"
+output-format = "wav"

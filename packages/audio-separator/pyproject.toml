@@ -1,0 +1,17 @@
+[project]
+name = "facet-audio-separator"
+version = "0.1.0"
+description = "CPU stem separation (2, 4, and 6 stems) with BS-RoFormer, Mel-Band RoFormer, and Demucs v4 using SHA-256 verified pinned models."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "audio-separator[cpu]==0.49.1",
+  "imageio-ffmpeg==0.6.0",
+  "numpy==2.5.5",
+  "pyloudnorm==0.2.0",
+  "soundfile==0.13.1",
+]
+
+[tool.uv]
+package = false
