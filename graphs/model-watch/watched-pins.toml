@@ -322,6 +322,46 @@ revision = "536b0662742c02347bc0e980a01041f333bce120"
 check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
 
 [[pin]]
+package = "qwen3tts"
+id = "qwen3tts-0.6b-customvoice"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+revision = "85e237c12c027371202489a0ec509ded67b5e4b5"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+
+[[pin]]
+package = "qwen3tts"
+id = "qwen3tts-0.6b-base"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+revision = "5d83992436eae1d760afd27aff78a71d676296fc"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+
+[[pin]]
+package = "qwen3tts"
+id = "qwen3tts-1.7b-customvoice"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+revision = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+
+[[pin]]
+package = "qwen3tts"
+id = "qwen3tts-1.7b-base"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+revision = "fd4b254389122332181a7c3db7f27e918eec64e3"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+
+[[pin]]
+package = "qwen3tts"
+id = "faster-whisper-small-qwen3tts"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-small"
+revision = "536b0662742c02347bc0e980a01041f333bce120"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
+
+[[pin]]
 package = "lavasr"
 id = "lavasr-v2"
 kind = "hf-revision"

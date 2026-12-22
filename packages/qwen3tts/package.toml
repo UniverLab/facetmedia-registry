@@ -1,0 +1,235 @@
+name = "qwen3tts"
+version = "0.1.0"
+requires_facet = ">=0.1.0b1,<0.2"
+protocol = 1
+provider = "Alibaba (Qwen3-TTS model) · QwenLM (qwen-tts)"
+tool_name = "Qwen3-TTS (qwen-tts)"
+description = "Spanish-first narration with Qwen3-TTS (0.6B and 1.7B), zero-shot cloning with consent, checked by transcription"
+facet = "voice"
+uses = ["textnorm", "audiopreview"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 8
+disk_gb = 12
+exclusive = true
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Qwen3-TTS checkpoints"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "qwen-tts"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "transformers"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "torch"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "faster-whisper"
+spdx = "MIT"
+
+[[licenses]]
+subject = "ctranslate2"
+spdx = "MIT"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pillow"
+spdx = "MIT-CMU"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[models]]
+id = "qwen3tts-0.6b-customvoice"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+revision = "85e237c12c027371202489a0ec509ded67b5e4b5"
+bytes = 1900000000
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+
+[[models]]
+id = "qwen3tts-0.6b-base"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+revision = "5d83992436eae1d760afd27aff78a71d676296fc"
+bytes = 1300000000
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+
+[[models]]
+id = "qwen3tts-1.7b-customvoice"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+revision = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+bytes = 4100000000
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+
+[[models]]
+id = "qwen3tts-1.7b-base"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+revision = "fd4b254389122332181a7c3db7f27e918eec64e3"
+bytes = 3600000000
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+
+[[models]]
+id = "faster-whisper-small-qwen3tts"
+hf_repo = "Systran/faster-whisper-small"
+revision = "536b0662742c02347bc0e980a01041f333bce120"
+bytes = 486212372
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Systran/faster-whisper-small"
+
+[capabilities.speak]
+summary = "Spanish-first narration with Qwen3-TTS (0.6B and 1.7B), zero-shot cloning with consent, checked by transcription"
+kind = "audio"
+
+[capabilities.speak.i18n.es]
+summary = "Narración con Qwen3-TTS en español primero (0.6B y 1.7B), clonación con consentimiento, verificada por transcripción"
+
+[capabilities.speak.inputs.voice]
+type = "enum"
+values = [
+  "Serena",
+  "Vivian",
+  "Ryan",
+  "Aiden",
+  "Uncle_Fu",
+  "Ono_Anna",
+  "Sohee",
+  "Eric",
+  "Dylan",
+]
+default = "Serena"
+description = "Qwen3-TTS preset speaker; any speaker narrates any language."
+
+[capabilities.speak.inputs.language]
+type = "enum"
+values = ["es", "en"]
+default = "es"
+description = "Narration language."
+
+[capabilities.speak.inputs.model-size]
+type = "enum"
+values = ["0.6B", "1.7B"]
+default = "0.6B"
+description = "Qwen3-TTS checkpoint size; 1.7B is higher quality and slower."
+
+[capabilities.speak.inputs.speed]
+type = "number"
+default = 1.0
+min = 0.5
+max = 2.0
+description = "Speaking rate."
+
+[capabilities.speak.inputs.target-lufs]
+type = "number"
+default = -16.0
+min = -30
+max = -10
+description = "Normalisation target in LUFS, capped so the peak stays at or below -1.0 dBFS."
+
+[capabilities.speak.inputs.cache]
+type = "boolean"
+default = true
+description = "reuse verified clip; false bypasses"
+
+[capabilities.speak.inputs.ref-audio]
+type = "path"
+description = "Three-second voice sample to clone, relative to the piece directory. Requires consent and ref-text."
+
+[capabilities.speak.inputs.ref-text]
+type = "string"
+description = "Transcript of the cloning sample, exactly as spoken."
+
+[capabilities.speak.inputs.consent]
+type = "boolean"
+default = false
+description = "Explicit consent to clone the voice in ref-audio; cloning is refused without it."
+
+[capabilities.speak.inputs.instruct]
+type = "string"
+description = "Natural-language direction for tone and delivery; wins over emotion."
+
+[capabilities.speak.inputs.emotion]
+type = "enum"
+values = ["neutral", "happy", "sad", "angry", "surprised", "fearful"]
+default = "neutral"
+description = "Emotional colour of the delivery; ignored when instruct is set."
+
+[capabilities.speak.inputs.clip]
+type = "array"
+min_items = 1
+required = true
+description = "Clips to narrate; each writes <name>.wav."
+
+[capabilities.speak.inputs.clip.items.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name."
+
+[capabilities.speak.inputs.clip.items.text]
+type = "string"
+required = true
+description = "Narration text."
+
+[capabilities.speak.inputs.clip.items.voice]
+type = "enum"
+values = [
+  "Serena",
+  "Vivian",
+  "Ryan",
+  "Aiden",
+  "Uncle_Fu",
+  "Ono_Anna",
+  "Sohee",
+  "Eric",
+  "Dylan",
+]
+description = "Voice for this clip; overrides the piece voice."
+
+[capabilities.speak.inputs.clip.items.speed]
+type = "number"
+min = 0.5
+max = 2.0
+description = "Speed for this clip; overrides the piece speed."
+
+[capabilities.speak.verify]
+thresholds = { wer_max = 0.05 }
+
+[capabilities.speak.preview]
+viewer = "audio"

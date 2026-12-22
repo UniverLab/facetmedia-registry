@@ -29,6 +29,9 @@ name = "hyperframes"
 name = "kokoro"
 
 [[packages]]
+name = "qwen3tts"
+
+[[packages]]
 name = "whisper"
 
 [[packages]]
