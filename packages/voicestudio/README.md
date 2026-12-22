@@ -287,7 +287,13 @@ a suspect word is regenerated with `seed + 1` like any failed clip on
 `speak`; on `clone` the run fails naming every suspect word
 (`suspect word «w» (word n): small heard «a», medium heard «b»`), and the
 receipt metrics carry them as `suspect_words` (empty when there are none).
-A suspect word is fixed by changing how it is written (for a clone, see
+When any clip stays suspect, every clip is still synthesized and judged:
+the clips that pass are delivered with their records, and each suspect clip
+keeps its last take beside them as `<name>.suspect.wav`, marked as not
+accepted. The run then fails with one error naming every suspect clip, each
+suspect word and what each listener heard, and the path of each kept take,
+plus a `DETAIL` JSON block with the per-clip detail and the delivered clips'
+records. A suspect word is fixed by changing how it is written (for a clone, see
 [Correcting a clone clip](#correcting-a-clone-clip)) or, once the person
 has heard it, accepted with the piece-level `accepted-words` list.
 A clip still failing after those attempts is not dropped: the runner keeps

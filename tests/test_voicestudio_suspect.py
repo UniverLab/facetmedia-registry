@@ -10,6 +10,9 @@ hearing, so every attempt lists the small hearing before the medium one.
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -24,12 +27,15 @@ from test_voicestudio_cycle import (
     REGEN_ATTEMPTS,
     RETRY_SEED,
     TEXT,
+    _backend,
     _fake_audio,
     _import_runner,
     _Piece,
     _read_lines,
+    _request,
     _run_cycle,
     _run_piece,
+    _stub_dir,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -287,3 +293,179 @@ def test_a_speak_clip_with_a_suspect_word_is_regenerated_with_seed_plus_one(
     assert asset["properties"]["transcript"] == TEXT
     assert asset["properties"]["wer"] == 0.0
     assert asset["properties"]["suspect_words"] == []
+
+
+#: A clean third clip for the batch test, inside the canned clip's duration band.
+OUT_TEXT = "La casa verde brilla bajo el sol templado"
+#: A 21-word text where one omitted ``y`` keeps the word error under the cap.
+WARN_TEXT = (
+    "El gato y el perro negro duermen en la casa grande junto al río "
+    "cada noche tranquila sin hacer ruido alguno"
+)
+WARN_HEARD = WARN_TEXT.replace(" y ", " ")
+WARN_REPLACED = WARN_TEXT.replace(" y ", " con ")
+
+
+def _run_clone_batch(
+    tmp_path: Path, names_texts: list[tuple[str, str]], heard: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """One multi-clip `voicestudio.clone` run against the stub backend."""
+    out = tmp_path / "out"
+    out.mkdir()
+    piece = tmp_path / "piece"
+    piece.mkdir()
+    models = {
+        "faster-whisper-small-verify": piece / "faster-whisper-small",
+        "faster-whisper-medium-verify": piece / "faster-whisper-medium",
+    }
+    for path in models.values():
+        path.mkdir()
+    inputs = {
+        "voice": CLONE_ID,
+        "model": "cosyvoice",
+        "language": "es",
+        "clip": [{"name": name, "text": text} for name, text in names_texts],
+    }
+    request = _request(out, models, inputs, "voicestudio.clone")
+    (tmp_path / "run-request.json").write_text(json.dumps(request), encoding="utf-8")
+    result_path = tmp_path / "run-result.json"
+    stub_dir = _stub_dir(tmp_path)
+    calls = tmp_path / "whisper-calls.jsonl"
+    calls.touch()
+    process, url, _files = _backend(tmp_path, ["ready"], "", CLONE_PROFILES)
+    try:
+        env = {
+            **os.environ,
+            "PYTHONPATH": str(stub_dir),
+            "FACET_SERVER_URL": url,
+            "STUB_CALLS": str(calls),
+            "STUB_HEARD": json.dumps(heard),
+            "FACET_HOME": str(tmp_path / "facet-home"),
+        }
+        return subprocess.run(
+            [
+                sys.executable,
+                str(PACKAGE / "runner.py"),
+                "run",
+                "--input",
+                str(tmp_path / "run-request.json"),
+                "--result",
+                str(result_path),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def _verify_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str, small: str, medium: str
+) -> dict[str, Any]:
+    """One ``_verify_clip`` over a tone WAV sized to the text's duration."""
+    module = _import_runner(monkeypatch, tmp_path)
+    monkeypatch.setattr(module, "_audio", _fake_audio)
+    clip = module._clips(
+        {
+            "model": "voxcpm2",
+            "voice": "narradora",
+            "clip": [{"name": "intro", "text": text, "seed": 7}],
+        }
+    )[0]
+    wav_path = tmp_path / "intro.wav"
+    _write_tone_wav(wav_path, int(len(text) / 15.5 * RATE_HZ))
+    return module._verify_clip(_Hears(small), _Hears(medium), wav_path, clip)
+
+
+def test_a_clone_batch_finishes_when_the_middle_clip_is_suspect(tmp_path: Path) -> None:
+    """Every clip is judged: the others are delivered, the take is kept, one error."""
+    names = [("clip-one", TEXT), ("clip-mid", SHORT_TEXT), ("clip-out", OUT_TEXT)]
+    done = _run_clone_batch(
+        tmp_path,
+        names,
+        [TEXT, TEXT, SHORT_SMALL, SHORT_MEDIUM, OUT_TEXT, OUT_TEXT],
+    )
+    output = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert "clip-mid" in output
+    assert "suspect word «gato» (word 2)" in output
+    assert "small heard «perro»" in output
+    assert "medium heard «pato»" in output
+    assert "clip-mid.suspect.wav" in output
+    out = tmp_path / "out"
+    assert (out / "clip-one.wav").is_file()
+    assert (out / "clip-out.wav").is_file()
+    assert not (out / "clip-mid.wav").exists()
+    assert (out / "clip-mid.suspect.wav").is_file()
+    assert len(_read_lines(tmp_path / "stub-logs" / "bodies.jsonl")) == len(names)
+    detail = json.loads(
+        next(line for line in output.splitlines() if line.startswith("DETAIL ")).removeprefix(
+            "DETAIL "
+        )
+    )
+    delivered = detail["delivered"]
+    assert [record["name"] for record in delivered] == ["clip-one", "clip-out"]
+    for record in delivered:
+        assert record["file"] == f"{record['name']}.wav"
+        assert record["kind"] == "audio"
+        assert record["mime"] == "audio/wav"
+        assert (out / record["file"]).is_file()
+        assert "suspect_words" in record["properties"]
+        assert "warnings" in record["properties"]
+        assert "transcript" in record["properties"]
+        assert "wer" in record["properties"]
+    (failure,) = detail["failures"]
+    assert failure["clip"] == "clip-mid"
+    assert [word["word"] for word in failure["words"]] == ["gato"]
+    assert failure["kept"].endswith("clip-mid.suspect.wav")
+
+
+def test_split_misses_warns_only_on_an_omitted_unstressed_word(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An omitted function word warns; a replaced one or a content word suspects."""
+    module = _load_suspect(monkeypatch)
+    omitted = {"word": "y", "position": 3, "small": "(nada)", "medium": "(nada)"}
+    replaced = {"word": "y", "position": 3, "small": "con", "medium": "con"}
+    content = {"word": "gato", "position": 2, "small": "(nada)", "medium": "(nada)"}
+    assert module.split_misses([omitted], "es") == ([], [omitted])
+    assert module.split_misses([replaced], "es") == ([replaced], [])
+    assert module.split_misses([content], "es") == ([content], [])
+    assert module.split_misses([omitted], "xx") == ([omitted], [])
+
+
+def test_an_omitted_unstressed_word_passes_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Both listeners drop ``y`` hearing nothing: the clip passes and lists it."""
+    verdict = _verify_text(monkeypatch, tmp_path, WARN_TEXT, WARN_HEARD, WARN_HEARD)
+    assert verdict["passed"] is True
+    assert verdict["metrics"]["suspect_words"] == []
+    assert verdict["metrics"]["warnings"] == [
+        {"word": "y", "position": 3, "small": "(nada)", "medium": "(nada)"}
+    ]
+
+
+def test_a_replaced_unstressed_word_still_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``y`` heard as ``con`` by both is no warning: the clip fails."""
+    verdict = _verify_text(monkeypatch, tmp_path, WARN_TEXT, WARN_REPLACED, WARN_REPLACED)
+    assert verdict["passed"] is False
+    assert "y" in [word["word"] for word in verdict["metrics"]["suspect_words"]]
+    assert verdict["metrics"]["warnings"] == []
+
+
+def test_an_omitted_content_word_still_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Both listeners drop ``gato`` hearing nothing: still suspect, still failing."""
+    dropped = "El negro duerme en la casa grande"
+    verdict = _verify_text(monkeypatch, tmp_path, SHORT_TEXT, dropped, dropped)
+    assert verdict["passed"] is False
+    assert [word["word"] for word in verdict["metrics"]["suspect_words"]] == ["gato"]
+    assert verdict["metrics"]["warnings"] == []

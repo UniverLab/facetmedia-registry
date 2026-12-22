@@ -197,7 +197,12 @@ fails the run naming every one
 (`suspect word «w» (word n): small heard «a», medium heard «b»`). Fix a
 suspect word by changing how it is written (for a clone, see the
 correcting table) or, once the person has heard it, accept it with the
-piece-level `accepted-words` list. The run record reports
+piece-level `accepted-words` list. When any clip stays suspect, every clip
+is still synthesized and judged: the clips that pass are delivered with
+their records, each suspect clip keeps its last take beside them as
+`<name>.suspect.wav` marked as not accepted, and the run fails with one
+error naming every suspect clip plus a `DETAIL` JSON block with the
+per-clip detail and the delivered clips' records. The run record reports
 the final `seed` (`null` on `cosyvoice`), the
 number of attempts, `properties.cached`, and `suspect_words`, so a clip that
 kept its first seed passed on first hearing. `verify` reports the longest

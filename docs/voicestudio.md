@@ -87,11 +87,13 @@ The length gate and a silence check join the existing word-error loop, and a sec
 - a run of digital silence (all-zero samples) longer than 200 ms between the clip's first and last non-silent sample (a dropout, not a pause), or
 - a suspect word: a word of the clip's text missed by both listeners.
 
-On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); on failure a `VERIFY` message names which check failed and notes it is not retrying — adjust the text or punctuation to vary pronunciation. A suspect word on `clone` fails the run naming every one. Fix a suspect word by changing how it is written or, once the person has heard it, accept it with the piece-level `accepted-words` list. The second listener adds the time of the medium model to each run.
+On failure on `voicestudio.speak`, the clip is regenerated with `seed + 1`, up to 3 attempts total, using the same seed sequence as before. The last attempt is kept. A regenerate message names which check failed. On `voicestudio.clone` (`cosyvoice`), synthesis runs once per clip because `cosyvoice` ignores seeds in the pinned VoiceStudio backend (`c2ef998`); on failure a `VERIFY` message names which check failed and notes it is not retrying — adjust the text or punctuation to vary pronunciation. When any clip stays suspect, every clip is still synthesized and judged: the clips that pass are delivered with their records, and each suspect clip keeps its last take beside them as `<name>.suspect.wav`, marked as not accepted. The run then fails with one error naming every suspect clip, each suspect word and what each listener heard, and the path of each kept take, plus a `DETAIL` JSON block with the per-clip detail and the delivered clips' records. Fix a suspect word by changing how it is written or, once the person has heard it, accept it with the piece-level `accepted-words` list. The second listener adds the time of the medium model to each run.
+
+A one-syllable unstressed function word of the clip's language (articles, prepositions, conjunctions and clitic pronouns such as «lo», «y», «a») that both listeners omit, hearing nothing in its place, is a warning rather than a failure: the clip passes and the result lists the word. The same word replaced by a different one, or any content word missed by both, stays suspect.
 
 A word that a listener repairs because it knows it, such as «nihilismo» said «nijilismo», passes this check, so a clip that passes is not proof of a correct pronunciation and a person still listens to the words that matter.
 
-`verify` reports failing duration, word error, dropout, or suspect word with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind.
+`verify` reports failing duration, word error, dropout, or suspect word with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind. Both verbs list warnings in `metrics.warnings` (and in the run record); a clip whose only misses are warnings passes.
 
 ## Correcting a clone clip
 
@@ -116,7 +118,8 @@ The run record keeps, for each clip as produced by the runner:
 - the expected and actual durations,
 - the transcript and word error rate,
 - the attempt count,
-- `suspect_words` (empty when no word was missed by both listeners), and
+- `suspect_words` (empty when no word was missed by both listeners),
+- `warnings` (unstressed words both listeners omitted; the clip still passed), and
 - `properties.cached` indicating whether the clip came from the verified-clip cache.
 
 When a piece omits `num-step` or `guidance-scale`, the request omits them so the engine uses its own default; the backend does not report the engine's effective default back.
