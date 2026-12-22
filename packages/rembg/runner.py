@@ -10,8 +10,10 @@ file of each, ``doctor`` checks the imports and the weights' sha256.
 The cutout takes an optional ``edge-mode``: ``plain`` runs U2NetP alone,
 ``decontaminate`` and ``matting`` add rembg's own edge options to that same
 session, ``birefnet`` swaps the session for the bigger birefnet-general
-model, and ``ben3`` runs the BEN3 ONNX fast path with graded alpha instead
-of rembg. Modes are alternatives, not layers: rembg's alpha matting already
+model, ``birefnet-hr`` runs the BiRefNet-HR ONNX path at native 2048×2048
+for fine-edge matting (with an MIT license record), and ``ben3`` runs the
+BEN3 ONNX fast path with graded alpha instead of rembg. Modes are
+alternatives, not layers: rembg's alpha matting already
 decontaminates. ``rembg.video`` cuts each frame out through BEN3 and packs
 the alpha frames into a transparent ``.webm`` (libvpx-vp9, yuva420p).
 
@@ -53,17 +55,22 @@ MODEL_NAME = "u2netp"
 #: The bigger session the ``birefnet`` edge mode uses instead.
 BIREFNET_ID = "birefnet-general"
 BIREFNET_NAME = "birefnet-general"
+#: The BiRefNet-HR ONNX path: native 2048x2048 matting with fine-edge preservation.
+BIREFNET_HR_ID = "birefnet-hr"
+BIREFNET_HR_SIZE = 2048
+BIREFNET_HR_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+BIREFNET_HR_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 #: The BEN3 ONNX fast path: background removal with alpha for image and video.
 BEN3_ID = "ben3"
 BEN3_NAME = "ben3"
 #: BEN3 takes a square RGB input at this side length.
 BEN3_SIZE = 1024
-#: A BEN3 alpha carries graded edges, never a flat mask: the minimum share
+#: A graded alpha carries soft edges, never a flat mask: the minimum share
 #: of semi-transparent (0 < a < 255) pixels the fidelity check demands.
-BEN3_SEMI_SHARE = 0.005
+_SEMI_SHARE = 0.005
 #: The cutout's edge modes, cheapest first; ``plain`` is the default.
 DEFAULT_EDGE_MODE = "plain"
-EDGE_MODES = (DEFAULT_EDGE_MODE, "decontaminate", "matting", "birefnet", BEN3_ID)
+EDGE_MODES = (DEFAULT_EDGE_MODE, "decontaminate", "matting", "birefnet", BEN3_ID, BIREFNET_HR_ID)
 #: CPU only: the manifest declares gpu = false and the lab measured this.
 PROVIDERS = ["CPUExecutionProvider"]
 #: The checkerboard tile of the ``-checkerboard`` review image, as in the lab.
@@ -158,10 +165,10 @@ def _session(req: Request, mode: str = DEFAULT_EDGE_MODE) -> Any:
     return rembg.new_session(model_name, providers=list(PROVIDERS))
 
 
-def _ben3_session(req: Request) -> Any:
-    """An ONNX session for BEN3 on CPU; the rembg paths stay untouched."""
+def _onnx_session(req: Request, model_id: str) -> Any:
+    """An ONNX session on CPU for a pulled model; the rembg paths stay untouched."""
     onnxruntime = importlib.import_module("onnxruntime")
-    return onnxruntime.InferenceSession(str(_weights(req, BEN3_ID)), providers=list(PROVIDERS))
+    return onnxruntime.InferenceSession(str(_weights(req, model_id)), providers=list(PROVIDERS))
 
 
 def _edge_mode(params: dict[str, Any]) -> str:
@@ -249,7 +256,7 @@ def _asset(
     properties: dict[str, Any] = {"width": width, "height": height}
     if checkerboard:
         properties["checkerboard"] = True
-    return {
+    record: dict[str, Any] = {
         "file": path.name,
         "name": _asset_name(photo.stem),
         "kind": "image",
@@ -259,6 +266,13 @@ def _asset(
         "seed": SEED,
         "inputs": [str(params["photo"])],
     }
+    if mode == BIREFNET_HR_ID:
+        record["license"] = {
+            "spdx": "MIT",
+            "model": BIREFNET_HR_ID,
+            "terms_url": str(_manifest_model(BIREFNET_HR_ID)["terms_url"]),
+        }
+    return record
 
 
 def _paper_asset(plate: Path, path: Path, params: dict[str, Any]) -> dict[str, Any]:
@@ -300,6 +314,36 @@ def _ben3_cutout(image: Image.Image, session: Any) -> Image.Image:
     )
     cutout = rgb.copy()
     cutout.putalpha(gray.resize((width, height)))
+    return cutout
+
+
+def _require_birefnet_hr_size(size: tuple[int, int]) -> None:
+    """Refuse non-native inputs rather than silently downscaling or upscaling."""
+    if size != (BIREFNET_HR_SIZE, BIREFNET_HR_SIZE):
+        raise ValueError(
+            f"{BIREFNET_HR_ID} requires a {BIREFNET_HR_SIZE}x{BIREFNET_HR_SIZE} input, "
+            f"got {size[0]}x{size[1]}; no silent resize"
+        )
+
+
+def _birefnet_hr_cutout(image: Image.Image, session: Any) -> Image.Image:
+    """The BiRefNet-HR cutout at native 2048x2048 resolution (no resize)."""
+    _require_birefnet_hr_size(image.size)
+    rgb = image.convert("RGB")
+    scaled = np.asarray(rgb, dtype=np.float32) / np.float32(255.0)
+    normalized = ((scaled - BIREFNET_HR_MEAN) / BIREFNET_HR_STD).astype(np.float32)
+    batch = np.transpose(normalized, (2, 0, 1))[None, ...]
+    name = session.get_inputs()[0].name
+    (mask,) = session.run(None, {name: batch})
+    squeezed = np.clip(np.asarray(mask, dtype=np.float32).squeeze(), 0, 1)
+    if squeezed.shape != (BIREFNET_HR_SIZE, BIREFNET_HR_SIZE):
+        raise ValueError(
+            f"{BIREFNET_HR_ID} returned mask shape {squeezed.shape}, "
+            f"expected ({BIREFNET_HR_SIZE}, {BIREFNET_HR_SIZE})"
+        )
+    gray = Image.fromarray(np.rint(squeezed * np.float32(255.0)).astype(np.uint8), "L")
+    cutout = rgb.copy()
+    cutout.putalpha(gray)
     return cutout
 
 
@@ -375,7 +419,7 @@ def _run_video(req: Request) -> dict[str, Any]:
     frames_dir.mkdir(parents=True, exist_ok=True)
     for stale in frames_dir.glob("frame_*.png"):
         stale.unlink()
-    session = _ben3_session(req)
+    session = _onnx_session(req, BEN3_ID)
     frames = _extract_frames(video, frames_dir)
     for frame in frames:
         with Image.open(frame) as shot:
@@ -394,7 +438,12 @@ def _run_cutout(req: Request) -> dict[str, Any]:
     photo = _photo(params, req)
     mode = _edge_mode(params)
     if mode == BEN3_ID:
-        cutout = _ben3_cutout(Image.open(photo).convert("RGB"), _ben3_session(req))
+        cutout = _ben3_cutout(Image.open(photo).convert("RGB"), _onnx_session(req, BEN3_ID))
+    elif mode == BIREFNET_HR_ID:
+        with Image.open(photo) as source:
+            _require_birefnet_hr_size(source.size)
+            rgb = source.convert("RGB")
+        cutout = _birefnet_hr_cutout(rgb, _onnx_session(req, BIREFNET_HR_ID))
     else:
         rembg = importlib.import_module("rembg")
         cutout = _refine(rembg, Image.open(photo).convert("RGBA"), _session(req, mode), mode)
@@ -468,8 +517,8 @@ def _verify_video(path: Path) -> dict[str, Any]:
     }
 
 
-def _ben3_fidelity(path: Path) -> dict[str, Any]:
-    """Graded alpha, not a flat mask: semi-transparent hair plus clear corners."""
+def _alpha_fidelity(path: Path, min_semi: float) -> dict[str, Any]:
+    """Graded alpha, not a flat mask: semi-transparent edges plus clear corners."""
     with Image.open(path) as image:
         width, height = image.size
         alpha = image.getchannel("A").copy()
@@ -485,9 +534,24 @@ def _ben3_fidelity(path: Path) -> dict[str, Any]:
         ]
     clear = all(value == 0 for value in corners)
     return {
-        "passed": bool(share > BEN3_SEMI_SHARE and clear),
+        "passed": bool(share > min_semi and clear),
         "metrics": {"semi_share": share, "corners": corners},
-        "thresholds": {"semi_share": f">{BEN3_SEMI_SHARE}", "corners": [0, 0, 0, 0]},
+        "thresholds": {"semi_share": f">{min_semi}", "corners": [0, 0, 0, 0]},
+    }
+
+
+def _birefnet_hr_fidelity(path: Path) -> dict[str, Any]:
+    """Native 2048x2048 graded alpha, not a downscaled proxy or flat mask."""
+    result = _alpha_fidelity(path, _SEMI_SHARE)
+    native = _size(path) == (BIREFNET_HR_SIZE, BIREFNET_HR_SIZE)
+    metrics = dict(result["metrics"])
+    metrics["native_resolution"] = native
+    thresholds = dict(result["thresholds"])
+    thresholds["native_resolution"] = True
+    return {
+        "passed": bool(result["passed"] and native),
+        "metrics": metrics,
+        "thresholds": thresholds,
     }
 
 
@@ -517,11 +581,16 @@ def _verify_asset(req: Request, path: Path) -> dict[str, Any]:
     passed = path.suffix == ".png" and mode == expected and not flat
     metrics: dict[str, Any] = {"mode": mode, "width": width, "height": height, "flat": flat}
     edge = str(dict(req.inputs).get("edge-mode") or DEFAULT_EDGE_MODE)
-    if passed and edge == BEN3_ID and expected == "RGBA":
-        fidelity = _ben3_fidelity(path)
-        passed = bool(fidelity["passed"])
-        metrics.update(fidelity["metrics"])
-        thresholds.update(fidelity["thresholds"])
+    if passed and expected == "RGBA":
+        fidelity = None
+        if edge == BEN3_ID:
+            fidelity = _alpha_fidelity(path, _SEMI_SHARE)
+        elif edge == BIREFNET_HR_ID:
+            fidelity = _birefnet_hr_fidelity(path)
+        if fidelity is not None:
+            passed = bool(fidelity["passed"])
+            metrics.update(fidelity["metrics"])
+            thresholds.update(fidelity["thresholds"])
     return {
         "file": path.name,
         "passed": passed,
@@ -677,34 +746,34 @@ def _manifest_model(model_id: str = MODEL_ID) -> dict[str, Any]:
     raise ValueError(f"package.toml has no model {model_id!r}")
 
 
-def _doctor_weights(req: Request) -> dict[str, Any]:
-    """u2netp.onnx exists and hashes to the sha256 the manifest declares."""
-    model = _manifest_model()
+def _doctor_sha256_weights(req: Request, name: str, model_id: str) -> dict[str, Any]:
+    """A pulled model file exists at the manifest's size and hashes to its sha256."""
+    model = _manifest_model(model_id)
     want = str(model["sha256"])
     want_bytes = int(model["bytes"])
     try:
-        path = _weights(req)
+        path = _weights(req, model_id)
     except KeyError:
-        return _check("weights", False, f"{MODEL_ID}: not in this request", PULL_FIX)
+        return _check(name, False, f"{model_id}: not in this request", PULL_FIX)
     if not path.is_file():
-        return _check("weights", False, f"{MODEL_ID}: missing at {path}", PULL_FIX)
+        return _check(name, False, f"{model_id}: missing at {path}", PULL_FIX)
     size = path.stat().st_size
     if size != want_bytes:
         return _check(
-            "weights",
+            name,
             False,
-            f"{MODEL_ID}: {size} bytes, manifest says {want_bytes}",
+            f"{model_id}: {size} bytes, manifest says {want_bytes}",
             PULL_FIX,
         )
     got = _sha256(path)
     if got != want:
         return _check(
-            "weights",
+            name,
             False,
-            f"{MODEL_ID}: sha256 {got[:12]}…, manifest says {want[:12]}…",
+            f"{model_id}: sha256 {got[:12]}…, manifest says {want[:12]}…",
             PULL_FIX,
         )
-    return _check("weights", True, f"{MODEL_ID} {size} B, sha256 verified")
+    return _check(name, True, f"{model_id} {size} B, sha256 verified")
 
 
 def _doctor_birefnet(req: Request) -> dict[str, Any]:
@@ -741,46 +810,20 @@ def _doctor_ffmpeg() -> dict[str, Any]:
     return _check("ffmpeg", True, f"ffmpeg at {binary}")
 
 
-def _doctor_ben3(req: Request) -> dict[str, Any]:
-    """ben3.onnx exists at the manifest's size and sha256."""
-    model = _manifest_model(BEN3_ID)
-    want = str(model["sha256"])
-    want_bytes = int(model["bytes"])
-    try:
-        path = _weights(req, BEN3_ID)
-    except KeyError:
-        return _check("ben3-weights", False, f"{BEN3_ID}: not in this request", PULL_FIX)
-    if not path.is_file():
-        return _check("ben3-weights", False, f"{BEN3_ID}: missing at {path}", PULL_FIX)
-    size = path.stat().st_size
-    if size != want_bytes:
-        return _check(
-            "ben3-weights",
-            False,
-            f"{BEN3_ID}: {size} bytes, manifest says {want_bytes}",
-            PULL_FIX,
-        )
-    got = _sha256(path)
-    if got != want:
-        return _check(
-            "ben3-weights",
-            False,
-            f"{BEN3_ID}: sha256 {got[:12]}…, manifest says {want[:12]}…",
-            PULL_FIX,
-        )
-    return _check("ben3-weights", True, f"{BEN3_ID} {size} B, sha256 verified")
-
-
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
-    checks = [_doctor_imports(req.depth), _doctor_weights(req)]
+    checks = [_doctor_imports(req.depth), _doctor_sha256_weights(req, "weights", MODEL_ID)]
     if _capability(req) == "video":
         checks.append(_doctor_ffmpeg())
-        checks.append(_doctor_ben3(req))
-    elif _edge_mode(dict(req.inputs)) == "birefnet":
-        checks.append(_doctor_birefnet(req))
-    elif _edge_mode(dict(req.inputs)) == BEN3_ID:
-        checks.append(_doctor_ben3(req))
+        checks.append(_doctor_sha256_weights(req, "ben3-weights", BEN3_ID))
+    else:
+        mode = _edge_mode(dict(req.inputs))
+        if mode == "birefnet":
+            checks.append(_doctor_birefnet(req))
+        elif mode == BIREFNET_HR_ID:
+            checks.append(_doctor_sha256_weights(req, "birefnet-hr-weights", BIREFNET_HR_ID))
+        elif mode == BEN3_ID:
+            checks.append(_doctor_sha256_weights(req, "ben3-weights", BEN3_ID))
     return {"checks": checks}
 
 

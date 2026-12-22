@@ -6,9 +6,11 @@ a checkerboard `-checkerboard` PNG so a person can judge thin edges. CPU only,
 no GPU flag; the default `u2netp` ONNX weights file arrives through
 `facet pull rembg` and is checked by sha256 in `doctor`, while the
 bigger `birefnet-general` weights for the `birefnet` edge mode are pulled
-the same way and checked by size only when that mode runs. The BEN3
-`ben3.onnx` weights for the `ben3` edge mode and `rembg.video` arrive
-through the same pull and are checked by size and sha256 when requested.
+the same way and checked by size only when that mode runs. The
+`birefnet-hr` ONNX weights (`birefnet-hr/model.onnx`) for native 2048×2048
+matting and the BEN3 `ben3.onnx` weights for the `ben3` edge mode and
+`rembg.video` arrive through the same pull and are checked by size and
+sha256 when requested.
 
 ## Capabilities and pieces
 
@@ -17,7 +19,7 @@ through the same pull and are checked by size and sha256 when requested.
 | Field | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|
 | `photo` | path | yes | — | PNG, JPEG or WebP, resolved relative to the piece |
-| `edge-mode` | string | no | `plain` | `plain`, `decontaminate` (coloured halo), `matting`, `birefnet` or `ben3` (hair and fur); alternatives, not layers |
+| `edge-mode` | string | no | `plain` | `plain`, `decontaminate` (coloured halo), `matting`, `birefnet`, `birefnet-hr` (native 2048×2048 matting) or `ben3` (hair and fur); alternatives, not layers |
 
 `run` writes two assets into the output directory: `<photo-stem>.png`,
 the RGBA cutout, and `<photo-stem>-checkerboard.png`, the cutout pasted over a
@@ -25,7 +27,10 @@ white-and-grey checkerboard (32 px tiles, the lab's `plate-checkerboard.png`
 recipe). Both records carry the photo's stem as their name, seed 0 — the
 cutout is deterministic given the weights, so the seed only labels the
 record — and `properties` with the measured `width`/`height` (the
-checkerboard adds `"checkerboard": true`). With `edge-mode = "ben3"` the
+checkerboard adds `"checkerboard": true`). With `edge-mode = "birefnet-hr"`
+the cutout runs the BiRefNet-HR ONNX path natively at 2048×2048 with ImageNet
+normalisation and no silent resize (other input sizes fail), recording the
+MIT license entry on the asset. With `edge-mode = "ben3"` the
 cutout runs the BEN3 ONNX fast path instead of rembg: a 1024 px square RGB
 input whose mask becomes the alpha channel, so hair and transparency survive
 as graded semi-transparent pixels.
@@ -79,7 +84,10 @@ fields for each asset — `prompt` is `cutout of <photo-stem>`, `seed` 0,
 
 In `ben3` mode `verify` additionally demands alpha fidelity, not just a mask:
 more than 0.5 % of pixels must be semi-transparent (graded hair edges) and
-all four corners fully transparent, so a flat two-tone mask fails. `verify`
+all four corners fully transparent, so a flat two-tone mask fails. In
+`birefnet-hr` mode `verify` runs those same alpha fidelity checks and also
+requires native 2048×2048 resolution (`native_resolution: true`), rejecting
+downscaled proxies. `verify`
 on `rembg.video` checks the `.webm` exists, carries the video suffix, and is
 not empty; `preview` writes the video kind's fields with the same prompt and
 the frame size measured through `ffprobe`.
@@ -95,6 +103,8 @@ checks, both quick, plus extras when a mode needs them:
 - `birefnet-weights`: `birefnet-general` exists at its manifest size
   (the manifest pins its sha256 as well; the check only measures size);
   only in `birefnet` edge mode.
+- `birefnet-hr-weights`: `birefnet-hr/model.onnx` exists at its manifest
+  size and hashes to the manifest's sha256; only in `birefnet-hr` edge mode.
 - `ben3-weights`: `ben3.onnx` exists at its manifest size and hashes to the
   manifest's sha256; only in `ben3` edge mode and for `rembg.video`.
 - `ffmpeg`: the host `ffmpeg` binary the video path shells out to;
@@ -118,8 +128,9 @@ weights are unchanged.
 rembg's code is MIT (Daniel Gatis). The U2NetP weights are U-2-Net,
 Apache-2.0 (xuebinqin et al.), fetched from rembg's pinned release URL;
 the manifest records the sha256, size, licence and terms URL. The BEN3
-weights are MIT (PramaLLC) and the BiRefNet weights are MIT
-(ZhengPeng7 et al.), both recorded the same way. The rest of
+weights are MIT (PramaLLC), the BiRefNet weights are MIT
+(ZhengPeng7 et al.), and the BiRefNet-HR ONNX matting weights
+(`PinkPixel/birefnet-hr-matting-onnx`) are MIT, all recorded the same way. The rest of
 the chain: onnxruntime (MIT), Pillow (MIT-CMU), NumPy (BSD-3-Clause),
 plus rembg's own dependencies (pymatting MIT, scikit-image BSD-3-Clause,
 scipy BSD-3-Clause, pooch BSD-3-Clause, tqdm MIT, jsonschema MIT).

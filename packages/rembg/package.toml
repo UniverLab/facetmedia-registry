@@ -1,5 +1,5 @@
 name = "rembg"
-version = "0.3.0"
+version = "0.4.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Daniel Gatis (rembg) · xuebinqin (U-2-Net)"
@@ -18,7 +18,7 @@ entry = "runner.py"
 [requirements]
 gpu = false
 ram_gb = 4
-disk_gb = 1.5
+disk_gb = 2.5
 exclusive = true
 platforms = ["linux"]
 
@@ -32,6 +32,10 @@ spdx = "Apache-2.0"
 
 [[licenses]]
 subject = "BiRefNet weights (birefnet-general)"
+spdx = "MIT"
+
+[[licenses]]
+subject = "BiRefNet-HR weights (birefnet-hr)"
 spdx = "MIT"
 
 [[licenses]]
@@ -73,6 +77,17 @@ requires_acceptance = false
 terms_url = "https://github.com/ZhengPeng7/BiRefNet"
 
 [[models]]
+id = "birefnet-hr"
+url = "https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/792518b9d4dfe9793891712677de25e554f948c6/model.onnx"
+sha256 = "a548a1f3307250766bef50b174026b3cfa39a695bc1e42ec131c14fe82797ffd"
+bytes = 932150975
+path = "birefnet-hr/model.onnx"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx"
+
+[[models]]
 id = "ben3"
 url = "https://huggingface.co/PramaLLC/BEN3/resolve/main/ben3.onnx"
 sha256 = "a8aee342cb7742e95cf1a3251201608e0978701c6ddc39598ca1b6fce7ccd4f3"
@@ -99,8 +114,8 @@ description = "Photo to cut out (PNG, JPEG or WebP), resolved relative to the pi
 type = "string"
 required = false
 default = "plain"
-pattern = "^(plain|decontaminate|matting|birefnet|ben3)$"
-description = "Edge refinement: plain (default, U2NetP only), decontaminate for a coloured halo, matting for hair and fur, birefnet for the slowest, highest-quality pass with the birefnet-general model, ben3 for the BEN3 ONNX fast path with alpha fidelity on fine detail."
+pattern = "^(plain|decontaminate|matting|birefnet|birefnet-hr|ben3)$"
+description = "Edge refinement: plain (default, U2NetP only), decontaminate for a coloured halo, matting for hair and fur, birefnet for the slowest, highest-quality pass with the birefnet-general model, birefnet-hr for native 2048x2048 matting with fine-edge preservation, ben3 for the BEN3 ONNX fast path with alpha fidelity on fine detail."
 
 [capabilities.cutout.preview]
 viewer = "image"

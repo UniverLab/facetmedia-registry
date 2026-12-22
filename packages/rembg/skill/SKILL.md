@@ -82,17 +82,21 @@ modes in this order; each costs more than the one before:
    slowest, highest-quality option for hair and fur. Its ~972 MB weights are
    fetched once on first use, and a run then costs more time and memory than
    U2NetP.
-5. **`ben3`** (`edge-mode = "ben3"`) runs the BEN3 ONNX fast path instead of
+5. **`birefnet-hr`** (`edge-mode = "birefnet-hr"`) runs the BiRefNet-HR ONNX
+   matting path natively at 2048×2048 on CPU for fine-edge preservation, with
+   no silent resize: inputs that are not exactly 2048×2048 fail. Its ~932 MB
+   weights are MIT-licensed and fetched by `facet pull rembg`.
+6. **`ben3`** (`edge-mode = "ben3"`) runs the BEN3 ONNX fast path instead of
    rembg: the 167M-parameter model writes a graded alpha straight from its
    mask, so hair and transparency survive without the minutes that `matting`
    costs. It is the fast option for fine detail; `birefnet` stays the
-   slowest, highest-quality one.
+   slowest, highest-quality rembg-session one.
 
 The modes are alternatives, not layers: `matting` already decontaminates, so
 there is no matting-plus-decontaminate combination. A halo that survives
-`matting` is better handled by `birefnet` than by stacking modes. `ben3`
-is the only mode that skips rembg entirely, and it is also the mode
-`rembg.video` uses for every frame.
+`matting` is better handled by `birefnet` than by stacking modes.
+`birefnet-hr` and `ben3` skip rembg entirely and run ONNX directly; `ben3`
+is also the mode `rembg.video` uses for every frame.
 
 - **Large plates.** U2NetP on a photo past roughly 4096 px on the long side
   risks the memory blow-up: downscale before the piece and keep the cutout at
@@ -113,7 +117,10 @@ labels the record. A person judges the edges on the checkerboard asset: a halo,
 a eaten edge or a leftover background patch is caught by eye. In `ben3`
 mode `verify` additionally demands alpha fidelity, not just a mask: more
 than 0.5 % of pixels must be semi-transparent (graded hair edges) and all
-four corners must be fully transparent, so a flat mask fails. `verify` on
+four corners must be fully transparent, so a flat mask fails. In
+`birefnet-hr` mode `verify` checks those same alpha fidelity rules plus
+native 2048×2048 resolution (`native_resolution: true`), rejecting a
+downscaled proxy. `verify` on
 `rembg.video` checks the `.webm` exists, carries the video suffix, and is
 not empty; `preview` writes the video kind's fields with the same prompt.
 
@@ -135,7 +142,9 @@ kept the figure, the book and the lamp. The package ships that lab run:
   `u2netp.onnx` fails `doctor` with that fix; tests and CI never download.
   `rembg.paper` uses the same `u2netp` session and the same pull. The
   `birefnet` edge mode also needs the pinned `birefnet-general` file, which
-  `facet pull rembg` fetches (~972 MB). The `ben3` edge mode and
+  `facet pull rembg` fetches (~972 MB). The `birefnet-hr` edge mode needs
+  the pinned `birefnet-hr/model.onnx` (~932 MB), checked for size and sha256
+  only in `birefnet-hr` mode. The `ben3` edge mode and
   `rembg.video` need the pinned `ben3.onnx` instead, fetched by the same
   pull; `doctor` checks its size and sha256 only when `ben3` is requested.
 - **Record the numbers.** Read the alpha channel after a run: the four corner
@@ -145,7 +154,8 @@ kept the figure, the book and the lamp. The package ships that lab run:
   are U-2-Net, Apache-2.0 (xuebinqin et al.), fetched by
   `facet pull rembg`; all are recorded in the manifest. The BEN3 weights
   are MIT (PramaLLC), the BiRefNet weights are MIT (ZhengPeng7 et al.),
-  and both are recorded the same way.
+  the BiRefNet-HR ONNX matting weights (`PinkPixel/birefnet-hr-matting-onnx`)
+  are MIT, and all are recorded the same way.
 
 Sources for these rules, with their licences, are in
 `skill/references/sources.md`.

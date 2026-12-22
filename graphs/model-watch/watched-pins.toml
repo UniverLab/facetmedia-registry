@@ -610,3 +610,13 @@ revision = "69ecadd4932572caf956135d41cbcdbd697aa442"
 url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/vae/ltx-2.5-audio-vae-bf16.safetensors"
 sha256 = "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"
 check = "https://huggingface.co/api/models/Lightricks/LTX-2.5"
+
+[[pin]]
+package = "rembg"
+id = "birefnet-hr"
+kind = "hf-revision-url"
+hf_repo = "PinkPixel/birefnet-hr-matting-onnx"
+revision = "792518b9d4dfe9793891712677de25e554f948c6"
+url = "https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/792518b9d4dfe9793891712677de25e554f948c6/model.onnx"
+sha256 = "a548a1f3307250766bef50b174026b3cfa39a695bc1e42ec131c14fe82797ffd"
+check = "https://huggingface.co/api/models/PinkPixel/birefnet-hr-matting-onnx"

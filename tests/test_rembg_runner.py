@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import PIL.Image
+import PIL.ImageDraw
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,10 +31,21 @@ MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 MODELS = {model["id"]: model for model in MANIFEST["models"]}
 MODEL = MODELS["u2netp"]
 BIREFNET = MODELS["birefnet-general"]
+BIREFNET_HR = MODELS["birefnet-hr"]
 BEN3 = MODELS["ben3"]
 RUNNER = PACKAGE / "runner.py"
 WIDTH = 64
 HEIGHT = 48
+BIREFNET_HR_SIZE = 2048
+IMAGENET_MIN = (0.0 - 0.485) / 0.229
+IMAGENET_MAX = (1.0 - 0.406) / 0.225
+IMAGENET_CHANNEL_MIN = [
+    (0.0 - m) / s for m, s in zip((0.485, 0.456, 0.406), (0.229, 0.224, 0.225), strict=True)
+]
+IMAGENET_CHANNEL_MAX = [
+    (1.0 - m) / s for m, s in zip((0.485, 0.456, 0.406), (0.229, 0.224, 0.225), strict=True)
+]
+OPAQUE = 255
 PREVIEW_FIELDS = {
     "preview",
     "kind",
@@ -163,20 +175,25 @@ def remove(image, session=None, only_mask=False, **kwargs):
 """
 
 
-#: A deterministic onnxruntime: every BEN3 mask is a hair-like gradient —
-#: zero at the border, ramping to opaque inside, so the alpha keeps graded
-#: semi-transparent edges and fully transparent corners after any resize.
+#: A deterministic onnxruntime: every mask is a hair-like gradient sized to
+#: the input batch's last dimension — zero at the border, ramping to opaque
+#: inside — and logs the tensor's shape, dtype and value range.
 STUB_ONNXRUNTIME = """
+import json
+import os
+from pathlib import Path
+
 import numpy as np
 
-SIZE = 1024
 BORDER = 64
 RAMP = 64
+LOG = os.environ.get("REMBG_STUB_LOG", "")
+MASK_SIZE = os.environ.get("REMBG_STUB_MASK_SIZE", "")
 
 
-def _mask():
-    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
-    edge = np.minimum(np.minimum(xx, SIZE - 1 - xx), np.minimum(yy, SIZE - 1 - yy))
+def _mask(size):
+    yy, xx = np.mgrid[0:size, 0:size]
+    edge = np.minimum(np.minimum(xx, size - 1 - xx), np.minimum(yy, size - 1 - yy))
     graded = np.clip((edge.astype(np.float32) - BORDER) / RAMP, 0, 1)
     return [graded[None, None, :, :].astype(np.float32)]
 
@@ -194,7 +211,23 @@ class InferenceSession:
         return [_Input()]
 
     def run(self, outputs, inputs):
-        return _mask()
+        (tensor,) = inputs.values()
+        if LOG:
+            path = Path(LOG)
+            data = json.loads(path.read_text()) if path.exists() else {}
+            data.setdefault("onnx", []).append(
+                {
+                    "path": self.path,
+                    "shape": list(tensor.shape),
+                    "dtype": str(tensor.dtype),
+                    "min": float(tensor.min()),
+                    "max": float(tensor.max()),
+                    "channel_min": [float(tensor[0, c].min()) for c in range(tensor.shape[1])],
+                    "channel_max": [float(tensor[0, c].max()) for c in range(tensor.shape[1])],
+                }
+            )
+            path.write_text(json.dumps(data))
+        return _mask(int(MASK_SIZE) if MASK_SIZE else int(tensor.shape[-1]))
 """
 
 
@@ -1073,3 +1106,292 @@ def test_doctor_ben3_missing_and_wrong_size(tmp_path: Path) -> None:
     short = checks(wrong)["ben3-weights"]
     assert short["ok"] is False
     assert f"manifest says {BEN3['bytes']}" in short["detail"]
+
+
+def _birefnet_hr_models(home: Path) -> dict[str, Path]:
+    """Every manifest model, with birefnet-hr at its declared byte count, sparsely."""
+    models = _all_models(home)
+    models["birefnet-hr"] = _model_file(home, model=BIREFNET_HR, size=int(BIREFNET_HR["bytes"]))
+    return models
+
+
+def _hr_piece(tmp_path: Path, width: int, height: int | None = None) -> Path:
+    """An RGB photo with both black (0) and white (255) pixels."""
+    tall = width if height is None else height
+    piece = tmp_path / f"hr-piece-{width}x{tall}"
+    piece.mkdir()
+    image = PIL.Image.new("RGB", (width, tall), (0, 0, 0))
+    image.putpixel((width // 2, tall // 2), (255, 255, 255))
+    image.save(piece / "entrada.png")
+    return piece
+
+
+def test_birefnet_hr_native_2048_run_and_verify(tmp_path: Path) -> None:
+    """BiRefNet-HR runs natively at 2048x2048 with ImageNet norm, graded alpha and MIT."""
+    stub_dir = _stub_modules(tmp_path)
+    _stub_onnxruntime(stub_dir)
+    home = tmp_path / "home"
+    models = _birefnet_hr_models(home)
+    piece = _hr_piece(tmp_path, BIREFNET_HR_SIZE)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+    inputs = {"photo": "entrada.png", "edge-mode": "birefnet-hr"}
+    done, result = _call(
+        stub_dir, "run", _request("run", out, piece, models, inputs=inputs), tmp_path, env
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    (call,) = _session_log(tmp_path)["onnx"]
+    assert call["path"] == str(models["birefnet-hr"])
+    assert call["shape"] == [1, 3, BIREFNET_HR_SIZE, BIREFNET_HR_SIZE]
+    assert call["dtype"] == "float32"
+    assert call["min"] == pytest.approx(IMAGENET_MIN, abs=1e-4)
+    assert call["max"] == pytest.approx(IMAGENET_MAX, abs=1e-4)
+    assert call["channel_min"] == pytest.approx(IMAGENET_CHANNEL_MIN, abs=1e-4)
+    assert call["channel_max"] == pytest.approx(IMAGENET_CHANNEL_MAX, abs=1e-4)
+    cutout = out / "entrada.png"
+    with PIL.Image.open(cutout) as image:
+        assert image.mode == "RGBA"
+        assert image.size == (BIREFNET_HR_SIZE, BIREFNET_HR_SIZE)
+        alpha = image.getchannel("A")
+        histogram = alpha.histogram()
+        share = sum(histogram[1:255]) / (BIREFNET_HR_SIZE * BIREFNET_HR_SIZE)
+        assert share > SEMI_SHARE_FLOOR
+        for corner in (
+            (0, 0),
+            (BIREFNET_HR_SIZE - 1, 0),
+            (0, BIREFNET_HR_SIZE - 1),
+            (BIREFNET_HR_SIZE - 1, BIREFNET_HR_SIZE - 1),
+        ):
+            assert alpha.getpixel(corner) == 0
+    expected_license = {
+        "spdx": "MIT",
+        "model": "birefnet-hr",
+        "terms_url": BIREFNET_HR["terms_url"],
+    }
+    assert result["assets"][0]["params"]["edge-mode"] == "birefnet-hr"
+    assert result["assets"][0]["license"] == expected_license
+    verify_request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(cutout, out / "entrada-checkerboard.png"),
+        inputs=inputs,
+    )
+    done, result = _call(stub_dir, "verify", verify_request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    verdict, checker_verdict = result["assets"]
+    assert verdict["passed"] is True
+    assert verdict["metrics"]["native_resolution"] is True
+    assert verdict["metrics"]["semi_share"] > SEMI_SHARE_FLOOR
+    assert verdict["metrics"]["corners"] == [0, 0, 0, 0]
+    assert verdict["thresholds"]["native_resolution"] is True
+    assert checker_verdict["passed"] is True
+
+
+def test_verify_rejects_birefnet_hr_1024_proxy(tmp_path: Path) -> None:
+    """A downscaled 1024x1024 graded alpha fails BiRefNet-HR native resolution."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    models = _birefnet_hr_models(home)
+    piece = _hr_piece(tmp_path, 1024)
+    out = tmp_path / "out"
+    out.mkdir()
+    proxy = PIL.Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    for offset in range(100, 900):
+        proxy.putpixel((offset, 512), (20, 120, 60, 128))
+        proxy.putpixel((offset, 513), (20, 120, 60, 128))
+        proxy.putpixel((offset, 514), (20, 120, 60, 128))
+        proxy.putpixel((offset, 515), (20, 120, 60, 128))
+        proxy.putpixel((offset, 516), (20, 120, 60, 128))
+        proxy.putpixel((offset, 517), (20, 120, 60, 128))
+        proxy.putpixel((offset, 518), (20, 120, 60, 128))
+    proxy_path = out / "entrada.png"
+    proxy.save(proxy_path)
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(proxy_path,),
+        inputs={"photo": "entrada.png", "edge-mode": "birefnet-hr"},
+    )
+    done, result = _call(stub_dir, "verify", request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    (verdict,) = result["assets"]
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["native_resolution"] is False
+    assert verdict["metrics"]["semi_share"] > SEMI_SHARE_FLOOR
+
+
+def test_verify_rejects_birefnet_hr_flat_2048_mask(tmp_path: Path) -> None:
+    """A two-tone 2048x2048 mask has no graded edges and fails BiRefNet-HR verify."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    models = _birefnet_hr_models(home)
+    piece = _hr_piece(tmp_path, BIREFNET_HR_SIZE)
+    out = tmp_path / "out"
+    out.mkdir()
+    two_tone = PIL.Image.new("RGBA", (BIREFNET_HR_SIZE, BIREFNET_HR_SIZE), (0, 0, 0, 0))
+    two_tone.putpixel((BIREFNET_HR_SIZE // 2, BIREFNET_HR_SIZE // 2), (20, 120, 60, 255))
+    mask_path = out / "entrada.png"
+    two_tone.save(mask_path)
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(mask_path,),
+        inputs={"photo": "entrada.png", "edge-mode": "birefnet-hr"},
+    )
+    done, result = _call(stub_dir, "verify", request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    (verdict,) = result["assets"]
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["semi_share"] == 0
+    assert verdict["metrics"]["native_resolution"] is True
+
+
+@pytest.mark.parametrize(("width", "height"), [(1024, 1024), (2049, 2049), (2048, 1024)])
+def test_birefnet_hr_refuses_non_native_input_size(tmp_path: Path, width: int, height: int) -> None:
+    """Inputs other than 2048x2048 fail before inference rather than resizing."""
+    stub_dir = _stub_modules(tmp_path)
+    _stub_onnxruntime(stub_dir)
+    home = tmp_path / "home"
+    models = _birefnet_hr_models(home)
+    piece = _hr_piece(tmp_path, width, height)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "run", out, piece, models, inputs={"photo": "entrada.png", "edge-mode": "birefnet-hr"}
+    )
+    done, result = _call(stub_dir, "run", request, tmp_path, env)
+    assert done.returncode != 0
+    assert result is None
+    assert "2048x2048" in done.stderr
+    assert not (tmp_path / "session.json").exists()
+
+
+def test_birefnet_hr_refuses_wrong_mask_size(tmp_path: Path) -> None:
+    """A downscaled 1024x1024 mask output is rejected instead of upscaled silently."""
+    stub_dir = _stub_modules(tmp_path)
+    _stub_onnxruntime(stub_dir)
+    home = tmp_path / "home"
+    models = _birefnet_hr_models(home)
+    piece = _hr_piece(tmp_path, BIREFNET_HR_SIZE)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+    env["REMBG_STUB_MASK_SIZE"] = "1024"
+    request = _request(
+        "run", out, piece, models, inputs={"photo": "entrada.png", "edge-mode": "birefnet-hr"}
+    )
+    done, result = _call(stub_dir, "run", request, tmp_path, env)
+    assert done.returncode != 0
+    assert result is None
+    assert "(1024, 1024)" in done.stderr
+    assert "(2048, 2048)" in done.stderr
+
+
+def test_verify_rejects_birefnet_hr_opaque_corner(tmp_path: Path) -> None:
+    """A 2048x2048 graded alpha with an opaque corner fails BiRefNet-HR verify."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    models = _birefnet_hr_models(home)
+    piece = _hr_piece(tmp_path, BIREFNET_HR_SIZE)
+    out = tmp_path / "out"
+    out.mkdir()
+    image = PIL.Image.new("RGBA", (BIREFNET_HR_SIZE, BIREFNET_HR_SIZE), (0, 0, 0, 0))
+    PIL.ImageDraw.Draw(image).rectangle(
+        (0, 500, BIREFNET_HR_SIZE - 1, 515), fill=(20, 120, 60, 128)
+    )
+    image.putpixel((0, 0), (20, 120, 60, OPAQUE))
+    mask_path = out / "entrada.png"
+    image.save(mask_path)
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(mask_path,),
+        inputs={"photo": "entrada.png", "edge-mode": "birefnet-hr"},
+    )
+    done, result = _call(stub_dir, "verify", request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    (verdict,) = result["assets"]
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["native_resolution"] is True
+    assert verdict["metrics"]["semi_share"] > SEMI_SHARE_FLOOR
+    assert verdict["metrics"]["corners"][0] == OPAQUE
+
+
+def test_doctor_skips_birefnet_hr_outside_that_mode(tmp_path: Path) -> None:
+    """Default runs do not check the 932 MB BiRefNet-HR weights."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    weights = _model_file(home)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+    done, result = _call(
+        stub_dir, "doctor", _request("doctor", out, piece, {"u2netp": weights}), tmp_path, env
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    assert "birefnet-hr-weights" not in {check["name"] for check in result["checks"]}
+
+
+def test_doctor_checks_birefnet_hr_weights_in_that_mode(tmp_path: Path) -> None:
+    """In birefnet-hr mode: absent, missing, wrong-size and wrong-hash report honestly."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    present = _birefnet_hr_models(home)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+
+    def checks(models: dict[str, Path]) -> dict[str, Any]:
+        request = _request(
+            "doctor",
+            out,
+            piece,
+            models,
+            inputs={"photo": "entrada.png", "edge-mode": "birefnet-hr"},
+        )
+        done, result = _call(stub_dir, "doctor", request, tmp_path, env)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert result is not None
+        return {check["name"]: check for check in result["checks"]}
+
+    hashed = checks(present)["birefnet-hr-weights"]
+    assert hashed["ok"] is False
+    assert "sha256" in hashed["detail"]
+
+    only_u2net = {"u2netp": present["u2netp"]}
+    absent = checks(only_u2net)["birefnet-hr-weights"]
+    assert absent["ok"] is False
+    assert "not in this request" in absent["detail"]
+
+    nowhere = dict(present)
+    nowhere["birefnet-hr"] = home / "nowhere" / "model.onnx"
+    missing = checks(nowhere)["birefnet-hr-weights"]
+    assert missing["ok"] is False
+    assert "missing at" in missing["detail"]
+
+    wrong = dict(present)
+    wrong["birefnet-hr"] = _model_file(home, content=b"x", model=BIREFNET_HR)
+    short = checks(wrong)["birefnet-hr-weights"]
+    assert short["ok"] is False
+    assert f"manifest says {BIREFNET_HR['bytes']}" in short["detail"]
