@@ -57,7 +57,7 @@ def test_the_licences_record_mit_and_runtime_dependencies() -> None:
 def test_the_pyproject_pins_transformers_torch_and_pillow() -> None:
     pyproject = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))
     assert pyproject["project"]["dependencies"] == [
-        "transformers==5.15.0",
+        "transformers==5.25.0",
         "torch==2.13.0",
         "pillow==13.0.0",
     ]
