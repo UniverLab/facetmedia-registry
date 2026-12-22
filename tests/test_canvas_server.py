@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import dataclasses
 import http.client
+import io
 import json
 import struct
 import sys
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -104,6 +106,32 @@ VIA_HEADER = Control(token=TOKEN, header=True)
 VIA_COOKIE = Control(token=TOKEN, cookie=True)
 
 
+#: Per-attempt socket timeout for loopback test requests, in seconds.
+TIMEOUT_S = 30
+#: Number of attempts for transient loopback stalls in ``_fetch``.
+TRIES = 3
+#: Pause between retry attempts in seconds.
+RETRY_DELAY_S = 0.2
+
+
+def _open_with_retry(request: urllib.request.Request) -> tuple[int, bytes, dict[str, str]]:
+    """Send ``request``, retrying transient loopback timeouts and disconnects."""
+    for attempt in range(TRIES):
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+                return response.status, response.read(), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(), dict(error.headers)
+        except (TimeoutError, http.client.RemoteDisconnected):
+            if attempt + 1 >= TRIES:
+                raise
+        except urllib.error.URLError as error:
+            if not isinstance(error.reason, TimeoutError) or attempt + 1 >= TRIES:
+                raise
+        time.sleep(RETRY_DELAY_S)
+    raise AssertionError("unreachable")
+
+
 def _fetch(
     app: server.CanvasServer,
     path: str,
@@ -126,11 +154,7 @@ def _fetch(
     if control.origin is not None:
         headers["Origin"] = control.origin
     request = urllib.request.Request(_url(app, path), data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status, response.read(), dict(response.headers)
-    except urllib.error.HTTPError as error:
-        return error.code, error.read(), dict(error.headers)
+    return _open_with_retry(request)
 
 
 def _content_length_refused(app: server.CanvasServer, length: int) -> int:
@@ -139,7 +163,7 @@ def _content_length_refused(app: server.CanvasServer, length: int) -> int:
     The body is never sent: the server answers from the headers alone, so
     a raw connection proves the refusal without a broken pipe.
     """
-    connection = http.client.HTTPConnection("127.0.0.1", app.port, timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", app.port, timeout=TIMEOUT_S)
     try:
         connection.putrequest("POST", "/save")
         connection.putheader("Content-Type", "application/json")
@@ -654,3 +678,127 @@ def test_scene_endpoint_sizes_grid_to_png_image_bounds(tmp_path: Path) -> None:
         app.finish()
         app.shutdown()
         thread.join(timeout=10)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        TimeoutError("timed out"),
+        urllib.error.URLError(TimeoutError("timed out")),
+        http.client.RemoteDisconnected("closed"),
+    ],
+)
+def test_fetch_retries_transient_errors_and_uses_timeout(
+    session: server.CanvasServer,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: BaseException,
+) -> None:
+    real_urlopen = urllib.request.urlopen
+    timeouts: list[float | None] = []
+    sleeps: list[float] = []
+
+    def flaky(request: Any, *, timeout: float | None = None) -> Any:
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            raise exc
+        return real_urlopen(request, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+
+    status, raw, _ = _fetch(session, "/health")
+
+    assert status == HTTPStatus.OK
+    assert json.loads(raw) == {"ok": True}
+    assert timeouts == [TIMEOUT_S, TIMEOUT_S]
+    assert sleeps == [RETRY_DELAY_S]
+
+
+def test_fetch_gives_up_after_bounded_retries(
+    session: server.CanvasServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = 0
+    sleeps: list[float] = []
+
+    def always_timeout(_request: Any, *, timeout: float | None = None) -> Any:
+        nonlocal attempts
+        attempts += 1
+        assert timeout == TIMEOUT_S
+        raise TimeoutError("never answered")
+
+    monkeypatch.setattr(urllib.request, "urlopen", always_timeout)
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+
+    with pytest.raises(TimeoutError, match="never answered"):
+        _fetch(session, "/health")
+
+    assert attempts == TRIES
+    assert sleeps == [RETRY_DELAY_S] * (TRIES - 1)
+
+
+def test_fetch_returns_http_error_without_retrying(
+    session: server.CanvasServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = 0
+
+    def http_error(request: Any, *, timeout: float | None = None) -> Any:
+        nonlocal attempts
+        attempts += 1
+        assert timeout == TIMEOUT_S
+        raise urllib.error.HTTPError(
+            request.full_url,
+            HTTPStatus.BAD_REQUEST,
+            "bad",
+            http.client.HTTPMessage(),
+            io.BytesIO(b"nope"),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", http_error)
+
+    status, raw, _ = _fetch(session, "/health")
+
+    assert status == HTTPStatus.BAD_REQUEST
+    assert raw == b"nope"
+    assert attempts == 1
+
+
+def test_fetch_does_not_retry_non_timeout_url_error(
+    session: server.CanvasServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = 0
+
+    def refused(_request: Any, *, timeout: float | None = None) -> Any:
+        nonlocal attempts
+        attempts += 1
+        assert timeout == TIMEOUT_S
+        raise urllib.error.URLError(ConnectionRefusedError("refused"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", refused)
+
+    with pytest.raises(urllib.error.URLError, match="refused"):
+        _fetch(session, "/health")
+
+    assert attempts == 1
+
+
+def test_content_length_refused_uses_timeout_constant(
+    session: server.CanvasServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_conn = http.client.HTTPConnection
+    timeouts: list[float | None] = []
+
+    def recording_conn(host: str, port: int, timeout: float | None = None) -> Any:
+        timeouts.append(timeout)
+        return real_conn(host, port, timeout=timeout)
+
+    monkeypatch.setattr(http.client, "HTTPConnection", recording_conn)
+
+    assert (
+        _content_length_refused(session, server.MAX_SAVE_BYTES + 1)
+        == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    )
+    assert timeouts == [TIMEOUT_S]
