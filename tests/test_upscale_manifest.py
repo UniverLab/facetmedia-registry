@@ -14,7 +14,15 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 EXPECTED_MODEL_ID = "realesrgan-ncnn-vulkan-20220424-ubuntu"
 EXPECTED_MODEL_SHA256 = "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
 EXPECTED_MODEL_BYTES = 46931474
-EXPECTED_RAM_GB = 2
+EXPECTED_RAM_GB = 4
+EXPECTED_MODELS = (
+    "realesrgan-x4plus",
+    "realesrgan-x4plus-anime",
+    "realesr-animevideov3",
+    "span-x4",
+    "realplksr-x4",
+    "hat-x4",
+)
 EXPECTED_DISK_GB = 0.2
 
 
@@ -26,7 +34,7 @@ def test_upscale_is_registered_in_index_and_readme() -> None:
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "upscale"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -49,6 +57,7 @@ def test_licenses_and_pinned_model() -> None:
         ("realesrgan-ncnn-vulkan", "MIT"),
         ("Real-ESRGAN weights", "BSD-3-Clause"),
         ("pillow", "MIT-CMU"),
+        ("spandrel", "MIT"),
     ]
     models = MANIFEST["models"]
     assert len(models) == 1
@@ -67,7 +76,12 @@ def test_licenses_and_pinned_model() -> None:
 
 def test_pyproject_and_uv_lock() -> None:
     pyproject = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["dependencies"] == ["pillow==13.0.0"]
+    assert pyproject["project"]["version"] == MANIFEST["version"]
+    assert pyproject["project"]["dependencies"] == [
+        "pillow==13.0.0",
+        "torch==2.13.0",
+        "spandrel",
+    ]
     assert pyproject["tool"]["uv"]["package"] is False
     assert (PACKAGE / "uv.lock").is_file()
 
@@ -85,11 +99,7 @@ def test_enhance_capability_schema() -> None:
     assert inputs["name"]["pattern"] == "^[a-z0-9][a-z0-9-]*$"
     assert inputs["scale"]["values"] == ["2", "4"]
     assert inputs["scale"]["default"] == "4"
-    assert inputs["model"]["values"] == [
-        "realesrgan-x4plus",
-        "realesrgan-x4plus-anime",
-        "realesr-animevideov3",
-    ]
+    assert inputs["model"]["values"] == list(EXPECTED_MODELS)
     assert inputs["model"]["default"] == "realesrgan-x4plus"
     assert inputs["format"]["values"] == ["png", "jpg", "webp"]
     assert inputs["format"]["default"] == "png"

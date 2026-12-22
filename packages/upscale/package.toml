@@ -1,10 +1,10 @@
 name = "upscale"
-version = "0.1.0"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Xintao Wang · Real-ESRGAN ncnn Vulkan"
 tool_name = "Real-ESRGAN"
-description = "Deterministic 2x and 4x image super-resolution using the pinned realesrgan-ncnn-vulkan Linux release and Pillow"
+description = "Deterministic 2x and 4x image super-resolution using the pinned realesrgan-ncnn-vulkan Linux release and Pillow, plus SPAN, RealPLKSR and HAT through Spandrel when torch is installed"
 facet = "image"
 
 [engine]
@@ -17,7 +17,7 @@ entry = "runner.py"
 
 [requirements]
 gpu = false
-ram_gb = 2
+ram_gb = 4
 disk_gb = 0.2
 exclusive = true
 platforms = ["linux"]
@@ -33,6 +33,10 @@ spdx = "BSD-3-Clause"
 [[licenses]]
 subject = "pillow"
 spdx = "MIT-CMU"
+
+[[licenses]]
+subject = "spandrel"
+spdx = "MIT"
 
 [[models]]
 id = "realesrgan-ncnn-vulkan-20220424-ubuntu"
@@ -70,9 +74,9 @@ description = "Upscale factor: 2x or 4x."
 
 [capabilities.enhance.inputs.model]
 type = "enum"
-values = ["realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3"]
+values = ["realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3", "span-x4", "realplksr-x4", "hat-x4"]
 default = "realesrgan-x4plus"
-description = "Real-ESRGAN model: realesrgan-x4plus (general photos), realesrgan-x4plus-anime (anime/illustrations), or realesr-animevideov3 (native 2x/4x)."
+description = "Model: realesrgan-x4plus (general photos), realesrgan-x4plus-anime (anime/illustrations), or realesr-animevideov3 (native 2x/4x) run on the ncnn binary; span-x4, realplksr-x4 or hat-x4 run through Spandrel (torch, CPU) and need its weights."
 
 [capabilities.enhance.inputs.format]
 type = "enum"

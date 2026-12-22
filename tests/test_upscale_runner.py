@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+import pytest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +96,152 @@ with Image.open(opts["-i"]) as src:
 """
 
 
+# Shape-only torch stand-in: the backend's tensor shape arithmetic runs for real,
+# the numbers do not. Real numerics are covered only by a real torch install.
+TORCH_STUB = """
+import contextlib
+
+__version__ = "2.13.0-stub"
+uint8 = "uint8"
+
+
+def device(name):
+    return name
+
+
+def no_grad():
+    return contextlib.nullcontext()
+
+
+class FakeTensor:
+    def __init__(self, shape):
+        self.shape = tuple(shape)
+
+    def _numel(self):
+        total = 1
+        for dim in self.shape:
+            total *= dim
+        return total
+
+    def reshape(self, *shape):
+        if shape == (-1,):
+            return FakeTensor((self._numel(),))
+        return FakeTensor(shape)
+
+    def permute(self, *dims):
+        return FakeTensor(tuple(self.shape[d] for d in dims))
+
+    def float(self):
+        return self
+
+    def clamp(self, low, high):
+        return self
+
+    def mul(self, value):
+        return self
+
+    def to(self, dtype):
+        return self
+
+    def __truediv__(self, value):
+        return self
+
+    def __getitem__(self, key):
+        return FakeTensor(tuple(len(range(*k.indices(d))) for k, d in zip(key, self.shape)))
+
+    def __setitem__(self, key, value):
+        return None
+
+    def tolist(self):
+        return [(index % 251) + 1 for index in range(self._numel())]
+
+
+def frombuffer(buffer, dtype):
+    return FakeTensor((len(buffer),))
+
+
+def zeros(*shape):
+    return FakeTensor(shape)
+"""
+
+SPANDREL_STUB = """
+from pathlib import Path
+
+
+class _Arch:
+    def __init__(self, name):
+        self.name = name
+
+
+class _Descriptor:
+    scale = 4
+
+    def __init__(self, label):
+        # Labels mirror spandrel: "ARCH" or "ARCH+tag1,tag2". Real RealPLKSR
+        # checkpoints report architecture PLKSR with a Real tag.
+        base, _, tag_str = label.partition("+")
+        self.architecture = _Arch(base)
+        self.tags = tag_str.split(",") if tag_str else []
+
+    def eval(self):
+        return self
+
+    def __call__(self, tile):
+        n, c, h, w = tile.shape
+        return type(tile)((n, c, h * 4, w * 4))
+
+
+class ModelLoader:
+    def __init__(self, device):
+        self.device = device
+
+    def load_from_file(self, path):
+        return _Descriptor(Path(path).read_text(encoding="utf-8").strip())
+"""
+
+# Runs the runner with torch and spandrel importable as None, i.e. absent.
+BLOCK_ML_WRAPPER = """
+import runpy
+import sys
+from pathlib import Path
+
+sys.modules["torch"] = None
+sys.modules["spandrel"] = None
+script = sys.argv[1]
+sys.path.insert(0, str(Path(script).parent))
+sys.argv = sys.argv[1:]
+runpy.run_path(script, run_name="__main__")
+"""
+
+SPANDREL_MODELS = ("span-x4", "realplksr-x4", "hat-x4")
+# Arch ids and tags as real spandrel reports them: a genuine RealPLKSR
+# checkpoint loads under the PLKSR architecture with a Real tag.
+SPANDREL_ARCH = {"span-x4": "SPAN", "realplksr-x4": "PLKSR", "hat-x4": "HAT"}
+SPANDREL_TAGS = {"realplksr-x4": ("Real",)}
+
+
+def _setup_ml_stubs(tmp_path: Path) -> Path:
+    ml_dir = tmp_path / "ml"
+    ml_dir.mkdir(exist_ok=True)
+    (ml_dir / "torch.py").write_text(TORCH_STUB, encoding="utf-8")
+    (ml_dir / "spandrel.py").write_text(SPANDREL_STUB, encoding="utf-8")
+    return ml_dir
+
+
+def _write_weights(tmp_path: Path, model: str, arch: str | None = None) -> Path:
+    path = tmp_path / "weights" / f"{model}.pth"
+    path.parent.mkdir(exist_ok=True)
+    if arch is not None:
+        label = arch
+    else:
+        label = SPANDREL_ARCH[model]
+        required = SPANDREL_TAGS.get(model, ())
+        if required:
+            label = f"{label}+{','.join(required)}"
+    path.write_text(label, encoding="utf-8")
+    return path
+
+
 def _setup_env(tmp_path: Path, *, nested: bool = True) -> tuple[Path, Path, Path]:
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir(exist_ok=True)
@@ -122,13 +269,25 @@ def _invoke_runner(
     tmp_path: Path,
     tag: str,
     extra_env: dict[str, str] | None = None,
+    *,
+    block_ml: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, Any]]:
     req_path = tmp_path / f"{tag}-{verb}-req.json"
     res_path = tmp_path / f"{tag}-{verb}-res.json"
     req_path.write_text(json.dumps(request), encoding="utf-8")
     env = {**os.environ, "PYTHONPATH": str(stub_dir), **(extra_env or {})}
+    prefix = ["-c", BLOCK_ML_WRAPPER] if block_ml else []
     done = subprocess.run(
-        [sys.executable, str(RUNNER), verb, "--input", str(req_path), "--result", str(res_path)],
+        [
+            sys.executable,
+            *prefix,
+            str(RUNNER),
+            verb,
+            "--input",
+            str(req_path),
+            "--result",
+            str(res_path),
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -181,6 +340,7 @@ def test_run_4x_verify_and_preview(tmp_path: Path) -> None:
     assert asset["properties"]["width"] == SRC_W * SCALE_4X
     assert asset["properties"]["height"] == SRC_H * SCALE_4X
     assert asset["properties"]["bytes"] > 0
+    assert asset["params"]["backend"] == "ncnn"
 
     out_file = out_dir / "sample-4x.png"
     done_v, res_v = _invoke_runner(
@@ -301,3 +461,122 @@ def test_doctor_quick_and_full_reports_vulkan_status(tmp_path: Path) -> None:
     checks_fail = {item["name"]: item for item in res_fail["checks"]}
     assert checks_fail["vulkan"]["ok"] is False
     assert "Vulkan" in checks_fail["vulkan"]["detail"]
+
+
+def _spandrel_request(
+    tmp_path: Path, model: str, scale: str, *, arch: str | None = None
+) -> tuple[Path, Path, dict[str, Any], dict[str, str]]:
+    stub_dir, zip_path, piece_dir = _setup_env(tmp_path, nested=True)
+    weights = _write_weights(tmp_path, model, arch)
+    out_dir = tmp_path / "out"
+    inputs = {
+        "image": "sample.png",
+        "name": f"sample-{model}-{scale}x",
+        "scale": scale,
+        "model": model,
+        "format": "png",
+    }
+    request = _base_req("run", out_dir, piece_dir, zip_path, inputs)
+    request["models"] = {MODEL_ID: str(zip_path), model: str(weights)}
+    return (
+        stub_dir,
+        out_dir,
+        request,
+        {"PYTHONPATH": f"{stub_dir}{os.pathsep}{_setup_ml_stubs(tmp_path)}"},
+    )
+
+
+@pytest.mark.parametrize("model", SPANDREL_MODELS)
+def test_spandrel_4x_dims_backend_and_verify(tmp_path: Path, model: str) -> None:
+    stub_dir, out_dir, request, env = _spandrel_request(tmp_path, model, "4")
+    done, res = _invoke_runner(stub_dir, "run", request, tmp_path, f"sp4-{model}", env)
+    assert done.returncode == 0, done.stderr
+    asset = res["assets"][0]
+    assert asset["params"]["backend"] == "spandrel"
+    assert asset["params"]["model"] == model
+    assert asset["properties"]["width"] == SRC_W * SCALE_4X
+    assert asset["properties"]["height"] == SRC_H * SCALE_4X
+
+    out_file = out_dir / asset["file"]
+    verify_req = dict(request, verb="verify", assets=[str(out_file)])
+    done_v, res_v = _invoke_runner(stub_dir, "verify", verify_req, tmp_path, f"spv4-{model}", env)
+    assert done_v.returncode == 0, done_v.stderr
+    assert res_v["assets"][0]["passed"] is True
+    assert res_v["assets"][0]["metrics"]["non_blank"] is True
+    assert res_v["assets"][0]["metrics"]["format"] == "PNG"
+    assert asset["mime"] == "image/png"
+
+
+def test_spandrel_2x_downscales_to_exact_dimensions(tmp_path: Path) -> None:
+    stub_dir, _out_dir, request, env = _spandrel_request(tmp_path, "span-x4", "2")
+    done, res = _invoke_runner(stub_dir, "run", request, tmp_path, "sp2", env)
+    assert done.returncode == 0, done.stderr
+    assert res["assets"][0]["params"]["backend"] == "spandrel"
+    assert res["assets"][0]["properties"]["width"] == SRC_W * SCALE_2X
+    assert res["assets"][0]["properties"]["height"] == SRC_H * SCALE_2X
+
+
+def test_spandrel_wrong_architecture_fails_with_reason(tmp_path: Path) -> None:
+    stub_dir, _out_dir, request, env = _spandrel_request(tmp_path, "span-x4", "4", arch="HAT")
+    done, _res = _invoke_runner(stub_dir, "run", request, tmp_path, "spbad", env)
+    assert done.returncode != 0
+    assert "expected span-x4 (SPAN) weights, spandrel found HAT" in done.stderr
+
+
+def test_spandrel_realplksr_rejects_plain_plksr_without_real_tag(tmp_path: Path) -> None:
+    stub_dir, _out_dir, request, env = _spandrel_request(tmp_path, "realplksr-x4", "4")
+    weights = Path(request["models"]["realplksr-x4"])
+    weights.write_text("PLKSR", encoding="utf-8")
+    done, _res = _invoke_runner(stub_dir, "run", request, tmp_path, "noreal", env)
+    assert done.returncode != 0
+    assert "expected realplksr-x4 weights with tag 'Real'" in done.stderr
+
+
+def test_spandrel_model_without_weights_fails_with_reason(tmp_path: Path) -> None:
+    stub_dir, _out_dir, request, env = _spandrel_request(tmp_path, "hat-x4", "4")
+    del request["models"]["hat-x4"]
+    done, _res = _invoke_runner(stub_dir, "run", request, tmp_path, "spnow", env)
+    assert done.returncode != 0
+    assert "hat-x4: weights not in request" in done.stderr
+
+
+def test_without_torch_spandrel_model_fails_but_ncnn_model_still_runs(tmp_path: Path) -> None:
+    stub_dir, _out_dir, request, env = _spandrel_request(tmp_path, "span-x4", "4")
+    done_sp, _ = _invoke_runner(stub_dir, "run", request, tmp_path, "nosp", env, block_ml=True)
+    assert done_sp.returncode != 0
+    assert "torch" in done_sp.stderr
+
+    ncnn_req = _base_req(
+        "run",
+        tmp_path / "out",
+        tmp_path / "piece",
+        tmp_path / "models" / f"{MODEL_ID}.zip",
+        {
+            "image": "sample.png",
+            "name": "fallback-4x",
+            "scale": "4",
+            "model": "realesrgan-x4plus",
+            "format": "png",
+        },
+    )
+    done_nc, res_nc = _invoke_runner(stub_dir, "run", ncnn_req, tmp_path, "nonc", block_ml=True)
+    assert done_nc.returncode == 0, done_nc.stderr
+    assert res_nc["assets"][0]["params"]["backend"] == "ncnn"
+
+
+def test_doctor_path_reports_active_backend_and_reason(tmp_path: Path) -> None:
+    stub_dir, zip_path, piece_dir = _setup_env(tmp_path, nested=True)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    ml_env = {"PYTHONPATH": f"{stub_dir}{os.pathsep}{_setup_ml_stubs(tmp_path)}"}
+    request = _base_req("doctor", out_dir, piece_dir, zip_path, {})
+
+    _, res_on = _invoke_runner(stub_dir, "doctor", request, tmp_path, "path-on", ml_env)
+    path_on = {item["name"]: item for item in res_on["checks"]}["path"]
+    assert path_on["ok"] is True
+    assert path_on["detail"].startswith("spandrel (torch ")
+
+    _, res_off = _invoke_runner(stub_dir, "doctor", request, tmp_path, "path-off", block_ml=True)
+    path_off = {item["name"]: item for item in res_off["checks"]}["path"]
+    assert path_off["ok"] is True
+    assert path_off["detail"] == "ncnn (spandrel unavailable: torch not installed)"
