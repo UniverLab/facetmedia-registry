@@ -7,21 +7,25 @@ them, in order, from the flow's own `params` first and then the piece's entry
 neither provides fails the run. The lab's `tools/comfy.py` called these
 `"$clave"` entries; the registry writes `"$key"`.
 
-The package ships five flows, copied from the lab's `tools/comfy/` — all
-byte-identical except `flux2-klein-img2img.json`, whose params open to
+The package ships seven flows, copied from the lab's `tools/comfy/` — all
+byte-identical except the edit flows, whose params open to
 1344 × 768 (the lab's default 1024 × 1024):
 
 | Flow file | Capability | Models loaded |
 |-----------|------------|---------------|
 | `z-image-turbo.json` | `still` | Z-Image Turbo unet, Qwen clip, Z-Image VAE |
+| `flux3-klein.json` | `still` | FLUX 3 Image Klein unet, Qwen clip, FLUX.2 VAE |
 | `flux2-klein-4b.json` | `still` | FLUX.2 klein 4B unet, Qwen clip, FLUX.2 VAE |
+| `flux3-klein-edit.json` | `edit` | FLUX 3 Image Klein unet, Qwen clip, FLUX.2 VAE |
 | `flux2-klein-img2img.json` | `edit` | FLUX.2 klein 4B unet, Qwen clip, FLUX.2 VAE |
 | `wan22-i2v.json` | `clip` | Wan 2.2 TI2V 5B unet, UMT5 clip, Wan 2.2 VAE |
 | `wan22-i2v-fast.json` | `clip` | Wan 2.2 TI2V 5B unet, UMT5 clip, Wan 2.2 VAE, FastWan LoRA |
 
 The unet, clip, vae and LoRA load by the filenames of the manifest models;
-the three still and edit flows share the one Qwen clip file (`qwen_3_4b_fp8_mixed.safetensors`,
+the still and edit flows share the one Qwen clip file (`qwen_3_4b_fp8_mixed.safetensors`,
 listed twice in the manifest as `z-image-qwen-clip` and `flux2-qwen-clip`),
+the two FLUX 3 flows load `flux3-image-klein-int8-convrot.safetensors` with
+the same `flux2-vae.safetensors` the FLUX.2 flows load,
 while both Wan flows load the one UMT5 clip and VAE and the rapido draft
 adds `Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors`.
 
@@ -31,9 +35,19 @@ adds `Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors`.
   `$steps`, `$shift`, `$cfg`, `$sampler`, `$scheduler`. Params: width 1344,
   height 768, seed 0, steps 8, shift 3, cfg 1, sampler `res_multistep`,
   scheduler `simple`.
+- `flux3-klein`: `$prompt`, `$bbox`, `$seed`, `$width`, `$height`, `$name`,
+  `$steps`, `$cfg`, `$sampler`. Params: width 1344, height 768, seed 0,
+  steps 16, cfg 1, sampler `euler`, bbox `""` (klein has no scheduler and
+  no shift). The boxes text joins the prompt for layout.
 - `flux2-klein-4b`: `$prompt`, `$seed`, `$width`, `$height`, `$name`,
   `$steps`, `$cfg`, `$sampler`. Params: width 1344, height 768, seed 0,
   steps 4, cfg 1, sampler `euler` (klein has no scheduler and no shift).
+- `flux3-klein-edit`: `$prompt`, `$bbox`, `$seed`, `$width`, `$height`,
+  `$name`, `$steps`, `$cfg`, `$sampler`, `$image`, `$image2` to `$image10`.
+  Params: image `""` to `image10` `""`, prompt `""`, bbox `""`,
+  name `"edit"`, width 1344, height 768, seed 0, steps 16, cfg 1, sampler
+  `euler`. The piece's `source` uploads as `image`, `images` as `image2`
+  onward; empty slots repeat `image`.
 - `flux2-klein-img2img`: `$prompt`, `$seed`, `$width`, `$height`, `$name`,
   `$steps`, `$cfg`, `$sampler`, `$image`. Params: image `""`, prompt `""`,
   name `"edit"`, width 1344, height 768, seed 0, steps 4, cfg 1, sampler
@@ -57,14 +71,17 @@ unknown-key error before the server starts.
 
 ## Uploads
 
-The edit and clip flows declare `uploads` (`["image"]`): instead of a value
-they take a local file. Before filling the graph the runner posts the
-piece's `source` — or each clip entry's first frame — to the server's
-`/upload/image` endpoint (the lab's multipart protocol, `overwrite` set) and
-fills `$image` with the name the server answers, `subfolder/name` when it
-names one. One upload serves every edit entry; a clip uploads once per
-entry. The run prints `<file> uploaded as <name>` — the file's name and the
-name the server stored — so the log shows what reached the server.
+The edit and clip flows declare `uploads`: `["image"]` on the legacy edit
+and clip flows, `["image", "image2", ..., "image10"]` on `flux3-klein-edit`.
+Instead of a value they take a local file. Before filling the graph the
+runner posts the piece's `source` — or each clip entry's first frame — to
+the server's `/upload/image` endpoint (the lab's multipart protocol,
+`overwrite` set) and fills `$image` with the name the server answers,
+`subfolder/name` when it names one. On `flux3-klein-edit` the piece's
+`images` upload as `image2` onward, and empty slots repeat `image`. One
+upload set serves every edit entry; a clip uploads once per entry. The run
+prints `<file> uploaded as <name>` — the file's name and the name the
+server stored — so the log shows what reached the server.
 
 ## Clip length
 

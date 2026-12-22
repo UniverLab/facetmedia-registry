@@ -45,6 +45,12 @@ MODEL_DIRS = {
     "qwen-edit-unet": "models/diffusion_models",
     "qwen-edit-clip": "models/text_encoders",
     "qwen-edit-vae": "models/vae",
+    "seedvr2-unet": "models/diffusion_models",
+    "seedvr2-vae": "models/vae",
+    "ltx25-unet": "models/diffusion_models",
+    "ltx25-clip": "models/text_encoders",
+    "ltx25-video-vae": "models/vae",
+    "ltx25-audio-vae": "models/vae",
 }
 #: The 64x48, 24 fps, 49-frame MP4 the stub serves for a clip.
 FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v-14b.json").read_text(encoding="utf-8"))
@@ -452,6 +458,11 @@ def test_the_cycle_links_the_models_returns_bare_names_and_verifies(tmp_path: Pa
         assert (asset["kind"], asset["mime"]) == ("image", "image/png")
         assert asset["seed"] == SEED
         assert asset["properties"] == {"width": WIDTH, "height": HEIGHT, "seed": SEED}
+        assert asset["license"] == {
+            "model": "z-image-unet",
+            "spdx": "Apache-2.0",
+            "commercial_use": True,
+        }
         assert (out / "foto-producto.png").is_file()
         with PIL.Image.open(out / "foto-producto.png") as image:
             assert image.size == (WIDTH, HEIGHT)
@@ -520,6 +531,11 @@ def test_an_edit_uploads_the_reference_and_fills_the_qwen_graph(tmp_path: Path) 
         assert "referencia.png uploaded as source.png" in printed
         assert "foto-producto.png ok" in printed
         assert result["assets"][0]["file"] == "foto-producto.png"
+        assert result["assets"][0]["license"] == {
+            "model": "qwen-edit-unet",
+            "spdx": "Apache-2.0",
+            "commercial_use": True,
+        }
         _assert_links(checkout, models)
         _assert_edit_graph(graph_file)
     finally:
@@ -552,6 +568,11 @@ def test_a_rapido_clip_is_a_borrador_draft(tmp_path: Path) -> None:
             "height": HEIGHT,
             "seed": SEED,
             "draft": True,
+        }
+        assert asset["license"] == {
+            "model": "wan14b-high-unet",
+            "spdx": "Apache-2.0",
+            "commercial_use": True,
         }
         assert (out / f"bosque-niebla{DRAFT_SUFFIX}.mp4").read_bytes() == CLIP_FIXTURE.read_bytes()
         _assert_links(checkout, models)
@@ -955,3 +976,25 @@ def test_a_custom_flow_runs_like_the_package_flow(tmp_path: Path) -> None:
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+def test_doctor_fails_closed_on_the_ltx_tier(tmp_path: Path) -> None:
+    """The LTX-2.x rows are capped at US$10M/yr: the licenses check fails and names that cap."""
+    home = tmp_path / "home"
+    stub_dir = _stub_sdk(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, home, "http://127.0.0.1:9")
+    request = {**_request("doctor", out, tmp_path, {}), "depth": "quick"}
+    result, _ = _call(stub_dir, "doctor", request, tmp_path, env)
+    checks = result["checks"]
+    assert isinstance(checks, list)
+    licenses = [
+        item for item in checks if isinstance(item, dict) and item.get("name") == "licenses"
+    ]
+    assert len(licenses) == 1
+    assert licenses[0]["ok"] is False
+    assert "ltx25-unet" in licenses[0]["detail"]
+    assert "US$10M/yr" in licenses[0]["fix"]
+    assert "wan22-i2v-14b" in licenses[0]["fix"]
+    assert "$5M" not in licenses[0]["fix"]

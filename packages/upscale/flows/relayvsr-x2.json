@@ -1,0 +1,27 @@
+{
+  "about": "RelayVSR X2 (Comfy-Org, Apache-2.0), single-step 2x diffusion video super-resolution. Template: ComfyUI utility_relayvsr_x2_upscale_video. No text encoder and no CLIPLoader; uses native LoadVideo, GetVideoComponents, RelayVSRConditioning, ConditioningZeroOut, KSampler at steps=1 cfg=1 denoise=1, VSRDecode with detail strength, CreateVideo and SaveVideo.",
+  "uploads": ["image"],
+  "params": {
+    "image": "",
+    "name": "upscale-video",
+    "seed": 0,
+    "steps": 1,
+    "cfg": 1,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "detail": 1.0
+  },
+  "graph": {
+    "unet": { "class_type": "UNETLoader", "inputs": { "unet_name": "relayvsr_x2_lightx2v_int8_convrot.safetensors", "weight_dtype": "default" } },
+    "vae": { "class_type": "VAELoader", "inputs": { "vae_name": "relayvsr_flash_vae_x2_fp32.safetensors" } },
+    "source": { "class_type": "LoadVideo", "inputs": { "file": "$image" } },
+    "components": { "class_type": "GetVideoComponents", "inputs": { "video": ["source", 0] } },
+    "latent": { "class_type": "VAEEncode", "inputs": { "pixels": ["components", 0], "vae": ["vae", 0] } },
+    "conditioning": { "class_type": "RelayVSRConditioning", "inputs": { "model": ["unet", 0], "vae_conditioning": ["latent", 0] } },
+    "zeroout": { "class_type": "ConditioningZeroOut", "inputs": { "conditioning": ["conditioning", 1] } },
+    "sampler": { "class_type": "KSampler", "inputs": { "model": ["unet", 0], "positive": ["conditioning", 0], "negative": ["zeroout", 0], "latent_image": ["latent", 0], "seed": "$seed", "steps": 1, "cfg": 1, "sampler_name": "$sampler", "scheduler": "$scheduler", "denoise": 1 } },
+    "decode": { "class_type": "VSRDecode", "inputs": { "samples": ["sampler", 0], "vae": ["vae", 0], "detail": "$detail" } },
+    "video": { "class_type": "CreateVideo", "inputs": { "images": ["decode", 0], "audio": ["components", 1], "fps": ["components", 2], "bit_depth": ["components", 3] } },
+    "save": { "class_type": "SaveVideo", "inputs": { "video": ["video", 0], "filename_prefix": "$name", "format": "mp4", "codec": "h264" } }
+  }
+}

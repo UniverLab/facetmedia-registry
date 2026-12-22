@@ -40,8 +40,26 @@ def test_four_headings_appear_in_order() -> None:
 def test_skill_covers_capability_models_and_2x_rule() -> None:
     body = _body()
     assert "upscale.enhance" in body
-    for model in ("realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3"):
+    for model in (
+        "realesrgan-x4plus",
+        "realesrgan-x4plus-anime",
+        "realesr-animevideov3",
+        "span-x4",
+        "realplksr-x4",
+        "hat-x4",
+    ):
         assert model in body
     assert "LANCZOS" in body
     assert "doctor" in body
+    assert "spandrel" in body
     assert "Real-ESRGAN" in SOURCES
+    assert "spandrel" in SOURCES
+
+
+def test_skill_covers_relayvsr_video() -> None:
+    body = _body()
+    assert "upscale.video" in body
+    assert "relayvsr" in body.lower()
+    assert "RelayVSR" in SOURCES
+    assert "Apache-2.0" in SOURCES
+    assert "ComfyUI" in SOURCES

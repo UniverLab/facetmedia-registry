@@ -39,6 +39,8 @@ MODEL_DIRS = {
     "flux2-klein-unet": "models/diffusion_models",
     "flux2-qwen-clip": "models/text_encoders",
     "flux2-klein-vae": "models/vae",
+    "flux3-klein-unet": "models/diffusion_models",
+    "flux3-klein-vae": "models/vae",
     "wan2v2-unet": "models/diffusion_models",
     "wan2v2-clip": "models/text_encoders",
     "wan2v2-vae": "models/vae",
@@ -70,6 +72,13 @@ SHIFT = 3
 KLEIN_STEPS = 4
 KLEIN_CFG = 1
 KLEIN_SAMPLER = "euler"
+FLUX3_STEPS = 16
+FLUX3_CFG = 1
+FLUX3_SAMPLER = "euler"
+FLUX3_UNET = "flux3-image-klein-int8-convrot.safetensors"
+FLUX3_VAE = "flux2-vae.safetensors"
+FLUX3_CLIP = "qwen_3_4b_fp8_mixed.safetensors"
+FLUX3_BBOX = "[120, 300, 480, 700] pond"
 CLIP_STEPS = 20
 CLIP_CFG = 5
 CLIP_SAMPLER = "uni_pc"
@@ -202,7 +211,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         if urlsplit(self.path).path == "/upload/image":
             UPLOAD.write_bytes(body)
-            answer = {"name": "source.png", "subfolder": "", "type": "input"}
+            count_file = UPLOAD.parent / "upload-count.txt"
+            count = int(count_file.read_text()) + 1 if count_file.exists() else 1
+            count_file.write_text(str(count))
+            name = "source.png" if count == 1 else f"source-{count}.png"
+            answer = {"name": name, "subfolder": "", "type": "input"}
             self.send_body(json.dumps(answer).encode(), "application/json")
             return
         GRAPH.write_text(body.decode())
@@ -449,11 +462,16 @@ def test_the_cycle_links_the_models_returns_bare_names_and_verifies(tmp_path: Pa
         assert (asset["kind"], asset["mime"]) == ("image", "image/png")
         assert asset["seed"] == SEED
         assert asset["properties"] == {"width": WIDTH, "height": HEIGHT, "seed": SEED}
+        assert asset["license"] == {
+            "model": "flux3-klein-unet",
+            "spdx": "FLUX-Kommunity-NC",
+            "commercial_use": False,
+        }
         assert (out / "foto-producto.png").is_file()
         with PIL.Image.open(out / "foto-producto.png") as image:
             assert image.size == (WIDTH, HEIGHT)
         _assert_links(checkout, models)
-        _assert_graph(graph_file)
+        _assert_flux3_graph(graph_file)
         _assert_refreshed(stub_dir, home, url, checkout, models, out, tmp_path)
     finally:
         process.terminate()
@@ -481,6 +499,11 @@ def test_the_klein_flow_renders_through_the_same_runner(tmp_path: Path) -> None:
         assert "foto-producto.png ok" in printed
         asset = result["assets"][0]
         assert asset["file"] == "foto-producto.png"
+        assert asset["license"] == {
+            "model": "flux2-klein-unet",
+            "spdx": "Apache-2.0",
+            "commercial_use": True,
+        }
         assert (out / "foto-producto.png").is_file()
         _assert_links(checkout, models)
         _assert_klein_graph(graph_file)
@@ -512,7 +535,13 @@ def test_an_entry_sets_every_sampling_knob_and_the_record_shows_them(tmp_path: P
     try:
         assert _wait_healthy(f"{url}/system_stats"), "the stub ComfyUI never became healthy"
         env = _environment(stub_dir, home, url)
-        request = _request("run", out, tmp_path, models, inputs={"image": [entry]})
+        request = _request(
+            "run",
+            out,
+            tmp_path,
+            models,
+            inputs={"workflow": "z-image-turbo", "image": [entry]},
+        )
         result, _ = _call(stub_dir, "run", request, tmp_path, env)
         graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
         assert graph["sampler"]["inputs"]["steps"] == OVERRIDE_STEPS
@@ -567,6 +596,11 @@ def test_an_edit_uploads_the_reference_and_fills_the_img2img_flow(tmp_path: Path
         assert "referencia.png uploaded as source.png" in printed
         assert "foto-producto.png ok" in printed
         assert result["assets"][0]["file"] == "foto-producto.png"
+        assert result["assets"][0]["license"] == {
+            "model": "flux3-klein-unet",
+            "spdx": "FLUX-Kommunity-NC",
+            "commercial_use": False,
+        }
         assert (out / "foto-producto.png").is_file()
         _assert_upload(upload_file, reference)
         _assert_edit_graph(graph_file)
@@ -586,20 +620,25 @@ def _assert_upload(upload_file: Path, reference: Path) -> None:
     assert body.rstrip().endswith(b"--")
 
 
-def _assert_edit_graph(graph_file: Path) -> None:
+def _assert_edit_graph(graph_file: Path, second: str = "source.png") -> None:
+    """The default edit posts the capped FLUX 3 graph: one or two references."""
     graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
     assert graph["source"]["class_type"] == "LoadImage"
     assert graph["source"]["inputs"]["image"] == "source.png"
+    assert graph["ref2"]["inputs"]["image"] == second
     assert graph["reference"]["class_type"] == "ReferenceLatent"
+    assert graph["reference2"]["inputs"]["conditioning"] == ["reference", 0]
+    assert graph["guider"]["inputs"]["positive"] == ["reference10", 0]
     assert graph["positive_text"]["inputs"]["text"] == PROMPT
     assert graph["noise"]["inputs"]["noise_seed"] == SEED
-    assert graph["sigmas"]["inputs"]["steps"] == KLEIN_STEPS
+    assert graph["sigmas"]["inputs"]["steps"] == FLUX3_STEPS
     assert graph["latent"]["inputs"]["width"] == WIDTH
     assert graph["latent"]["inputs"]["height"] == HEIGHT
     assert graph["save"]["inputs"]["filename_prefix"] == "foto-producto"
     assert "$image" not in json.dumps(graph)
     assert "denoise" not in json.dumps(graph)
-    assert graph["unet"]["inputs"]["unet_name"] == Path(MODEL_PATHS["flux2-klein-unet"]).name
+    assert graph["unet"]["inputs"]["unet_name"] == FLUX3_UNET
+    assert graph["vae"]["inputs"]["vae_name"] == FLUX3_VAE
 
 
 def _call_failing(
@@ -638,6 +677,114 @@ def test_an_edit_without_a_source_fails_before_anything_runs(tmp_path: Path) -> 
     assert not (tmp_path / "no-source-result.json").exists()
 
 
+def test_an_edit_with_two_references_and_a_bbox_posts_both(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    models = _model_files(home)
+    graph_file = tmp_path / "graph.json"
+    upload_file = tmp_path / "upload.bin"
+    stub_dir = _stub_sdk(tmp_path)
+    checkout = _clone(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    first = tmp_path / "primera.png"
+    PIL.Image.new("RGB", (32, 24), (10, 20, 30)).save(first)
+    second = tmp_path / "segunda.png"
+    PIL.Image.new("RGB", (32, 24), (40, 50, 60)).save(second)
+    port = _free_port()
+    url = f"http://127.0.0.1:{port}"
+    process = _launch(checkout, graph_file, upload_file, port)
+    try:
+        assert _wait_healthy(f"{url}/system_stats"), "the stub ComfyUI never became healthy"
+        env = _environment(stub_dir, home, url)
+        entry = {**ENTRY, "bbox": FLUX3_BBOX}
+        request = _request(
+            "run",
+            out,
+            tmp_path,
+            models,
+            inputs={"source": str(first), "images": [str(second)], "image": [entry]},
+            capability="comfy.edit",
+        )
+        result, printed = _call(stub_dir, "run", request, tmp_path, env)
+        assert "primera.png uploaded as source.png" in printed
+        assert "segunda.png uploaded as source-2.png" in printed
+        assert "foto-producto.png ok" in printed
+        asset = result["assets"][0]
+        assert asset["license"]["commercial_use"] is False
+        assert asset["license"]["model"] == "flux3-klein-unet"
+        assert asset["params"]["bbox"] == FLUX3_BBOX
+        _assert_edit_graph(graph_file, second="source-2.png")
+        graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
+        assert graph["bbox_text"]["inputs"]["text"] == FLUX3_BBOX
+        assert graph["source"]["inputs"]["image"] == "source.png"
+        assert graph["ref2"]["inputs"]["image"] == "source-2.png"
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def test_an_edit_with_ten_extra_images_fails_before_anything_runs(tmp_path: Path) -> None:
+    stub_dir = _stub_sdk(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    reference = tmp_path / "referencia.png"
+    PIL.Image.new("RGB", (32, 24), (10, 20, 30)).save(reference)
+    request = _request(
+        "run",
+        out,
+        tmp_path,
+        {},
+        inputs={"source": str(reference), "images": [str(reference)] * 10},
+        capability="comfy.edit",
+    )
+    done = _call_failing(stub_dir, request, tmp_path, "too-many")
+    assert done.returncode != 0
+    assert "at most 9 extra images" in done.stderr
+    assert not (tmp_path / "too-many-result.json").exists()
+
+
+def test_extra_images_with_a_single_reference_flow_fail(tmp_path: Path) -> None:
+    stub_dir = _stub_sdk(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    reference = tmp_path / "referencia.png"
+    PIL.Image.new("RGB", (32, 24), (10, 20, 30)).save(reference)
+    legacy = tmp_path / "legacy-edit.json"
+    legacy.write_text(
+        (PACKAGE / "flows" / "flux2-klein-img2img.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    request = _request(
+        "run",
+        out,
+        tmp_path,
+        {},
+        inputs={"source": str(reference), "images": [str(reference)], "flow": legacy.name},
+        capability="comfy.edit",
+    )
+    done = _call_failing(stub_dir, request, tmp_path, "extra-legacy")
+    assert done.returncode != 0
+    assert "one reference image" in done.stderr
+    assert not (tmp_path / "extra-legacy-result.json").exists()
+
+
+def test_doctor_flags_the_capped_flux3_license(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    models = _model_files(home)
+    stub_dir = _stub_sdk(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, home, "http://127.0.0.1:1")
+    verdict, _ = _call(stub_dir, "doctor", _request("doctor", out, tmp_path, models), tmp_path, env)
+    licenses = next(check for check in verdict["checks"] if check["name"] == "licenses")
+    assert licenses["ok"] is False
+    assert "flux3-klein-unet" in licenses["detail"]
+    assert "flux3-klein-vae" in licenses["detail"]
+    assert "FLUX-Kommunity" in licenses["detail"]
+    assert "$5M" in licenses["fix"]
+    assert "flux2-klein-4b" in licenses["fix"]
+
+
 def _assert_klein_graph(graph_file: Path) -> None:
     graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
     assert graph["positive"]["inputs"]["text"] == PROMPT
@@ -653,6 +800,28 @@ def _assert_klein_graph(graph_file: Path) -> None:
     assert graph["unet"]["inputs"]["unet_name"] == Path(MODEL_PATHS["flux2-klein-unet"]).name
     assert graph["clip"]["inputs"]["clip_name"] == Path(MODEL_PATHS["flux2-qwen-clip"]).name
     assert graph["vae"]["inputs"]["vae_name"] == Path(MODEL_PATHS["flux2-klein-vae"]).name
+
+
+def _assert_flux3_graph(graph_file: Path) -> None:
+    """The default still run posts the capped FLUX 3 graph, boxes included."""
+    graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
+    assert graph["positive"]["inputs"]["text"] == PROMPT
+    assert graph["boxes"]["inputs"]["text"] == ""
+    assert graph["conditioning"]["inputs"]["conditioning_2"] == ["boxes", 0]
+    assert graph["guider"]["inputs"]["positive"] == ["conditioning", 0]
+    assert graph["noise"]["inputs"]["noise_seed"] == SEED
+    assert graph["sigmas"]["inputs"]["steps"] == FLUX3_STEPS
+    assert graph["guider"]["inputs"]["cfg"] == FLUX3_CFG
+    assert graph["select"]["inputs"]["sampler_name"] == FLUX3_SAMPLER
+    assert graph["latent"]["class_type"] == "EmptyFlux2LatentImage"
+    assert graph["latent"]["inputs"]["width"] == WIDTH
+    assert graph["latent"]["inputs"]["height"] == HEIGHT
+    assert "shift" not in json.dumps(graph)
+    assert "$" not in json.dumps(graph)
+    assert graph["save"]["inputs"]["filename_prefix"] == "foto-producto"
+    assert graph["unet"]["inputs"]["unet_name"] == FLUX3_UNET
+    assert graph["clip"]["inputs"]["clip_name"] == FLUX3_CLIP
+    assert graph["vae"]["inputs"]["vae_name"] == FLUX3_VAE
 
 
 def _clip_entry(source: Path, negative: str | None = None) -> dict[str, object]:

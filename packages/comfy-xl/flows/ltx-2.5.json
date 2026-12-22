@@ -1,0 +1,225 @@
+{
+ "about": "LTX-2.5 22B distilled (Lightricks, LTX-2.x Community License: non-commercial above US$10M/yr revenue), image-to-video with synchronized audio in one pass; multishot in one pass. Template: ComfyUI LTX-2 image-to-video. 24 fps; length = frames. Distilled settings: 8 steps, cfg 1, shift 3. Needs 24 to 32 GB of VRAM; below 24 GB use wan22-i2v-14b.",
+ "uploads": [
+  "image"
+ ],
+ "params": {
+  "width": 1280,
+  "height": 704,
+  "length": 49,
+  "fps": 24,
+  "seed": 0,
+  "steps": 8,
+  "cfg": 1,
+  "shift": 3,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "negative": "",
+  "image": "",
+  "prompt": "",
+  "name": "ltx-clip"
+ },
+ "graph": {
+  "unet": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "ltx-2.5-22b-distilled-transformer-bf16.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "clip": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+    "type": "ltxv",
+    "device": "default"
+   }
+  },
+  "vae": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "ltx-2.5-video-vae-bf16.safetensors"
+   }
+  },
+  "audio_vae": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "ltx-2.5-audio-vae-bf16.safetensors"
+   }
+  },
+  "start": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "$image"
+   }
+  },
+  "positive": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "text": "$prompt",
+    "clip": [
+     "clip",
+     0
+    ]
+   }
+  },
+  "negative": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "text": "$negative",
+    "clip": [
+     "clip",
+     0
+    ]
+   }
+  },
+  "model": {
+   "class_type": "ModelSamplingSD3",
+   "inputs": {
+    "model": [
+     "unet",
+     0
+    ],
+    "shift": "$shift"
+   }
+  },
+  "i2v": {
+   "class_type": "LTXVImgToVideo",
+   "inputs": {
+    "positive": [
+     "positive",
+     0
+    ],
+    "negative": [
+     "negative",
+     0
+    ],
+    "vae": [
+     "vae",
+     0
+    ],
+    "image": [
+     "start",
+     0
+    ],
+    "width": "$width",
+    "height": "$height",
+    "length": "$length",
+    "batch_size": 1
+   }
+  },
+  "empty_audio": {
+   "class_type": "LTXVEmptyLatentAudio",
+   "inputs": {
+    "frames_number": "$length",
+    "frame_rate": "$fps",
+    "batch_size": 1,
+    "audio_vae": [
+     "audio_vae",
+     0
+    ]
+   }
+  },
+  "av_latent": {
+   "class_type": "LTXVConcatAVLatent",
+   "inputs": {
+    "video_latent": [
+     "i2v",
+     2
+    ],
+    "audio_latent": [
+     "empty_audio",
+     0
+    ]
+   }
+  },
+  "sampler": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "model",
+     0
+    ],
+    "positive": [
+     "i2v",
+     0
+    ],
+    "negative": [
+     "i2v",
+     1
+    ],
+    "latent_image": [
+     "av_latent",
+     0
+    ],
+    "seed": "$seed",
+    "steps": "$steps",
+    "cfg": "$cfg",
+    "sampler_name": "$sampler",
+    "scheduler": "$scheduler",
+    "denoise": 1
+   }
+  },
+  "separate": {
+   "class_type": "LTXVSeparateAVLatent",
+   "inputs": {
+    "av_latent": [
+     "sampler",
+     0
+    ]
+   }
+  },
+  "decode": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "separate",
+     0
+    ],
+    "vae": [
+     "vae",
+     0
+    ]
+   }
+  },
+  "decode_audio": {
+   "class_type": "LTXVAudioVAEDecode",
+   "inputs": {
+    "samples": [
+     "separate",
+     1
+    ],
+    "audio_vae": [
+     "audio_vae",
+     0
+    ]
+   }
+  },
+  "video": {
+   "class_type": "CreateVideo",
+   "inputs": {
+    "images": [
+     "decode",
+     0
+    ],
+    "audio": [
+     "decode_audio",
+     0
+    ],
+    "fps": "$fps"
+   }
+  },
+  "save": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "video",
+     0
+    ],
+    "filename_prefix": "$name",
+    "format": "mp4",
+    "codec": "h264"
+   }
+  }
+ }
+}

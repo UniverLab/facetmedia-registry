@@ -32,20 +32,29 @@ FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v-14b.json").read_text(encod
 FLOW_RAPIDO = json.loads(
     (PACKAGE / "flows" / "wan22-i2v-14b-fast.json").read_text(encoding="utf-8")
 )
+FLOW_SEEDVR2 = json.loads((PACKAGE / "flows" / "seedvr2.json").read_text(encoding="utf-8"))
+FLOW_SEEDVR2_VIDEO = json.loads(
+    (PACKAGE / "flows" / "seedvr2-video.json").read_text(encoding="utf-8")
+)
 CAPABILITY = MANIFEST["capabilities"]["still"]
 EDIT = MANIFEST["capabilities"]["edit"]
 CLIP = MANIFEST["capabilities"]["clip"]
+RESTORE = MANIFEST["capabilities"]["restore"]
+RESTORE_CLIP = MANIFEST["capabilities"]["restore-clip"]
 IMAGE = CAPABILITY["inputs"]["image"]
 ITEMS = IMAGE["items"]
 EDIT_ITEMS = EDIT["inputs"]["image"]["items"]
 EDIT_SOURCE = EDIT["inputs"]["source"]
 CLIP_ITEMS = CLIP["inputs"]["image"]["items"]
+RESTORE_ITEMS = RESTORE["inputs"]["image"]["items"]
+RESTORE_SOURCE = RESTORE["inputs"]["source"]
+RESTORE_CLIP_ITEMS = RESTORE_CLIP["inputs"]["image"]["items"]
 GUARD = re.compile(ITEMS["prompt"]["pattern"])
 
 #: The requirements and image defaults the manifest declares.
 VRAM_GB = 24
 RAM_GB = 32
-DISK_GB = 95
+DISK_GB = 170
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
@@ -120,6 +129,25 @@ FLOW_KNOBS = {
         "sampler": "euler",
         "scheduler": "simple",
         "shift": WAN_SHIFT,
+    },
+    "ltx-2.5": {
+        "steps": 8,
+        "cfg": 1,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "shift": 3,
+    },
+    "seedvr2": {
+        "steps": 1,
+        "cfg": 1,
+        "sampler": "euler",
+        "scheduler": "simple",
+    },
+    "seedvr2-video": {
+        "steps": 1,
+        "cfg": 1,
+        "sampler": "euler",
+        "scheduler": "simple",
     },
 }
 
@@ -266,6 +294,21 @@ LAB_MODELS = {
         253806246,
         "qwen-edit-vae/qwen_image_vae.safetensors",
     ),
+    "seedvr2-unet": (
+        "https://huggingface.co/Comfy-Org/SeedVR2/resolve/"
+        "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/"
+        "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+        "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157",
+        3458259704,
+        "seedvr2-unet/seedvr2_3b_int8_convrot.safetensors",
+    ),
+    "seedvr2-vae": (
+        "https://huggingface.co/Comfy-Org/SeedVR2/resolve/"
+        "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/vae/seedvr2_ema_vae_fp16.safetensors",
+        "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+        501324814,
+        "seedvr2-vae/seedvr2_ema_vae_fp16.safetensors",
+    ),
 }
 
 
@@ -279,15 +322,25 @@ def test_the_package_declares_the_shared_comfy_client() -> None:
     assert (ROOT / "lib" / "comfyclient.py").is_file()
 
 
-def test_the_package_is_the_image_facet_with_still_edit_and_clip() -> None:
+def test_the_package_is_the_image_facet_with_still_edit_clip_and_restore() -> None:
     assert MANIFEST["name"] == "comfy-xl"
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
-    assert sorted(MANIFEST["capabilities"]) == ["clip", "edit", "still"]
+    assert sorted(MANIFEST["capabilities"]) == [
+        "clip",
+        "edit",
+        "restore",
+        "restore-clip",
+        "still",
+    ]
     assert CAPABILITY["kind"] == "image"
     assert CAPABILITY["preview"]["viewer"] == "image"
     assert CLIP["kind"] == "video"
     assert CLIP["preview"]["viewer"] == "video"
+    assert RESTORE["kind"] == "image"
+    assert RESTORE["preview"]["viewer"] == "image"
+    assert RESTORE_CLIP["kind"] == "video"
+    assert RESTORE_CLIP["preview"]["viewer"] == "video"
 
 
 def test_the_server_is_the_pinned_comfyui_shared_with_comfy() -> None:
@@ -313,7 +366,8 @@ def test_the_requirements_are_one_24gb_gpu_job() -> None:
 
 def test_the_twelve_models_are_the_lab_files() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
-    assert set(models) == set(LAB_MODELS)
+    # The LTX-2.5 rows are the non-commercial tier, checked apart below.
+    assert set(models) - set(LTX25_MODELS) == set(LAB_MODELS)
     for model_id, (url, sha256, size, path) in LAB_MODELS.items():
         model = models[model_id]
         assert model["url"] == url
@@ -365,7 +419,7 @@ def test_the_image_input_is_closed_with_its_sizes_and_knobs() -> None:
 
 def test_every_size_field_is_a_multiple_of_64() -> None:
     """The core refuses a size the flows cannot honour, before anything runs."""
-    for items in (ITEMS, EDIT_ITEMS, CLIP_ITEMS):
+    for items in (ITEMS, EDIT_ITEMS, CLIP_ITEMS, RESTORE_ITEMS, RESTORE_CLIP_ITEMS):
         for side in ("width", "height"):
             field = items[side]
             assert field["type"] == "integer", side
@@ -385,12 +439,12 @@ def test_the_workflow_input_is_the_one_still_flow() -> None:
 
 def test_every_capability_takes_an_optional_flow() -> None:
     assert set(CAPABILITY["inputs"]) == {"image", "workflow", "flow"}
-    for capability in (CAPABILITY, EDIT, CLIP):
+    for capability in (CAPABILITY, EDIT, CLIP, RESTORE, RESTORE_CLIP):
         flow = capability["inputs"]["flow"]
         assert flow["type"] == "path"
         assert flow["required"] is False
-    assert "Exclusive with workflow" in CAPABILITY["inputs"]["flow"]["description"]
-    assert "Exclusive with workflow" in CLIP["inputs"]["flow"]["description"]
+    for capability in (CAPABILITY, CLIP, RESTORE, RESTORE_CLIP):
+        assert "Exclusive with workflow" in capability["inputs"]["flow"]["description"]
 
 
 def test_the_edit_capability_is_an_image_from_a_reference() -> None:
@@ -620,7 +674,7 @@ def test_a_still_entry_still_takes_the_fixed_frame(tmp_path: Path) -> None:
 def test_the_clip_workflow_is_the_14b_enum() -> None:
     workflow = CLIP["inputs"]["workflow"]
     assert workflow["type"] == "enum"
-    assert workflow["values"] == ["wan22-i2v-14b", "wan22-i2v-14b-fast"]
+    assert workflow["values"] == ["wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5"]
     assert "default" not in workflow
     assert "wan22-i2v-14b" in workflow["description"]
     assert "draft" in workflow["description"]
@@ -846,9 +900,10 @@ def test_every_flow_has_each_knob_as_a_placeholder_with_todays_default() -> None
 def test_every_flow_model_file_exists_in_the_model_paths() -> None:
     paths = {model["path"] for model in MANIFEST["models"]}
     names = {Path(path).name for path in paths}
-    for flow in (FLOW, FLOW_EDIT, FLOW_WAN, FLOW_RAPIDO):
+    ltx = json.loads((PACKAGE / "flows" / "ltx-2.5.json").read_text(encoding="utf-8"))
+    for flow in (FLOW, FLOW_EDIT, FLOW_WAN, FLOW_RAPIDO, FLOW_SEEDVR2, FLOW_SEEDVR2_VIDEO, ltx):
         text = json.dumps(flow["graph"])
-        for key in ("unet_name", "clip_name", "vae_name", "lora_name"):
+        for key in ("unet_name", "clip_name", "vae_name", "lora_name", "ckpt_name"):
             for name in re.findall(rf'"{key}": "([^"]+)"', text):
                 assert name in names, name
 
@@ -881,8 +936,13 @@ def test_the_skill_documents_the_flows_and_the_server() -> None:
         "qwen-image-edit",
         "wan22-i2v-14b",
         "wan22-i2v-14b-fast",
+        "seedvr2",
+        "seedvr2-video",
+        "ltx-2.5",
     ):
         assert flow in text
+    assert "LTX-2.x Community" in text
+    assert "US$10M/yr" in text
     assert "--disable-pinned-memory" in text
     assert "GSAP" in text
     assert "Apache-2.0" in text
@@ -903,3 +963,133 @@ def test_the_skill_teaches_your_own_flow() -> None:
     assert "Your own flow" in text
     assert "uploads" in text
     assert "VRAM" in text
+
+
+LTX25_MODELS = {
+    "ltx25-unet": "ltx-2.5-22b-distilled-transformer-bf16.safetensors",
+    "ltx25-clip": "gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+    "ltx25-video-vae": "ltx-2.5-video-vae-bf16.safetensors",
+    "ltx25-audio-vae": "ltx-2.5-audio-vae-bf16.safetensors",
+}
+LTX25_TERMS = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+
+def test_the_ltx25_models_are_the_non_commercial_lab_files() -> None:
+    models = {model["id"]: model for model in MANIFEST["models"]}
+    for model_id, name in LTX25_MODELS.items():
+        model = models[model_id]
+        assert model["spdx"] == "LTX-2.x-Community"
+        assert model["commercial_use"] is False
+        assert model["requires_acceptance"] is True
+        assert model["terms_url"] == LTX25_TERMS
+        assert model["url"].startswith("https://huggingface.co/Lightricks/LTX-2.5/resolve/")
+        assert model["path"].endswith(name)
+        assert "hf_repo" not in model
+    assert {"subject": "LTX-2.5", "spdx": "LTX-2.x-Community"} in MANIFEST["licenses"]
+
+
+def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
+    flow = json.loads((PACKAGE / "flows" / "ltx-2.5.json").read_text(encoding="utf-8"))
+    loaded = {
+        body["inputs"][key]
+        for body in flow["graph"].values()
+        for key in body["inputs"]
+        if key.endswith("_name") and key != "sampler_name"
+    }
+    assert loaded == set(LTX25_MODELS.values())
+    classes = {body["class_type"] for body in flow["graph"].values()}
+    assert {
+        "VAELoader",
+        "LTXVImgToVideo",
+        "LTXVEmptyLatentAudio",
+        "LTXVConcatAVLatent",
+        "LTXVSeparateAVLatent",
+        "LTXVAudioVAEDecode",
+        "CreateVideo",
+        "SaveVideo",
+    } <= classes
+    assert "LTXVAudioVAELoader" not in classes
+    vae_files = {
+        body["inputs"]["vae_name"]
+        for body in flow["graph"].values()
+        if body["class_type"] == "VAELoader"
+    }
+    assert vae_files == {LTX25_MODELS["ltx25-video-vae"], LTX25_MODELS["ltx25-audio-vae"]}
+    graph = flow["graph"]
+    assert graph["sampler"]["inputs"]["latent_image"] == ["av_latent", 0]
+    assert graph["decode"]["inputs"]["samples"] == ["separate", 0]
+    assert graph["decode_audio"]["inputs"]["samples"] == ["separate", 1]
+    assert flow["uploads"] == ["image"]
+    assert "synchronized audio" in flow["about"]
+    assert "multishot" in flow["about"]
+
+
+def test_the_package_version_rose_for_ltx() -> None:
+    assert MANIFEST["version"] == "0.1.9"
+
+
+def test_the_seedvr2_license_row_is_apache_2() -> None:
+    licenses = {row["subject"]: row["spdx"] for row in MANIFEST["licenses"]}
+    assert licenses["SeedVR2"] == "Apache-2.0"
+
+
+def test_the_restore_capabilities_are_closed_with_seedvr2_workflows() -> None:
+    knobs = ("steps", "cfg", "sampler", "scheduler")
+    assert set(RESTORE["inputs"]) == {"source", "image", "workflow", "flow"}
+    assert RESTORE_SOURCE["type"] == "path"
+    assert RESTORE_SOURCE["required"] is True
+    assert set(RESTORE_ITEMS) == {"name", "seed", "width", "height", *knobs}
+    _assert_knob_fields(RESTORE_ITEMS, knobs)
+    assert RESTORE["inputs"]["workflow"]["type"] == "enum"
+    assert RESTORE["inputs"]["workflow"]["values"] == ["seedvr2"]
+
+    assert set(RESTORE_CLIP["inputs"]) == {"image", "workflow", "flow"}
+    assert set(RESTORE_CLIP_ITEMS) == {"name", "image", "seed", "width", "height", "length", *knobs}
+    _assert_knob_fields(RESTORE_CLIP_ITEMS, knobs)
+    assert RESTORE_CLIP_ITEMS["image"]["type"] == "path"
+    assert RESTORE_CLIP_ITEMS["image"]["required"] is True
+    assert RESTORE_CLIP["inputs"]["workflow"]["type"] == "enum"
+    assert RESTORE_CLIP["inputs"]["workflow"]["values"] == ["seedvr2-video"]
+
+
+def test_the_seedvr2_flows_use_native_nodes_without_text_encoder() -> None:
+    expected = {
+        "image",
+        "width",
+        "height",
+        "seed",
+        "steps",
+        "cfg",
+        "sampler",
+        "scheduler",
+        "name",
+    }
+    for flow, load_node, save_node in (
+        (FLOW_SEEDVR2, "LoadImage", "SaveImage"),
+        (FLOW_SEEDVR2_VIDEO, "LoadVideo", "SaveVideo"),
+    ):
+        graph = flow["graph"]
+        assert flow["uploads"] == ["image"]
+        assert graph["source"]["class_type"] == load_node
+        assert graph["save"]["class_type"] == save_node
+        assert graph["preprocess"]["class_type"] == "SeedVR2Preprocess"
+        assert graph["conditioning"]["class_type"] == "SeedVR2Conditioning"
+        assert graph["postprocess"]["class_type"] == "SeedVR2PostProcessing"
+        assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["seedvr2-unet"][3]).name
+        assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["seedvr2-vae"][3]).name
+        assert "CLIPLoader" not in json.dumps(graph)
+        assert set(re.findall(r'"\$([a-z_]+)"', json.dumps(graph))) == expected
+
+
+def test_the_skill_states_the_18gb_seedvr2_requirement_and_fallback() -> None:
+    flat = " ".join((PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "18 GB of VRAM" in flat
+    assert "8 GB lab card cannot run this tier" in flat
+    assert "no silent OOM" in flat
+    assert "RelayVSR X2" in flat
+    assert "restore_vram" in flat
+
+
+def test_the_edit_flow_is_the_2511_drop_in() -> None:
+    assert "2511" in FLOW_EDIT["about"]
+    assert "Apache-2.0" in FLOW_EDIT["about"]

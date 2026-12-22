@@ -1,0 +1,8 @@
+# Upscale a small two-color fixture clip 2x with RelayVSR X2 (single step).
+capability = "upscale.video"
+
+[inputs]
+video = "fixture.mp4"
+name = "fixture-2x"
+seed = 0
+detail = 1.0

@@ -13,13 +13,14 @@ pixel size and by probing the MP4.
 
 - `comfy.still` for illustration, backgrounds or mood: a scene, an object,
   an editorial drawing, a watercolor. Pick the flow with the piece's
-  `workflow` input: `z-image-turbo` (the default) for photographic realism,
-  about 8 s per 1344 × 768 image; `flux2-klein-4b` for palette, composition
-  and empty space, about 6 s.
+  `workflow` input: `flux3-klein` (the default) for composed scenes, about
+  10 s per 1344 × 768 image; `z-image-turbo` for photographic realism,
+  about 8 s; `flux2-klein-4b` for uncapped commercial use under Apache-2.0,
+  about 6 s.
 - `comfy.edit` to change an image you already have while keeping its framing
-  and character: another style, palette or mood. It runs `flux2-klein-img2img`,
-  guided by reference image with no denoise slider — reference-guided, not
-  strength-guided. About 23 s per 1344 × 768 edit.
+  and character: another style, palette or mood. It runs `flux3-klein-edit`,
+  guided by up to ten reference images with no denoise slider —
+  reference-guided, not strength-guided. About 30 s per 1344 × 768 edit.
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v` is movement-only: the prompt describes
   what moves inside the frame, never a camera move over a flat image. About
@@ -48,14 +49,20 @@ For a still, `width` defaults to 1344 and `height` to 768, each between 64 and
 2048 and a multiple of 64; for `comfy.edit` and `comfy.clip`, omitting
 `width`/`height` follows the source's aspect at the flow's pixel count, and a
 pair more than 5 % off it is refused — crop the source first for another framing.
-`workflow` picks the still flow (`"z-image-turbo"` or `"flux2-klein-4b"`, omitting it uses
-`"z-image-turbo"`) or the clip flow (`"wan22-i2v"` or `"wan22-i2v-fast"`,
-omitting it uses `"wan22-i2v"`); an edit has no `workflow` input —
-it always uses `flux2-klein-img2img`. Any of the three takes `flow` instead:
+`workflow` picks the still flow (`"flux3-klein"`, `"z-image-turbo"` or
+`"flux2-klein-4b"`, omitting it uses `"flux3-klein"`) or the clip flow
+(`"wan22-i2v"` or `"wan22-i2v-fast"`, omitting it uses `"wan22-i2v"`); an
+edit has no `workflow` input — it always uses `flux3-klein-edit`. For an
+uncapped edit under Apache-2.0, copy `flows/flux2-klein-img2img.json` as the
+piece's own `flow` (it loads only Apache-2.0 weights). Any of the three
+takes `flow` instead:
 a path to the piece's own flow file, exclusive with `workflow`. An entry
 may also set `steps`, `cfg`, `sampler`, `scheduler` and `shift`; each
 defaults to the flow's own value — the Flows section lists every flow's
-defaults — so a piece that sets none renders exactly as before. Each entry
+defaults — so a piece that sets none renders exactly as before. A still or
+edit entry may also set `bbox`: boxes on the 0–1000 grid naming what goes
+where, folded into the prompt for layout (the klein flows carry no
+scheduler and no shift, so setting either there fails). Each entry
 writes `<name>.png` — or `<name>.mp4` for a clip — beside the piece file,
 so `--out build/` keeps generated assets away from sources.
 
@@ -70,10 +77,12 @@ no lettering either.
 
 ### Edits
 
-`comfy.edit` takes exactly one reference image, `source`, at the `[inputs]`
-level — one for the whole piece, not one per entry. Each `[[inputs.image]]`
-entry carries its own `name`, `seed`, `width`, `height` and `prompt`, and
-never an `image` key (piece validation refuses one):
+`comfy.edit` takes its first reference image, `source`, at the `[inputs]`
+level — one for the whole piece, not one per entry — plus up to nine more
+in `images` beside it. Each `[[inputs.image]]` entry carries its own `name`,
+`seed`, `width`, `height` and `prompt`, and never an `image` key (piece
+validation refuses one); an entry may add `bbox`, boxes on the 0–1000 grid
+folded into the prompt:
 
 ```toml
 [inputs]
@@ -108,11 +117,14 @@ texture, visible pores", "85mm lens, shallow depth of field". Lock the seed
 and change exactly one dial per run (steps, CFG or one prompt clause) to learn
 what the prompt is doing; run three seeds and keep the best.
 
-The FLUX.2 klein flows expose no negative knob either, which matches the
+The klein flows expose no negative knob either, which matches the
 model vendor's guidance that FLUX takes no negative prompt: describe the image
 you want. facet's no-lettering rule is a deliberate product divergence, not a
 model limit — the frames carry no type, so public FLUX advice about quoted
-brand words and hex colours does not apply here.
+brand words and hex colours does not apply here. FLUX 3 Image Klein is
+trained on full scene captions: write one complete caption per prompt, and
+for edits add boxes on the 0–1000 grid (`bbox`) only when placement needs
+them. A short prompt sent as typed gives a generic output.
 
 For an edit, write the instruction in three parts — **target, change,
 preservation** — in one sentence or three: "Replace the jacket's colour with
@@ -134,17 +146,19 @@ negative inert, so a fast draft tells you nothing about prompt-following.
 
 A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry — the
-registry's form of the lab's `"$clave"`. The package ships five, copied from
-the lab's `tools/comfy/` — all unchanged except the edit flow, whose params
-open to 1344 × 768 (the lab's default 1024 × 1024); `references/flows.md`
-documents
+registry's form of the lab's `"$clave"`. The package ships seven, copied
+from the lab's `tools/comfy/` — all unchanged except the edit flows, whose
+params open to 1344 × 768 (the lab's default 1024 × 1024);
+`references/flows.md` documents
 each graph's placeholders, params and uploads.
 
 | Flow | Capability | Pick it for |
 |------|------------|-------------|
 | `z-image-turbo` | `still` | photographic realism, ~8 s |
-| `flux2-klein-4b` | `still` | palette, composition and empty space, ~6 s |
-| `flux2-klein-img2img` | `edit` | editing a reference image by instruction, ~23 s |
+| `flux3-klein` | `still` | composed scenes, ~10 s |
+| `flux2-klein-4b` | `still` | uncapped commercial use, ~6 s |
+| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, ~30 s |
+| `flux2-klein-img2img` | `edit` | uncapped edit from one reference (own `flow` only), ~23 s |
 | `wan22-i2v` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
 | `wan22-i2v-fast` | `clip` | motion drafts in half the time |
 
@@ -157,7 +171,9 @@ fails with the client's unknown-key error before the server starts:
 | Flow | `steps` | `cfg` | `sampler` | `scheduler` | `shift` |
 |------|---------|-------|-----------|-------------|---------|
 | `z-image-turbo` | 8 | 1 | `res_multistep` | `simple` | 3 |
+| `flux3-klein` | 16 | 1 | `euler` | — | — |
 | `flux2-klein-4b` | 4 | 1 | `euler` | — | — |
+| `flux3-klein-edit` | 16 | 1 | `euler` | — | — |
 | `flux2-klein-img2img` | 4 | 1 | `euler` | — | — |
 | `wan22-i2v` | 20 | 5 | `uni_pc` | `simple` | 8 |
 | `wan22-i2v-fast` | 4 | 1 | `euler` | `simple` | 8 |
@@ -166,11 +182,11 @@ For clips, `length` is frames at 24 fps and must be `4n+1` — 49 ≈ 2 s,
 121 ≈ 5 s — because the Wan latent keeps one frame plus groups of four. A
 clip is 1280 × 704 at 24 fps and fills the GPU: about 7.8 GB of VRAM and
 6.5 GB of RAM, with nothing else on the card. The machine needs 16 GB of
-RAM and 40 GB of disk for the pull.
+RAM and 48 GB of disk for the pull.
 
 facet treats ComfyUI as an `[engine.server]`: `facet pull comfy` clones the
 pinned revision `3c1b7a17fdf239d35ce98cc777756f572d089795`, builds its venv
-from `requirements.txt` and downloads the ten models; for the duration of a
+from `requirements.txt` and downloads the twelve models; for the duration of a
 verb facet starts
 
 ```
@@ -255,8 +271,9 @@ length = 49
 equals the entry's `width` and `height`, reporting both. Read the image
 preview's `name`, `prompt`, `seed`, `width` and `height`, and open the PNG
 in the image viewer to look at it: the size says the flow ran, the picture
-says whether the prompt worked. About 8 s per 1344 × 768 image on
-z-image-turbo, about 6 s on flux2-klein-4b, about 23 s per edit.
+says whether the prompt worked. About 10 s per 1344 × 768 image on
+flux3-klein, about 8 s on z-image-turbo, about 6 s on flux2-klein-4b, about
+30 s per edit.
 
 A clip is a `video` kind: each entry writes `<name>.mp4`, and `verify` probes
 it with FFmpeg and passes when its resolution, 24 fps and frame count (`49`
@@ -271,12 +288,20 @@ the two still models and `README-img2img.md` for the edit.
 ## Licences
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
-Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). The ten manifest models —
-the Z-Image Turbo unet, the FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet,
-their three VAEs, the Qwen clip the still and edit flows share (one file,
-listed for both), the UMT5 clip Wan loads and the FastWan LoRA — are
-Apache-2.0, commercial use allowed, and no acceptance is needed. Both still
-models and the Wan fp8 unet are Apache-2.0.
+Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). Ten of the twelve
+manifest models — the Z-Image Turbo unet, the FLUX.2 klein 4B unet, the
+Wan 2.2 TI2V 5B unet, their three VAEs, the Qwen clip the still and edit
+flows share (one file, listed for both), the UMT5 clip Wan loads and the
+FastWan LoRA — are Apache-2.0, commercial use allowed, and no acceptance is
+needed. The other two — the FLUX 3 Image Klein unet and its VAE — are
+FLUX-Kommunity-NC: non-commercial, with commercial output generation only
+for qualifying users under US$5M/yr revenue, and acceptance required.
+Every receipt carries its flow's `license` (`model`, `spdx`,
+`commercial_use`), so the tier travels with the asset: a receipt naming
+`flux3-klein-unet` is capped, one naming `flux2-klein-unet` is not. For
+uncapped commercial stills pick `workflow: "flux2-klein-4b"` explicitly; for
+an uncapped edit, copy `flows/flux2-klein-img2img.json` as the piece's own
+`flow`. `doctor` flags the capped rows as its `licenses` check.
 
 ## Pitfalls
 
@@ -286,10 +311,12 @@ models and the Wan fp8 unet are Apache-2.0.
   missing checkout fails with `facet pull comfy` as its fix.
 - Seeds are part of the result: change only the prompt to explore, then keep
   the seed of the image you approved.
-- Either klein flow carries no scheduler and no shift: setting either knob
-  there fails with the client's unknown-key error before the server starts.
-  Set `steps`, `cfg` and `sampler` on a klein entry; all five knobs work on
-  the Wan flows.
+- No klein flow carries a scheduler or a shift: setting either knob there
+  fails with the client's unknown-key error before the server starts. Set
+  `steps`, `cfg` and `sampler` on a klein entry; all five knobs work on
+  the Wan flows. A `bbox` set on a `flux2-klein-4b` still or a piece using
+  the legacy `flux2-klein-img2img` flow fails the same way: those graphs
+  carry no boxes input.
 - Generated images hold no text or data: no caption, captions, chart, graph,
   label, labels, letter, letters, logo, sign, text, title, word, words — even
   negated ("no text") or inside a phrase ("folded letter"). The prompt

@@ -457,6 +457,36 @@ def doctor_models(req: Any, manifest: dict[str, Any], pull_fix: str) -> dict[str
     return check("models", ok, detail, pull_fix)
 
 
+#: The fix doctor names for capped weights unless a package gives its own.
+FLUX_CAPPED_FIX = (
+    "commercial use of the capped models needs under US$5M/yr revenue "
+    "(FLUX Kommunity License); for uncapped commercial use pick workflow "
+    '"flux2-klein-4b"'
+)
+
+
+def doctor_licenses(manifest: dict[str, Any], capped_fix: str | None = None) -> dict[str, Any]:
+    """Every model id with its license tier; a capped row fails closed.
+
+    A model with ``commercial_use`` false (the FLUX Kommunity rows, capped
+    at US$5M/yr revenue) fails the check with the cap as its fix, so a
+    capped weight is never mistaken for an uncapped one. The uncapped
+    Apache-2.0 rows pass beside it. ``capped_fix`` replaces the FLUX fix
+    text for a package whose capped tier is another license.
+    """
+    models = manifest.get("models")
+    rows = [model for model in models if isinstance(models, list) and isinstance(model, dict)]
+    capped = sorted(str(model["id"]) for model in rows if not model.get("commercial_use", True))
+    if not capped:
+        return check("licenses", True, "every model allows commercial use")
+    tiers = sorted({str(model["spdx"]) for model in rows if not model.get("commercial_use", True)})
+    allowed = len(rows) - len(capped)
+    detail = f"{allowed} of {len(rows)} models allow commercial use"
+    detail += f"; capped: {', '.join(capped)} ({', '.join(tiers)})"
+    fix = capped_fix if capped_fix is not None else FLUX_CAPPED_FIX
+    return check("licenses", False, detail, fix)
+
+
 def doctor_checkout(manifest: dict[str, Any], pull_fix: str) -> dict[str, Any]:
     """The pinned ComfyUI checkout exists with its main.py."""
     directory = server_dir(manifest)
