@@ -358,6 +358,18 @@ def test_doctor_licenses_lists_each_model_id_with_its_tier() -> None:
     assert "flux2-klein-unet" not in verdict["detail"]
 
 
+def test_doctor_licenses_takes_the_package_capped_fix() -> None:
+    manifest = {
+        "models": [{"id": "ltx25-unet", "spdx": "LTX-2.x-Community", "commercial_use": False}]
+    }
+    default = comfyclient.doctor_licenses(manifest)
+    assert "$5M" in default["fix"]
+    verdict = comfyclient.doctor_licenses(manifest, capped_fix="cap is US$10M/yr")
+    assert verdict["ok"] is False
+    assert verdict["fix"] == "cap is US$10M/yr"
+    assert "ltx25-unet" in verdict["detail"]
+
+
 def test_doctor_licenses_passes_when_every_model_is_uncapped() -> None:
     manifest = {"models": [{"id": "m1", "spdx": "Apache-2.0", "commercial_use": True}]}
     verdict = comfyclient.doctor_licenses(manifest)

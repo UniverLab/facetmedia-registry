@@ -54,7 +54,7 @@ GUARD = re.compile(ITEMS["prompt"]["pattern"])
 #: The requirements and image defaults the manifest declares.
 VRAM_GB = 24
 RAM_GB = 32
-DISK_GB = 95
+DISK_GB = 170
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
@@ -129,6 +129,13 @@ FLOW_KNOBS = {
         "sampler": "euler",
         "scheduler": "simple",
         "shift": WAN_SHIFT,
+    },
+    "ltx-2.5": {
+        "steps": 8,
+        "cfg": 1,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "shift": 3,
     },
     "seedvr2": {
         "steps": 1,
@@ -359,7 +366,8 @@ def test_the_requirements_are_one_24gb_gpu_job() -> None:
 
 def test_the_twelve_models_are_the_lab_files() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
-    assert set(models) == set(LAB_MODELS)
+    # The LTX-2.5 rows are the non-commercial tier, checked apart below.
+    assert set(models) - set(LTX25_MODELS) == set(LAB_MODELS)
     for model_id, (url, sha256, size, path) in LAB_MODELS.items():
         model = models[model_id]
         assert model["url"] == url
@@ -666,7 +674,7 @@ def test_a_still_entry_still_takes_the_fixed_frame(tmp_path: Path) -> None:
 def test_the_clip_workflow_is_the_14b_enum() -> None:
     workflow = CLIP["inputs"]["workflow"]
     assert workflow["type"] == "enum"
-    assert workflow["values"] == ["wan22-i2v-14b", "wan22-i2v-14b-fast"]
+    assert workflow["values"] == ["wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5"]
     assert "default" not in workflow
     assert "wan22-i2v-14b" in workflow["description"]
     assert "draft" in workflow["description"]
@@ -892,9 +900,10 @@ def test_every_flow_has_each_knob_as_a_placeholder_with_todays_default() -> None
 def test_every_flow_model_file_exists_in_the_model_paths() -> None:
     paths = {model["path"] for model in MANIFEST["models"]}
     names = {Path(path).name for path in paths}
-    for flow in (FLOW, FLOW_EDIT, FLOW_WAN, FLOW_RAPIDO, FLOW_SEEDVR2, FLOW_SEEDVR2_VIDEO):
+    ltx = json.loads((PACKAGE / "flows" / "ltx-2.5.json").read_text(encoding="utf-8"))
+    for flow in (FLOW, FLOW_EDIT, FLOW_WAN, FLOW_RAPIDO, FLOW_SEEDVR2, FLOW_SEEDVR2_VIDEO, ltx):
         text = json.dumps(flow["graph"])
-        for key in ("unet_name", "clip_name", "vae_name", "lora_name"):
+        for key in ("unet_name", "clip_name", "vae_name", "lora_name", "ckpt_name"):
             for name in re.findall(rf'"{key}": "([^"]+)"', text):
                 assert name in names, name
 
@@ -929,8 +938,11 @@ def test_the_skill_documents_the_flows_and_the_server() -> None:
         "wan22-i2v-14b-fast",
         "seedvr2",
         "seedvr2-video",
+        "ltx-2.5",
     ):
         assert flow in text
+    assert "LTX-2.x Community" in text
+    assert "US$10M/yr" in text
     assert "--disable-pinned-memory" in text
     assert "GSAP" in text
     assert "Apache-2.0" in text
@@ -953,8 +965,67 @@ def test_the_skill_teaches_your_own_flow() -> None:
     assert "VRAM" in text
 
 
-def test_the_package_version_rose_for_seedvr2() -> None:
-    assert MANIFEST["version"] == "0.1.8"
+LTX25_MODELS = {
+    "ltx25-unet": "ltx-2.5-22b-distilled-transformer-bf16.safetensors",
+    "ltx25-clip": "gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+    "ltx25-video-vae": "ltx-2.5-video-vae-bf16.safetensors",
+    "ltx25-audio-vae": "ltx-2.5-audio-vae-bf16.safetensors",
+}
+LTX25_TERMS = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+
+def test_the_ltx25_models_are_the_non_commercial_lab_files() -> None:
+    models = {model["id"]: model for model in MANIFEST["models"]}
+    for model_id, name in LTX25_MODELS.items():
+        model = models[model_id]
+        assert model["spdx"] == "LTX-2.x-Community"
+        assert model["commercial_use"] is False
+        assert model["requires_acceptance"] is True
+        assert model["terms_url"] == LTX25_TERMS
+        assert model["url"].startswith("https://huggingface.co/Lightricks/LTX-2.5/resolve/")
+        assert model["path"].endswith(name)
+        assert "hf_repo" not in model
+    assert {"subject": "LTX-2.5", "spdx": "LTX-2.x-Community"} in MANIFEST["licenses"]
+
+
+def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
+    flow = json.loads((PACKAGE / "flows" / "ltx-2.5.json").read_text(encoding="utf-8"))
+    loaded = {
+        body["inputs"][key]
+        for body in flow["graph"].values()
+        for key in body["inputs"]
+        if key.endswith("_name") and key != "sampler_name"
+    }
+    assert loaded == set(LTX25_MODELS.values())
+    classes = {body["class_type"] for body in flow["graph"].values()}
+    assert {
+        "VAELoader",
+        "LTXVImgToVideo",
+        "LTXVEmptyLatentAudio",
+        "LTXVConcatAVLatent",
+        "LTXVSeparateAVLatent",
+        "LTXVAudioVAEDecode",
+        "CreateVideo",
+        "SaveVideo",
+    } <= classes
+    assert "LTXVAudioVAELoader" not in classes
+    vae_files = {
+        body["inputs"]["vae_name"]
+        for body in flow["graph"].values()
+        if body["class_type"] == "VAELoader"
+    }
+    assert vae_files == {LTX25_MODELS["ltx25-video-vae"], LTX25_MODELS["ltx25-audio-vae"]}
+    graph = flow["graph"]
+    assert graph["sampler"]["inputs"]["latent_image"] == ["av_latent", 0]
+    assert graph["decode"]["inputs"]["samples"] == ["separate", 0]
+    assert graph["decode_audio"]["inputs"]["samples"] == ["separate", 1]
+    assert flow["uploads"] == ["image"]
+    assert "synchronized audio" in flow["about"]
+    assert "multishot" in flow["about"]
+
+
+def test_the_package_version_rose_for_ltx() -> None:
+    assert MANIFEST["version"] == "0.1.9"
 
 
 def test_the_seedvr2_license_row_is_apache_2() -> None:

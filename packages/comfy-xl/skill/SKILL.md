@@ -35,7 +35,11 @@ below 18 GB VRAM, naming **RelayVSR X2** as the fallback.
 - `comfy-xl.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v-14b` is movement-only: the prompt
   describes what moves inside the frame, never a camera move over a flat
-  image. About 7 minutes per two-second clip. `wan22-i2v-14b-fast` is the
+  image. About 7 minutes per two-second clip. `ltx-2.5` (LTX-2.5 22B,
+  synchronized audio in one pass, multishot) is the non-commercial tier:
+  the LTX-2.x Community License caps commercial use at US$10M/yr revenue,
+  and it needs 24 to 32 GB of VRAM (`doctor` refuses below 24 GB and names
+  `wan22-i2v-14b`). `wan22-i2v-14b-fast` is the
   draft variant, about half the time, and it drifts.
 - A camera move over a still — a zoom, a pan, a slow push — belongs to
   HyperFrames with GSAP first: seconds instead of minutes, reproducible
@@ -68,8 +72,8 @@ For a still, `width` defaults to 1344 and `height` to 768, each between 64 and
 `width`/`height` follows the source's aspect at the flow's pixel count, and a
 pair more than 5 % off it is refused — crop the source first for another framing.
 `workflow` picks the still flow (`"z-image"`, used when omitted) or the clip flow
-(`"wan22-i2v-14b"` or `"wan22-i2v-14b-fast"`, omitting it uses
-`"wan22-i2v-14b"`); an edit has no `workflow` input — it always
+(`"wan22-i2v-14b"`, `"wan22-i2v-14b-fast"` or the non-commercial `"ltx-2.5"`,
+omitting it uses `"wan22-i2v-14b"`); an edit has no `workflow` input — it always
 uses `qwen-image-edit`. Any of the three takes `flow` instead: a path to
 the piece's own flow file, exclusive with `workflow`. An entry may also
 set `steps`, `cfg`, `sampler`, `scheduler` and `shift`; each defaults to
@@ -149,7 +153,7 @@ skeletons and cue lists.
 
 A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry — the
-registry's form of the lab's `"$clave"`. The package ships six, derived
+registry's form of the lab's `"$clave"`. The package ships seven, derived
 from the official ComfyUI templates shipped with the pinned ComfyUI's
 `comfyui_workflow_templates_json` 0.11.78 — the still size opens to
 1344 × 768 and the clip to 1280 × 704; `references/flows.md` documents
@@ -161,6 +165,7 @@ each graph's placeholders, params and uploads.
 | `qwen-image-edit` (2511, Apache-2.0) | `edit` | editing a reference image by instruction |
 | `wan22-i2v-14b` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
 | `wan22-i2v-14b-fast` | `clip` | motion drafts in half the time |
+| `ltx-2.5` (LTX-2.x Community, non-commercial above US$10M/yr) | `clip` | synchronized audio and video in one pass; 24 to 32 GB VRAM |
 | `seedvr2` (3B int8, Apache-2.0) | `restore` | diffusion restoration of degraded images (>= 18 GB VRAM) |
 | `seedvr2-video` (3B int8, Apache-2.0) | `restore-clip` | diffusion restoration of degraded videos (>= 18 GB VRAM) |
 
@@ -174,17 +179,18 @@ so a piece that sets none renders exactly as before:
 | `qwen-image-edit` | 40 | 4 | `euler` | `simple` | 3.1 |
 | `wan22-i2v-14b` | 20 | 5 | `euler` | `simple` | 8 |
 | `wan22-i2v-14b-fast` | 4 | 1 | `euler` | `simple` | 8 |
+| `ltx-2.5` | 8 | 1 | `euler` | `simple` | 3 |
 | `seedvr2` | 1 | 1 | `euler` | `simple` | — |
 | `seedvr2-video` | 1 | 1 | `euler` | `simple` | — |
 
 For clips, `length` is frames at 24 fps and must be `4n+1` — 49 ≈ 2 s,
 121 ≈ 5 s — because the Wan latent keeps one frame plus groups of four. A
 clip is 1280 × 704 at 24 fps and fills the GPU. The machine needs 32 GB of
-RAM and 95 GB of disk for the pull.
+RAM and 170 GB of disk for the pull.
 
 facet treats ComfyUI as an `[engine.server]`: `facet pull comfy-xl` clones
 the pinned revision `3c1b7a17fdf239d35ce98cc777756f572d089795`, builds its
-venv from `requirements.txt` and downloads the fourteen models; for the
+venv from `requirements.txt` and downloads the eighteen models (fourteen Apache-2.0 and the four LTX-2.5 files); for the
 duration of a verb facet starts
 
 ```
@@ -248,13 +254,21 @@ count and `fps` the rate.
 ## Licences
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
-Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). The fourteen manifest
-models — the Z-Image base unet, its Qwen3 clip and VAE, the two Wan 2.2 I2V
+Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). The fourteen Apache-2.0
+manifest models — the Z-Image base unet, its Qwen3 clip and VAE, the two Wan 2.2 I2V
 14B unets (high and low noise), their UMT5 clip, the Wan 2.1 VAE, the two
 lightx2v LoRAs, the Qwen-Image-Edit-2511 edit unet with its Qwen2.5-VL
 clip and VAE, and the SeedVR2 3B int8 unet with its EMA VAE — are
 Apache-2.0, commercial use allowed, and no acceptance is needed. `doctor`
 reports this with its `licenses` check.
+
+The `ltx-2.5` flow loads four LTX-2.5 files under the LTX-2.x Community
+License (`commercial_use` false, acceptance required, terms at
+github.com/Lightricks/LTX-2): commercial use needs under US$10M/yr revenue.
+Every receipt carries that license tier, and a piece is never swapped
+silently onto it: pick `workflow = "wan22-i2v-14b"` for uncapped commercial use.
+`doctor` fails the `licenses` check while these rows are in the manifest and
+names this cap as the fix.
 
 ## Pitfalls
 
@@ -264,14 +278,18 @@ reports this with its `licenses` check.
   missing checkout fails with `facet pull comfy-xl` as its fix.
 - Seeds are part of the result: change only the prompt to explore, then keep
   the seed of the image you approved.
-- All four flows carry the five sampling knobs, so any of them may be set on
-  any entry; one a selected flow lacks would fail with the client's
-  unknown-key error before the server starts.
+- The five diffusion flows (`z-image`, `qwen-image-edit`, `wan22-i2v-14b`,
+  `wan22-i2v-14b-fast`, `ltx-2.5`) carry all five sampling knobs; the two
+  restore flows (`seedvr2`, `seedvr2-video`) carry four (`steps`, `cfg`,
+  `sampler`, `scheduler`). Setting a knob a selected flow lacks fails with
+  the client's unknown-key error before the server starts.
 - Generated images hold no text or data: no caption, captions, chart, graph,
   label, labels, letter, letters, logo, sign, text, title, word, words — even
   negated ("no text") or inside a phrase ("folded letter"). The prompt
   pattern refuses those words anywhere, any case; digits stay allowed, so
   "85mm lens" passes.
+- `ltx-2.5` needs 24 to 32 GB of VRAM; 32 GB is comfortable. `doctor`'s
+  `ltx_vram` check refuses below 24 GB and names `wan22-i2v-14b` as the fallback.
 - SeedVR2 (`comfy-xl.restore`, `comfy-xl.restore-clip`) requires at least
   18 GB VRAM; the 8 GB lab card cannot run it (no silent OOM). `doctor`
   refuses below 18 GB VRAM and names RelayVSR X2 as the fallback.

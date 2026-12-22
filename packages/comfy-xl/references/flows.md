@@ -7,7 +7,7 @@ them, in order, from the flow's own `params` first and then the piece's entry
 neither provides fails the run. The lab's `tools/comfy.py` called these
 `"$clave"` entries; the registry writes `"$key"`.
 
-The package ships six flows, derived from the official ComfyUI templates
+The package ships seven flows, derived from the official ComfyUI templates
 shipped with the pinned ComfyUI's `comfyui_workflow_templates_json` 0.11.78
 and Comfy-Org's native SeedVR2 templates — the still, edit and restore sizes
 open to 1344 × 768 and the clip and restore-clip sizes to 1280 × 704:
@@ -18,6 +18,7 @@ open to 1344 × 768 and the clip and restore-clip sizes to 1280 × 704:
 | `qwen-image-edit.json` | `edit` | Qwen-Image-Edit-2511 unet (Apache-2.0), Qwen2.5-VL clip, Qwen-Image VAE |
 | `wan22-i2v-14b.json` | `clip` | Wan 2.2 I2V 14B high- and low-noise unets, UMT5 clip, Wan 2.1 VAE |
 | `wan22-i2v-14b-fast.json` | `clip` | The same, plus the high- and low-noise lightx2v LoRAs |
+| `ltx-2.5.json` | `clip` | LTX-2.5 22B distilled unet, Gemma 4 12B clip, LTX video and audio VAEs (LTX-2.x Community, non-commercial above US$10M/yr; 24 to 32 GB VRAM) |
 | `seedvr2.json` | `restore` | SeedVR2 3B int8 unet (Apache-2.0), SeedVR2 EMA VAE |
 | `seedvr2-video.json` | `restore-clip` | SeedVR2 3B int8 unet (Apache-2.0), SeedVR2 EMA VAE |
 
@@ -46,6 +47,16 @@ The unet, clip, vae and LoRAs load by the filenames of the manifest models.
   Params: the same size, length and fps with steps 4, cfg 1, sampler
   `euler`, scheduler `simple` and `lora_strength` 1.0; the high-noise stage
   samples steps 0–2, the low-noise stage steps 2 to the end.
+- `ltx-2.5`: `$prompt`, `$negative`, `$seed`, `$width`, `$height`, `$length`,
+  `$steps`, `$cfg`, `$shift`, `$sampler`, `$scheduler`, `$fps`, `$image`,
+  `$name`. Params: width 1280, height 704, length 49, fps 24, seed 0,
+  steps 8, cfg 1, shift 3, sampler `euler`, scheduler `simple`, negative
+  `""`. LTX-2.5 22B distilled generates video and synchronized audio in one
+  pass (`VAELoader` loads both VAEs, `LTXVEmptyLatentAudio` and
+  `LTXVConcatAVLatent` build the joint latent, `LTXVSeparateAVLatent` splits
+  the sampled output, and `LTXVAudioVAEDecode` feeds `CreateVideo`'s audio). Non-commercial
+  above US$10M/yr revenue under the LTX-2.x Community License; needs 24 to
+  32 GB VRAM (`doctor`'s `ltx_vram` names `wan22-i2v-14b` below 24 GB).
 - `seedvr2`: `$image`, `$width`, `$height`, `$seed`, `$steps`, `$cfg`,
   `$sampler`, `$scheduler`, `$name`. Params: image `""`, name `"restore"`,
   width 1344, height 768, seed 0, steps 1, cfg 1, sampler `euler`,

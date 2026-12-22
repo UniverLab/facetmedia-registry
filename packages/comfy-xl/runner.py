@@ -46,8 +46,10 @@ FLOW_NAMES = ("z-image",)
 DEFAULT_WORKFLOW = "z-image"
 #: The one flow an edit uses: reference-guided, no denoise strength.
 EDIT_FLOW = "qwen-image-edit"
-#: The flows a clip uses: Wan 2.2 I2V 14B animating what is inside a still.
-CLIP_FLOW_NAMES = ("wan22-i2v-14b", "wan22-i2v-14b-fast")
+#: The flows a clip uses: Wan 2.2 I2V 14B animating what is inside a still
+#: (the default), its draft variant, and LTX-2.5 22B with synchronized audio
+#: (non-commercial above US$10M/yr revenue; never picked by default).
+CLIP_FLOW_NAMES = ("wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5")
 #: The flows for SeedVR2 diffusion restoration of stills and videos.
 RESTORE_FLOW_NAMES = ("seedvr2",)
 RESTORE_CLIP_FLOW_NAMES = ("seedvr2-video",)
@@ -78,6 +80,16 @@ CAPABILITY_FLOWS: dict[str, tuple[tuple[str, ...], str]] = {
 SEEDVR2_MIN_VRAM_GB = 18
 MIB_PER_GIB = 1024.0
 RELAYVSR_FALLBACK = "RelayVSR X2"
+#: LTX-2.5 needs 24 to 32 GB VRAM; below 24 doctor names the Wan 2.2 fallback.
+LTX25_MIN_VRAM_GB = 24
+LTX25_RECOMMENDED_VRAM_GB = 32
+WAN_FALLBACK = "wan22-i2v-14b"
+#: The fix doctor names for the LTX-2.x Community License's capped weights.
+LTX25_CAPPED_FIX = (
+    "commercial use of the capped LTX-2.x Community models needs under US$10M/yr "
+    "revenue (LTX-2.x Community License); for uncapped commercial use pick workflow "
+    f'"{WAN_FALLBACK}"'
+)
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
@@ -111,6 +123,10 @@ MODEL_DIRS = {
     "qwen-edit-vae": "models/vae",
     "seedvr2-unet": "models/diffusion_models",
     "seedvr2-vae": "models/vae",
+    "ltx25-unet": "models/diffusion_models",
+    "ltx25-clip": "models/text_encoders",
+    "ltx25-video-vae": "models/vae",
+    "ltx25-audio-vae": "models/vae",
 }
 
 
@@ -139,12 +155,31 @@ def _save(
     return saved
 
 
+def _license_record(model: dict[str, Any]) -> dict[str, Any]:
+    """One manifest model row as an asset's ``license`` record."""
+    license_info: dict[str, Any] = {
+        "model": str(model["id"]),
+        "spdx": str(model["spdx"]),
+        "commercial_use": bool(model["commercial_use"]),
+    }
+    if model.get("terms_url"):
+        license_info["terms_url"] = str(model["terms_url"])
+    return license_info
+
+
 def _license(manifest: dict[str, Any], flow: dict[str, Any]) -> dict[str, Any]:
-    """The asset's license: the flow's unet row, so the tier travels per asset.
+    """The asset's license: a capped model anywhere in the graph wins over the unet.
 
     Matching on the first ``UNETLoader`` keeps the flow's own model pinned
-    to the manifest row that carries its license.
+    to the manifest row that carries its license; if a custom flow pairs an
+    uncapped unet with a non-commercial weight elsewhere in the graph, the
+    capped row travels with the receipt instead.
     """
+    by_name = {
+        Path(str(model.get("path", ""))).name: model
+        for model in manifest.get("models", [])
+        if isinstance(model, dict) and model.get("path")
+    }
     unet = ""
     for body in flow["graph"].values():
         if isinstance(body, dict) and body.get("class_type") == "UNETLoader":
@@ -152,14 +187,16 @@ def _license(manifest: dict[str, Any], flow: dict[str, Any]) -> dict[str, Any]:
             raw = inputs.get("unet_name") if isinstance(inputs, dict) else None
             unet = str(raw) if isinstance(raw, str) else ""
             break
-    for model in manifest.get("models", []):
-        if isinstance(model, dict) and Path(str(model.get("path", ""))).name == unet:
-            return {
-                "model": str(model["id"]),
-                "spdx": str(model["spdx"]),
-                "commercial_use": bool(model["commercial_use"]),
-            }
-    raise ValueError(f"the flow loads {unet!r}, which the manifest does not pin")
+    primary = by_name.get(unet)
+    if primary is None:
+        raise ValueError(f"the flow loads {unet!r}, which the manifest does not pin")
+    if not primary.get("commercial_use", True):
+        return _license_record(primary)
+    for _key, raw in comfyclient.model_inputs(flow["graph"]):
+        other = by_name.get(raw) if isinstance(raw, str) else None
+        if other is not None and not other.get("commercial_use", True):
+            return _license_record(other)
+    return _license_record(primary)
 
 
 def _asset(
@@ -654,10 +691,27 @@ def preview(req: Request) -> dict[str, Any]:
     return {"assets": results}
 
 
-def _doctor_restore_vram() -> dict[str, Any]:
-    """SeedVR2 requires at least 18 GB VRAM; below that doctor names RelayVSR X2."""
+def _read_gpu_vram_gb() -> tuple[float | None, str | None]:
+    """The first GPU's total VRAM in GB, and its raw nvidia-smi line.
+
+    The line is ``None`` when nvidia-smi fails, and the GB figure is ``None``
+    when the line does not parse.
+    """
     done = comfyclient.nvidia_smi("--query-gpu=memory.total", "--format=csv,noheader,nounits")
     if done is None or done.returncode != 0:
+        return None, None
+    first = next((line.strip() for line in done.stdout.splitlines() if line.strip()), "")
+    try:
+        total_mib = float(first.split(",")[0].strip())
+    except (ValueError, IndexError):
+        return None, first
+    return total_mib / MIB_PER_GIB, first
+
+
+def _doctor_restore_vram() -> dict[str, Any]:
+    """SeedVR2 requires at least 18 GB VRAM; below that doctor names RelayVSR X2."""
+    total_gb, first = _read_gpu_vram_gb()
+    if first is None:
         return comfyclient.check(
             "restore_vram",
             False,
@@ -665,10 +719,7 @@ def _doctor_restore_vram() -> dict[str, Any]:
             f"(fallback: {RELAYVSR_FALLBACK})",
             f"use {RELAYVSR_FALLBACK} below {SEEDVR2_MIN_VRAM_GB} GB VRAM or fix nvidia-smi",
         )
-    first = next((line.strip() for line in done.stdout.splitlines() if line.strip()), "")
-    try:
-        total_mib = float(first.split(",")[0].strip())
-    except (ValueError, IndexError):
+    if total_gb is None:
         return comfyclient.check(
             "restore_vram",
             False,
@@ -676,7 +727,6 @@ def _doctor_restore_vram() -> dict[str, Any]:
             f"VRAM (fallback: {RELAYVSR_FALLBACK})",
             f"use {RELAYVSR_FALLBACK} below {SEEDVR2_MIN_VRAM_GB} GB VRAM or check nvidia-smi",
         )
-    total_gb = total_mib / MIB_PER_GIB
     ok = total_gb >= SEEDVR2_MIN_VRAM_GB
     if ok:
         return comfyclient.check(
@@ -694,6 +744,46 @@ def _doctor_restore_vram() -> dict[str, Any]:
     )
 
 
+def _doctor_ltx_vram() -> dict[str, Any]:
+    """LTX-2.5 needs 24 to 32 GB VRAM; below 24 doctor refuses and names Wan 2.2."""
+    total_gb, first = _read_gpu_vram_gb()
+    need = f"LTX-2.5 needs {LTX25_MIN_VRAM_GB} to {LTX25_RECOMMENDED_VRAM_GB} GB VRAM"
+    if first is None:
+        return comfyclient.check(
+            "ltx_vram",
+            False,
+            f"cannot read GPU VRAM; {need} (fallback: {WAN_FALLBACK})",
+            f"use {WAN_FALLBACK} below {LTX25_MIN_VRAM_GB} GB VRAM or fix nvidia-smi",
+        )
+    if total_gb is None:
+        return comfyclient.check(
+            "ltx_vram",
+            False,
+            f"unreadable GPU VRAM {first!r}; {need} (fallback: {WAN_FALLBACK})",
+            f"use {WAN_FALLBACK} below {LTX25_MIN_VRAM_GB} GB VRAM or check nvidia-smi",
+        )
+    if total_gb < LTX25_MIN_VRAM_GB:
+        return comfyclient.check(
+            "ltx_vram",
+            False,
+            f"{total_gb:.1f} GB VRAM is below the LTX-2.5 minimum ({LTX25_MIN_VRAM_GB} GB); "
+            f"fall back to {WAN_FALLBACK}",
+            f"{need} (no silent OOM); use {WAN_FALLBACK} instead",
+        )
+    if total_gb < LTX25_RECOMMENDED_VRAM_GB:
+        return comfyclient.check(
+            "ltx_vram",
+            True,
+            f"{total_gb:.1f} GB VRAM meets the LTX-2.5 minimum ({LTX25_MIN_VRAM_GB} GB); "
+            f"{LTX25_RECOMMENDED_VRAM_GB} GB is comfortable",
+        )
+    return comfyclient.check(
+        "ltx_vram",
+        True,
+        f"{total_gb:.1f} GB VRAM is comfortable for LTX-2.5 ({LTX25_RECOMMENDED_VRAM_GB} GB)",
+    )
+
+
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     manifest = comfyclient.manifest(PACKAGE_DIR)
@@ -701,8 +791,9 @@ def doctor(req: Request) -> dict[str, Any]:
         comfyclient.doctor_gpu(),
         comfyclient.doctor_gpu_free(),
         _doctor_restore_vram(),
+        _doctor_ltx_vram(),
         comfyclient.doctor_models(req, manifest, PULL_FIX),
-        comfyclient.doctor_licenses(manifest),
+        comfyclient.doctor_licenses(manifest, capped_fix=LTX25_CAPPED_FIX),
         comfyclient.doctor_checkout(manifest, PULL_FIX),
     ]
     if req.depth == "full":

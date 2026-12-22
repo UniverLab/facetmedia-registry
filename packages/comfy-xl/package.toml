@@ -1,5 +1,5 @@
 name = "comfy-xl"
-version = "0.1.8"
+version = "0.1.9"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -29,7 +29,7 @@ entry = "runner.py"
 gpu = true
 vram_gb = 24
 ram_gb = 32
-disk_gb = 95
+disk_gb = 170
 
 [[licenses]]
 subject = "ComfyUI"
@@ -46,6 +46,10 @@ spdx = "BSD-2-Clause"
 [[licenses]]
 subject = "SeedVR2"
 spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "LTX-2.5"
+spdx = "LTX-2.x-Community"
 
 [[models]]
 id = "z-image-unet"
@@ -186,6 +190,50 @@ url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cf
 sha256 = "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1"
 bytes = 501324814
 path = "seedvr2-vae/seedvr2_ema_vae_fp16.safetensors"
+
+[[models]]
+id = "ltx25-unet"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors"
+sha256 = "31eb3cad89b9e54e99dd3baf286f70825ac4f6c660a70d9184d895be76d7bff4"
+bytes = 42018190584
+path = "ltx25-unet/ltx-2.5-22b-distilled-transformer-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+[[models]]
+id = "ltx25-clip"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"
+sha256 = "ef7243612fdae7a75cb4d5cee9433e81380675fb6c213bd98ae74a9cd16561d1"
+bytes = 26263858182
+path = "ltx25-clip/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+[[models]]
+id = "ltx25-video-vae"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/vae/ltx-2.5-video-vae-bf16.safetensors"
+sha256 = "847e14ca7f3355debca0cea4eaa24ac0fbcdf0061da054ac89ca638a869ddba3"
+bytes = 1472223346
+path = "ltx25-video-vae/ltx-2.5-video-vae-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+[[models]]
+id = "ltx25-audio-vae"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/vae/ltx-2.5-audio-vae-bf16.safetensors"
+sha256 = "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"
+bytes = 364866540
+path = "ltx25-audio-vae/ltx-2.5-audio-vae-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
 
 [capabilities.still]
 summary = "Still illustration with the z-image base flow (~1 min), per 1344x768 image."
@@ -422,13 +470,13 @@ description = "Custom negative prompt for the clip. Omitting it keeps the flow d
 type = "integer"
 required = false
 min = 1
-description = "Sampling steps, overriding the flow's own. Omitting it keeps the flow default (20 on wan22-i2v-14b, 4 on wan22-i2v-14b-fast)."
+description = "Sampling steps, overriding the flow's own. Omitting it keeps the flow default (20 on wan22-i2v-14b, 4 on wan22-i2v-14b-fast, 8 on ltx-2.5)."
 
 [capabilities.clip.inputs.image.items.cfg]
 type = "number"
 required = false
 min = 0
-description = "Classifier-free guidance, overriding the flow's own. Omitting it keeps the flow default (5 on wan22-i2v-14b, 1 on wan22-i2v-14b-fast)."
+description = "Classifier-free guidance, overriding the flow's own. Omitting it keeps the flow default (5 on wan22-i2v-14b, 1 on wan22-i2v-14b-fast, 1 on ltx-2.5)."
 
 [capabilities.clip.inputs.image.items.sampler]
 type = "string"
@@ -444,12 +492,12 @@ description = "Scheduler name, overriding the flow's own. Omitting it keeps the 
 type = "number"
 required = false
 min = 0
-description = "Model sampling shift, overriding the flow's own. Omitting it keeps the flow default (8)."
+description = "Model sampling shift, overriding the flow's own. Omitting it keeps the flow default (8 on wan22-i2v-14b, 3 on ltx-2.5)."
 
 [capabilities.clip.inputs.workflow]
 type = "enum"
-values = ["wan22-i2v-14b", "wan22-i2v-14b-fast"]
-description = "Clip flow: wan22-i2v-14b animates what is inside the image; wan22-i2v-14b-fast is a draft-only variant that drifts. Omitting it uses wan22-i2v-14b."
+values = ["wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5"]
+description = "Clip flow: wan22-i2v-14b animates what is inside the image (Apache-2.0, the default); wan22-i2v-14b-fast is a draft-only variant that drifts; ltx-2.5 is LTX-2.5 22B with synchronized audio in one pass (LTX-2.x Community License: non-commercial above US$10M/yr revenue; needs 24 to 32 GB VRAM, below that use wan22-i2v-14b). The ltx-2.5 flow runs its distilled settings: steps=8, cfg=1, shift=3. Omitting it uses wan22-i2v-14b."
 
 [capabilities.clip.inputs.flow]
 type = "path"

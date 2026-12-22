@@ -47,6 +47,10 @@ MODEL_DIRS = {
     "qwen-edit-vae": "models/vae",
     "seedvr2-unet": "models/diffusion_models",
     "seedvr2-vae": "models/vae",
+    "ltx25-unet": "models/diffusion_models",
+    "ltx25-clip": "models/text_encoders",
+    "ltx25-video-vae": "models/vae",
+    "ltx25-audio-vae": "models/vae",
 }
 #: The 64x48, 24 fps, 49-frame MP4 the stub serves for a clip.
 FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v-14b.json").read_text(encoding="utf-8"))
@@ -974,8 +978,8 @@ def test_a_custom_flow_runs_like_the_package_flow(tmp_path: Path) -> None:
         process.wait(timeout=10)
 
 
-def test_doctor_reports_all_models_commercial_use(tmp_path: Path) -> None:
-    """The runner's doctor licenses check passes: every model allows commercial use."""
+def test_doctor_fails_closed_on_the_ltx_tier(tmp_path: Path) -> None:
+    """The LTX-2.x rows are capped at US$10M/yr: the licenses check fails and names that cap."""
     home = tmp_path / "home"
     stub_dir = _stub_sdk(tmp_path)
     out = tmp_path / "out"
@@ -989,5 +993,8 @@ def test_doctor_reports_all_models_commercial_use(tmp_path: Path) -> None:
         item for item in checks if isinstance(item, dict) and item.get("name") == "licenses"
     ]
     assert len(licenses) == 1
-    assert licenses[0]["ok"] is True
-    assert "commercial use" in licenses[0]["detail"]
+    assert licenses[0]["ok"] is False
+    assert "ltx25-unet" in licenses[0]["detail"]
+    assert "US$10M/yr" in licenses[0]["fix"]
+    assert "wan22-i2v-14b" in licenses[0]["fix"]
+    assert "$5M" not in licenses[0]["fix"]
