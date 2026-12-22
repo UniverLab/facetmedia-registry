@@ -30,6 +30,7 @@ MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 MODELS = {model["id"]: model for model in MANIFEST["models"]}
 MODEL = MODELS["u2netp"]
 BIREFNET = MODELS["birefnet-general"]
+BEN3 = MODELS["ben3"]
 RUNNER = PACKAGE / "runner.py"
 WIDTH = 64
 HEIGHT = 48
@@ -46,6 +47,10 @@ PREVIEW_FIELDS = {
 CHECKER_COLORS = {(255, 255, 255), (216, 221, 226)}
 LAMINA_WIDTH = 640
 LAMINA_HEIGHT = 64
+#: The fidelity floor the BEN3 tests assert, mirroring the runner's own share.
+SEMI_SHARE_FLOOR = 0.005
+#: Frames in the two-frame clip the video test builds and expects back.
+CLIP_FRAMES = 2
 PAPER = (210, 200, 190)
 OBJECT = (20, 120, 60)
 PAPER_TOLERANCE = 8
@@ -158,6 +163,41 @@ def remove(image, session=None, only_mask=False, **kwargs):
 """
 
 
+#: A deterministic onnxruntime: every BEN3 mask is a hair-like gradient —
+#: zero at the border, ramping to opaque inside, so the alpha keeps graded
+#: semi-transparent edges and fully transparent corners after any resize.
+STUB_ONNXRUNTIME = """
+import numpy as np
+
+SIZE = 1024
+BORDER = 64
+RAMP = 64
+
+
+def _mask():
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    edge = np.minimum(np.minimum(xx, SIZE - 1 - xx), np.minimum(yy, SIZE - 1 - yy))
+    graded = np.clip((edge.astype(np.float32) - BORDER) / RAMP, 0, 1)
+    return [graded[None, None, :, :].astype(np.float32)]
+
+
+class _Input:
+    name = "input"
+
+
+class InferenceSession:
+    def __init__(self, path, providers=None):
+        self.path = path
+        self.providers = providers
+
+    def get_inputs(self):
+        return [_Input()]
+
+    def run(self, outputs, inputs):
+        return _mask()
+"""
+
+
 def _stub_modules(tmp_path: Path) -> Path:
     """A directory holding the stub SDK and the stub rembg, for PYTHONPATH."""
     folder = tmp_path / "stub-modules"
@@ -165,6 +205,11 @@ def _stub_modules(tmp_path: Path) -> Path:
     (folder / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
     (folder / "rembg.py").write_text(STUB_REMBG, encoding="utf-8")
     return folder
+
+
+def _stub_onnxruntime(stub_dir: Path) -> None:
+    """The deterministic onnxruntime stub, only for the tests that cut with BEN3."""
+    (stub_dir / "onnxruntime.py").write_text(STUB_ONNXRUNTIME, encoding="utf-8")
 
 
 def _model_file(
@@ -802,3 +847,229 @@ def test_doctor_checks_birefnet_weights_in_that_mode(tmp_path: Path) -> None:
     short = checks(wrong)["birefnet-weights"]
     assert short["ok"] is False
     assert f"manifest says {BIREFNET['bytes']}" in short["detail"]
+
+
+def _ben3_models(home: Path) -> dict[str, Path]:
+    """Every manifest model, with ben3 at its declared byte count, sparsely."""
+    models = _all_models(home)
+    models["ben3"] = _model_file(home, model=BEN3, size=int(BEN3["bytes"]))
+    return models
+
+
+def test_ben3_image_alpha_fidelity(tmp_path: Path) -> None:
+    """BEN3 writes graded alpha: RGBA, a semi-transparent share, clear corners."""
+    stub_dir = _stub_modules(tmp_path)
+    _stub_onnxruntime(stub_dir)
+    home = tmp_path / "home"
+    models = _ben3_models(home)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "run", out, piece, models, inputs={"photo": "entrada.png", "edge-mode": "ben3"}
+    )
+    done, result = _call(stub_dir, "run", request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    cutout = out / "entrada.png"
+    with PIL.Image.open(cutout) as image:
+        assert image.mode == "RGBA"
+        assert image.size == (WIDTH, HEIGHT)
+        alpha = image.getchannel("A")
+    histogram = alpha.histogram()
+    share = sum(histogram[1:255]) / (WIDTH * HEIGHT)
+    assert share > SEMI_SHARE_FLOOR
+    assert alpha.getpixel((0, 0)) == 0
+    assert alpha.getpixel((WIDTH - 1, 0)) == 0
+    assert alpha.getpixel((0, HEIGHT - 1)) == 0
+    assert alpha.getpixel((WIDTH - 1, HEIGHT - 1)) == 0
+    assets = result["assets"]
+    assert [asset["file"] for asset in assets] == ["entrada.png", "entrada-checkerboard.png"]
+    assert all(asset["params"]["edge-mode"] == "ben3" for asset in assets)
+    verify_request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(cutout, out / "entrada-checkerboard.png"),
+        inputs={"photo": "entrada.png", "edge-mode": "ben3"},
+    )
+    done, result = _call(stub_dir, "verify", verify_request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    passed = result["assets"][0]
+    assert passed["passed"] is True
+    assert passed["metrics"]["semi_share"] > SEMI_SHARE_FLOOR
+
+
+def _clip_piece(tmp_path: Path) -> Path:
+    """A piece dir with a two-frame clip, built with the host ffmpeg."""
+    piece = tmp_path / "clip-piece"
+    piece.mkdir()
+    for index in range(CLIP_FRAMES):
+        frame = PIL.Image.new("RGB", (WIDTH, HEIGHT), (10 + index * 40, 90, 140))
+        frame.save(piece / f"clip-frame-{index:02d}.png")
+    clip = piece / "clip.mp4"
+    done = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-y",
+            "-framerate",
+            "30",
+            "-i",
+            str(piece / "clip-frame-%02d.png"),
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "2",
+            str(clip),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    return piece
+
+
+def test_video_writes_transparent_webm(tmp_path: Path) -> None:
+    """Two frames through BEN3 pack into one transparent .webm that verifies."""
+    stub_dir = _stub_modules(tmp_path)
+    _stub_onnxruntime(stub_dir)
+    home = tmp_path / "home"
+    models = _ben3_models(home)
+    piece = _clip_piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "run",
+        out,
+        piece,
+        models,
+        inputs={"video": "clip.mp4"},
+        capability="rembg.video",
+    )
+    done, result = _call(stub_dir, "run", request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    webm = out / "clip.webm"
+    assert webm.is_file() and webm.stat().st_size > 0
+    (asset,) = result["assets"]
+    assert asset["file"] == "clip.webm"
+    assert asset["kind"] == "video"
+    assert asset["mime"] == "video/webm"
+    assert asset["name"] == "clip"
+    assert asset["properties"]["frames"] == CLIP_FRAMES
+    assert asset["params"] == {"video": "clip.mp4"}
+    assert result["tool"]["name"] == MANIFEST["tool_name"]
+    verify_request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(webm,),
+        inputs={"video": "clip.mp4"},
+        capability="rembg.video",
+    )
+    done, result = _call(stub_dir, "verify", verify_request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    assert result["assets"][0]["passed"] is True
+    preview_request = _request(
+        "preview",
+        out,
+        piece,
+        models,
+        assets=(webm,),
+        inputs={"video": "clip.mp4"},
+        capability="rembg.video",
+    )
+    done, result = _call(stub_dir, "preview", preview_request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    data = json.loads((out / "clip.webm.preview.json").read_text(encoding="utf-8"))
+    assert data["kind"] == "video"
+    assert data["prompt"] == "cutout of clip"
+    assert (data["width"], data["height"]) == (WIDTH, HEIGHT)
+    doctor_request = _request(
+        "doctor",
+        out,
+        piece,
+        models,
+        inputs={"video": "clip.mp4"},
+        capability="rembg.video",
+    )
+    done, result = _call(stub_dir, "doctor", doctor_request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    checks = {check["name"]: check for check in result["checks"]}
+    assert checks["ffmpeg"]["ok"] is True
+    assert "ben3-weights" in checks
+
+
+def test_verify_rejects_ben3_flat_mask(tmp_path: Path) -> None:
+    """A two-tone mask is not fidelity: with no graded hair ben3 fails."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    models = _ben3_models(home)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    two_tone = PIL.Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    two_tone.putpixel((WIDTH // 2, HEIGHT // 2), (20, 120, 60, 255))
+    two_tone.save(out / "entrada.png")
+    env = _environment(stub_dir, tmp_path)
+    request = _request(
+        "verify",
+        out,
+        piece,
+        models,
+        assets=(out / "entrada.png",),
+        inputs={"photo": "entrada.png", "edge-mode": "ben3"},
+    )
+    done, result = _call(stub_dir, "verify", request, tmp_path, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert result is not None
+    (verdict,) = result["assets"]
+    assert verdict["passed"] is False
+    assert verdict["metrics"]["semi_share"] == 0
+
+
+def test_doctor_ben3_missing_and_wrong_size(tmp_path: Path) -> None:
+    """ben3 weights: missing, wrong-size and wrong-hash each report honestly."""
+    stub_dir = _stub_modules(tmp_path)
+    home = tmp_path / "home"
+    present = _ben3_models(home)
+    piece = _piece(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = _environment(stub_dir, tmp_path)
+
+    def checks(models: dict[str, Path]) -> dict[str, Any]:
+        request = _request(
+            "doctor", out, piece, models, inputs={"photo": "entrada.png", "edge-mode": "ben3"}
+        )
+        done, result = _call(stub_dir, "doctor", request, tmp_path, env)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert result is not None
+        return {check["name"]: check for check in result["checks"]}
+
+    hashed = checks(present)["ben3-weights"]
+    assert hashed["ok"] is False
+    assert "sha256" in hashed["detail"]
+
+    only_u2net = {key: value for key, value in present.items() if key != "ben3"}
+    absent = checks(only_u2net)["ben3-weights"]
+    assert absent["ok"] is False
+    assert "not in this request" in absent["detail"]
+
+    wrong = dict(present)
+    wrong["ben3"] = _model_file(home, content=b"x", model=BEN3)
+    short = checks(wrong)["ben3-weights"]
+    assert short["ok"] is False
+    assert f"manifest says {BEN3['bytes']}" in short["detail"]

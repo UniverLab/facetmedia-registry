@@ -391,6 +391,16 @@ sha256 = "58f621f00f5d756097615970a88a791584600dcf7c45eb8a0a6267535a1ebd3c"
 check = "https://api.github.com/repos/danielgatis/rembg/releases/latest"
 
 [[pin]]
+package = "rembg"
+id = "ben3"
+kind = "hf-revision-url"
+hf_repo = "PramaLLC/BEN3"
+revision = "65375e59851e9ce58ca5033bfa44f4ff75aa00d5"
+url = "https://huggingface.co/PramaLLC/BEN3/resolve/main/ben3.onnx"
+sha256 = "a8aee342cb7742e95cf1a3251201608e0978701c6ddc39598ca1b6fce7ccd4f3"
+check = "https://huggingface.co/api/models/PramaLLC/BEN3"
+
+[[pin]]
 package = "rhubarb"
 id = "rhubarb-lip-sync-1.14.0-linux"
 kind = "github-release"

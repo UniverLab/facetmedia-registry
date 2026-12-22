@@ -9,9 +9,11 @@ file of each, ``doctor`` checks the imports and the weights' sha256.
 
 The cutout takes an optional ``edge-mode``: ``plain`` runs U2NetP alone,
 ``decontaminate`` and ``matting`` add rembg's own edge options to that same
-session, and ``birefnet`` swaps the session for the bigger birefnet-general
-model. Modes are alternatives, not layers: rembg's alpha matting already
-decontaminates.
+session, ``birefnet`` swaps the session for the bigger birefnet-general
+model, and ``ben3`` runs the BEN3 ONNX fast path with graded alpha instead
+of rembg. Modes are alternatives, not layers: rembg's alpha matting already
+decontaminates. ``rembg.video`` cuts each frame out through BEN3 and packs
+the alpha frames into a transparent ``.webm`` (libvpx-vp9, yuva420p).
 
 Heavy imports go through ``importlib`` inside the functions, so the pure
 PNG side (verify, preview, doctor) still answers when rembg or
@@ -21,6 +23,7 @@ found through ``U2NET_HOME``, the directory rembg itself downloads into.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib
 import importlib.metadata
@@ -28,6 +31,8 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -48,9 +53,17 @@ MODEL_NAME = "u2netp"
 #: The bigger session the ``birefnet`` edge mode uses instead.
 BIREFNET_ID = "birefnet-general"
 BIREFNET_NAME = "birefnet-general"
+#: The BEN3 ONNX fast path: background removal with alpha for image and video.
+BEN3_ID = "ben3"
+BEN3_NAME = "ben3"
+#: BEN3 takes a square RGB input at this side length.
+BEN3_SIZE = 1024
+#: A BEN3 alpha carries graded edges, never a flat mask: the minimum share
+#: of semi-transparent (0 < a < 255) pixels the fidelity check demands.
+BEN3_SEMI_SHARE = 0.005
 #: The cutout's edge modes, cheapest first; ``plain`` is the default.
 DEFAULT_EDGE_MODE = "plain"
-EDGE_MODES = (DEFAULT_EDGE_MODE, "decontaminate", "matting", "birefnet")
+EDGE_MODES = (DEFAULT_EDGE_MODE, "decontaminate", "matting", "birefnet", BEN3_ID)
 #: CPU only: the manifest declares gpu = false and the lab measured this.
 PROVIDERS = ["CPUExecutionProvider"]
 #: The checkerboard tile of the ``-checkerboard`` review image, as in the lab.
@@ -87,7 +100,7 @@ def _tool() -> dict[str, str]:
 
 
 def _capability(req: Request) -> str:
-    """The bare capability name (cutout or paper) this request asked for."""
+    """The bare capability name (cutout, paper or video) this request asked for."""
     return req.capability.rsplit(".", 1)[-1]
 
 
@@ -117,6 +130,19 @@ def _plate(params: dict[str, Any], req: Request) -> Path:
     return path
 
 
+def _video(params: dict[str, Any], req: Request) -> Path:
+    """The piece's video, resolved against the piece directory."""
+    raw = params.get("video")
+    if not raw:
+        raise ValueError("the piece has no video")
+    path = Path(str(raw))
+    if not path.is_absolute():
+        path = req.piece_dir / path
+    if not path.is_file():
+        raise ValueError(f"{path}: no such video")
+    return path
+
+
 def _weights(req: Request, model_id: str = MODEL_ID) -> Path:
     """The pulled weights; rembg finds them through ``U2NET_HOME``."""
     return req.model_path(model_id)
@@ -130,6 +156,12 @@ def _session(req: Request, mode: str = DEFAULT_EDGE_MODE) -> Any:
     )
     os.environ["U2NET_HOME"] = str(_weights(req, model_id).parent)
     return rembg.new_session(model_name, providers=list(PROVIDERS))
+
+
+def _ben3_session(req: Request) -> Any:
+    """An ONNX session for BEN3 on CPU; the rembg paths stay untouched."""
+    onnxruntime = importlib.import_module("onnxruntime")
+    return onnxruntime.InferenceSession(str(_weights(req, BEN3_ID)), providers=list(PROVIDERS))
 
 
 def _edge_mode(params: dict[str, Any]) -> str:
@@ -253,12 +285,119 @@ def _refine(rembg: Any, image: Image.Image, session: Any, mode: str) -> Image.Im
     return rembg.remove(image, session=session)
 
 
+def _ben3_cutout(image: Image.Image, session: Any) -> Image.Image:
+    """The BEN3 cutout: square RGB in, the mask back out as the alpha channel."""
+    rgb = image.convert("RGB")
+    width, height = rgb.size
+    small = rgb.resize((BEN3_SIZE, BEN3_SIZE))
+    array = np.asarray(small, dtype=np.float32) / 255
+    batch = np.transpose(array, (2, 0, 1))[None, ...]
+    name = session.get_inputs()[0].name
+    (mask,) = session.run(None, {name: batch})
+    gray = Image.fromarray(
+        (np.clip(np.asarray(mask, dtype=np.float32).squeeze(), 0, 1) * 255).astype(np.uint8),
+        "L",
+    )
+    cutout = rgb.copy()
+    cutout.putalpha(gray.resize((width, height)))
+    return cutout
+
+
+def _require_ffmpeg() -> str:
+    """The host ffmpeg binary, or the package-manager fix when it is missing."""
+    binary = shutil.which("ffmpeg")
+    if binary is None:
+        raise RuntimeError("ffmpeg is not on PATH; install it with your package manager")
+    return binary
+
+
+def _run_ffmpeg(args: list[str]) -> None:
+    """Run ffmpeg non-interactively; a failure names the stderr tail."""
+    binary = _require_ffmpeg()
+    done = subprocess.run(
+        [binary, "-nostdin", "-hide_banner", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        tail = done.stderr.strip().splitlines()
+        detail = tail[-1] if tail else f"ffmpeg exited {done.returncode}"
+        raise RuntimeError(f"ffmpeg exited {done.returncode}: {detail}")
+
+
+def _extract_frames(video: Path, frames_dir: Path) -> list[Path]:
+    """Every source frame as a PNG; the cutout runs per frame, not per stream."""
+    _run_ffmpeg(["-y", "-i", str(video), str(frames_dir / "frame_%04d.png")])
+    frames = sorted(frames_dir.glob("frame_*.png"))
+    if not frames:
+        raise ValueError(f"{video}: no frames extracted")
+    return frames
+
+
+def _encode_webm(frames_dir: Path, out: Path) -> None:
+    """The cut frames back into one transparent .webm with the alpha kept."""
+    _run_ffmpeg(
+        [
+            "-y",
+            "-framerate",
+            "30",
+            "-i",
+            str(frames_dir / "frame_%04d.png"),
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuva420p",
+            str(out),
+        ]
+    )
+
+
+def _video_asset(video: Path, path: Path, params: dict[str, Any], frames: int) -> dict[str, Any]:
+    """One transparent .webm record, named after the source video's stem."""
+    return {
+        "file": path.name,
+        "name": _asset_name(video.stem),
+        "kind": "video",
+        "mime": "video/webm",
+        "properties": {"frames": frames},
+        "params": {"video": str(params["video"])},
+        "seed": SEED,
+        "inputs": [str(params["video"])],
+    }
+
+
+def _run_video(req: Request) -> dict[str, Any]:
+    """Each frame through BEN3, then the alpha frames into a transparent .webm."""
+    params = dict(req.inputs)
+    video = _video(params, req)
+    frames_dir = req.out_dir / f"{video.stem}-frames"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    for stale in frames_dir.glob("frame_*.png"):
+        stale.unlink()
+    session = _ben3_session(req)
+    frames = _extract_frames(video, frames_dir)
+    for frame in frames:
+        with Image.open(frame) as shot:
+            _ben3_cutout(shot.convert("RGB"), session).save(frame)
+    out = req.out_dir / f"{video.stem}.webm"
+    _encode_webm(frames_dir, out)
+    for cut in frames_dir.glob("frame_*.png"):
+        cut.unlink()
+    with contextlib.suppress(OSError):
+        frames_dir.rmdir()
+    return {"tool": _tool(), "assets": [_video_asset(video, out, params, len(frames))]}
+
+
 def _run_cutout(req: Request) -> dict[str, Any]:
     params = dict(req.inputs)
     photo = _photo(params, req)
     mode = _edge_mode(params)
-    rembg = importlib.import_module("rembg")
-    cutout = _refine(rembg, Image.open(photo).convert("RGBA"), _session(req, mode), mode)
+    if mode == BEN3_ID:
+        cutout = _ben3_cutout(Image.open(photo).convert("RGB"), _ben3_session(req))
+    else:
+        rembg = importlib.import_module("rembg")
+        cutout = _refine(rembg, Image.open(photo).convert("RGBA"), _session(req, mode), mode)
     stem = photo.stem
     cutout_path = req.out_dir / f"{stem}.png"
     checkerboard_path = req.out_dir / f"{stem}-checkerboard.png"
@@ -287,6 +426,8 @@ def _run_paper(req: Request) -> dict[str, Any]:
 def run(req: Request) -> dict[str, Any]:
     if _capability(req) == "paper":
         return _run_paper(req)
+    if _capability(req) == "video":
+        return _run_video(req)
     return _run_cutout(req)
 
 
@@ -314,8 +455,46 @@ def _is_flat(extrema: Any) -> bool:
     return all(low == high for low, high in bands)
 
 
+def _verify_video(path: Path) -> dict[str, Any]:
+    """The .webm exists, carries the video suffix, and is not empty."""
+    size = path.stat().st_size if path.is_file() else 0
+    passed = path.suffix == ".webm" and size > 0
+    return {
+        "file": path.name,
+        "passed": passed,
+        "metrics": {"suffix": path.suffix, "bytes": size},
+        "thresholds": {"suffix": ".webm"},
+        "verifier": "stat",
+    }
+
+
+def _ben3_fidelity(path: Path) -> dict[str, Any]:
+    """Graded alpha, not a flat mask: semi-transparent hair plus clear corners."""
+    with Image.open(path) as image:
+        width, height = image.size
+        alpha = image.getchannel("A").copy()
+        total = width * height
+        histogram = alpha.histogram()
+        semi = sum(histogram[1:255])
+        share = semi / total if total else 0
+        corners = [
+            alpha.getpixel((0, 0)),
+            alpha.getpixel((width - 1, 0)),
+            alpha.getpixel((0, height - 1)),
+            alpha.getpixel((width - 1, height - 1)),
+        ]
+    clear = all(value == 0 for value in corners)
+    return {
+        "passed": bool(share > BEN3_SEMI_SHARE and clear),
+        "metrics": {"semi_share": share, "corners": corners},
+        "thresholds": {"semi_share": f">{BEN3_SEMI_SHARE}", "corners": [0, 0, 0, 0]},
+    }
+
+
 def _verify_asset(req: Request, path: Path) -> dict[str, Any]:
     """The PNG opens, is a PNG, and carries the mode its role demands."""
+    if _capability(req) == "video":
+        return _verify_video(path)
     expected = _expected_mode(req, path)
     thresholds: dict[str, Any] = {"mode": expected}
     try:
@@ -336,10 +515,17 @@ def _verify_asset(req: Request, path: Path) -> dict[str, Any]:
         flat = _is_flat(image.getextrema())
     thresholds["flat"] = False
     passed = path.suffix == ".png" and mode == expected and not flat
+    metrics: dict[str, Any] = {"mode": mode, "width": width, "height": height, "flat": flat}
+    edge = str(dict(req.inputs).get("edge-mode") or DEFAULT_EDGE_MODE)
+    if passed and edge == BEN3_ID and expected == "RGBA":
+        fidelity = _ben3_fidelity(path)
+        passed = bool(fidelity["passed"])
+        metrics.update(fidelity["metrics"])
+        thresholds.update(fidelity["thresholds"])
     return {
         "file": path.name,
         "passed": passed,
-        "metrics": {"mode": mode, "width": width, "height": height, "flat": flat},
+        "metrics": metrics,
         "thresholds": thresholds,
         "verifier": "pillow",
     }
@@ -350,8 +536,50 @@ def verify(req: Request) -> dict[str, Any]:
     return {"assets": [_verify_asset(req, path) for path in req.assets]}
 
 
+def _webm_size(path: Path) -> tuple[int, int]:
+    """The .webm's frame size from ffprobe; the video preview schema needs it."""
+    probe = shutil.which("ffprobe")
+    if probe is None:
+        raise RuntimeError("ffprobe is not on PATH; install it with your package manager")
+    done = subprocess.run(
+        [
+            probe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"ffprobe exited {done.returncode}: {done.stderr.strip()}")
+    streams = json.loads(done.stdout).get("streams", [])
+    if not streams:
+        raise ValueError(f"{path.name}: no video stream to preview")
+    return int(streams[0]["width"]), int(streams[0]["height"])
+
+
 def _preview_data(path: Path, name: str, prompt: str) -> dict[str, Any]:
-    """The image schema's fields, measured from the PNG itself."""
+    """The preview schema's fields, measured from the PNG or the .webm itself."""
+    if path.suffix == ".webm":
+        width, height = _webm_size(path)
+        return {
+            "preview": 1,
+            "kind": "video",
+            "summary": f"{name} · {width}×{height}"[:160],
+            "name": name,
+            "prompt": prompt,
+            "seed": SEED,
+            "width": width,
+            "height": height,
+        }
     width, height = _size(path)
     return {
         "preview": 1,
@@ -371,6 +599,10 @@ def _preview_source(req: Request, params: dict[str, Any]) -> tuple[str, str]:
         plate = params.get("plate")
         stem = Path(str(plate)).stem if plate else ""
         return stem, f"clean paper of {stem}" if stem else "clean paper"
+    if _capability(req) == "video":
+        video = params.get("video")
+        stem = Path(str(video)).stem if video else ""
+        return stem, f"cutout of {stem}" if stem else "cutout"
     photo = params.get("photo")
     stem = Path(str(photo)).stem if photo else ""
     return stem, f"cutout of {stem}" if stem else "cutout"
@@ -496,11 +728,59 @@ def _doctor_birefnet(req: Request) -> dict[str, Any]:
     return _check("birefnet-weights", True, f"{BIREFNET_ID} {size} B, size verified")
 
 
+def _doctor_ffmpeg() -> dict[str, Any]:
+    """The host ffmpeg binary the video path shells out to for frames and webm."""
+    binary = shutil.which("ffmpeg")
+    if binary is None:
+        return _check(
+            "ffmpeg",
+            False,
+            "ffmpeg: not on PATH",
+            "install ffmpeg with your package manager",
+        )
+    return _check("ffmpeg", True, f"ffmpeg at {binary}")
+
+
+def _doctor_ben3(req: Request) -> dict[str, Any]:
+    """ben3.onnx exists at the manifest's size and sha256."""
+    model = _manifest_model(BEN3_ID)
+    want = str(model["sha256"])
+    want_bytes = int(model["bytes"])
+    try:
+        path = _weights(req, BEN3_ID)
+    except KeyError:
+        return _check("ben3-weights", False, f"{BEN3_ID}: not in this request", PULL_FIX)
+    if not path.is_file():
+        return _check("ben3-weights", False, f"{BEN3_ID}: missing at {path}", PULL_FIX)
+    size = path.stat().st_size
+    if size != want_bytes:
+        return _check(
+            "ben3-weights",
+            False,
+            f"{BEN3_ID}: {size} bytes, manifest says {want_bytes}",
+            PULL_FIX,
+        )
+    got = _sha256(path)
+    if got != want:
+        return _check(
+            "ben3-weights",
+            False,
+            f"{BEN3_ID}: sha256 {got[:12]}…, manifest says {want[:12]}…",
+            PULL_FIX,
+        )
+    return _check("ben3-weights", True, f"{BEN3_ID} {size} B, sha256 verified")
+
+
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     checks = [_doctor_imports(req.depth), _doctor_weights(req)]
-    if _edge_mode(dict(req.inputs)) == "birefnet":
+    if _capability(req) == "video":
+        checks.append(_doctor_ffmpeg())
+        checks.append(_doctor_ben3(req))
+    elif _edge_mode(dict(req.inputs)) == "birefnet":
         checks.append(_doctor_birefnet(req))
+    elif _edge_mode(dict(req.inputs)) == BEN3_ID:
+        checks.append(_doctor_ben3(req))
     return {"checks": checks}
 
 
