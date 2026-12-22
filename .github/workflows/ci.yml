@@ -68,6 +68,15 @@ jobs:
           # setup-uv exports UV_PYTHON (3.12) for the root; each package pins
           # its own interpreter (voicestudio needs 3.11), so drop it here.
           unset UV_PYTHON
+          # Temporary exception, expires 2027-01-05 (the audit cuts again then).
+          # CVE-2026-137940 (Pillow): ImageMath integer division crash, no fixed
+          # release after 13.0.0; no package calls ImageMath.
+          # CVE-2026-145808 (transformers): `transformers serve` model-pin
+          # bypass; moss never runs `serve`. Remove once moss pins >=5.25.0.
+          ignores=()
+          if [ "$(date -u +%Y%m%d)" -lt 20270105 ]; then
+            ignores=(--ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808)
+          fi
           for f in packages/*/pyproject.toml; do
             [ -e "$f" ] || continue
             p=$(dirname "$f")
@@ -75,7 +84,7 @@ jobs:
             uv lock --check --project "$p"
             echo "== ${p}: pip-audit =="
             uv export --frozen --no-hashes --format requirements-txt --project "$p" > req.txt
-            uvx pip-audit --disable-pip --no-deps --strict -r req.txt
+            uvx pip-audit --disable-pip --no-deps --strict "${ignores[@]}" -r req.txt
           done
 
       # The lab quality gate, single definition in UniverLab/workflows, run
