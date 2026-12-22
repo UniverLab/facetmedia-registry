@@ -1,4 +1,4 @@
-"""The linkedin-member package runner: post to the owner's personal LinkedIn profile.
+"""The linkedin-member package runner: post or reshare on the owner's profile.
 
 Six verbs on the runner SDK. ``dry-run`` sends nothing: it checks the text
 against LinkedIn's 3 000-character limit and every image against the
@@ -11,7 +11,8 @@ LinkedIn refuses the read-back as forbidden the receipt keeps the URN and
 public URL with state ``unknown`` and a warning. ``verify`` reads the created
 post back and passes when LinkedIn returns it with matching text and media
 count, or reports ``unknown`` with a warning when read-back is forbidden; the
-read-back needs no piece, so ``verify`` never requires ``inputs``.
+post read-back needs no piece, so post ``verify`` never requires ``inputs``,
+while reshare ``verify`` needs the run ``inputs`` for its ``target``.
 ``preview`` writes the post schema's preview beside the receipt. ``doctor``
 checks the stored secrets (with ``refresh-token`` optional) at ``quick`` and
 reads ``/v2/userinfo`` at ``full``. ``auth`` runs the OAuth sign-in and
@@ -33,6 +34,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import linkedin_member_client
+import reshare
 from facet_runner_sdk import Request, Runner, announce_url, renew_secret, secret
 from linkedin_member_client import LinkedInError
 
@@ -360,8 +362,29 @@ def _is_forbidden_detail(detail: str) -> bool:
     return "403" in detail or ACCESS_DENIED_MARK in detail or "status 403" in detail
 
 
+def _dry_run_reshare(req: Request) -> dict[str, Any]:
+    inputs = _inputs(req)
+    target = reshare.normalize_target(inputs.get("target"))
+    commentary = reshare.optional_commentary(inputs)
+    rendered = reshare.dry_run_entry(commentary, TEXT_LIMIT, UNREAD_ACCOUNT)
+    member_id = _optional_secret("member-id")
+    who = f"urn:li:person:{member_id}" if member_id else "the signed-in member's personal profile"
+    group = [
+        f"reshares {target} as {who} on the owner's personal LinkedIn profile as PUBLIC",
+        NO_DRAFTS,
+        NO_RESEND,
+        *_dry_missing(),
+        "uses the documented text limit; the dry run makes no network call",
+    ]
+    return {"posts": [rendered], "warnings": group}
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if req.capability == reshare.CAP_RESHARE:
+        return _dry_run_reshare(req)
+    if req.capability != reshare.CAP_POST:
+        raise ValueError(f"unknown capability: {req.capability}")
     inputs = _inputs(req)
     text = _text(inputs)
     images = _images(req, inputs)
@@ -539,8 +562,71 @@ def _read_back_after_create(access: str, post_id: str) -> tuple[str, list[str]]:
         raise ValueError(f"the post read-back failed: {detail}") from exc
 
 
+def _read_back_reshare(access: str, post_id: str, target: str) -> tuple[str, list[str]]:
+    """Read back a created reshare and assert its reshareContext.parent matches."""
+    try:
+        outcome, _ = _with_token(
+            lambda tok: linkedin_member_client.get_post(tok, post_id), access=access
+        )
+    except ValueError as exc:
+        detail = str(exc)
+        if REAUTH_MSG in detail or "token refresh failed" in detail:
+            raise
+        if _is_forbidden_detail(detail):
+            return (
+                "unknown",
+                [
+                    f"read-back forbidden ({detail}): "
+                    f"reshare {post_id} was created, state is unknown"
+                ],
+            )
+        raise ValueError(f"the reshare read-back failed: {detail}") from exc
+    if not isinstance(outcome, dict):
+        raise ValueError("the reshare read back no record")
+    reshare.assert_parent(outcome, target)
+    return "published", []
+
+
+def _run_reshare(req: Request) -> dict[str, Any]:
+    inputs = _inputs(req)
+    target = reshare.normalize_target(inputs.get("target"))
+    commentary = reshare.optional_commentary(inputs)
+    if commentary is not None and len(commentary) > TEXT_LIMIT:
+        raise ValueError(
+            f"the commentary is {len(commentary)} characters, over the {TEXT_LIMIT} limit"
+        )
+    member_id = _stored("member-id")
+    author = f"urn:li:person:{member_id}"
+    account, access = _account(member_id)
+    body = reshare.reshare_body(author, target, commentary)
+    try:
+        post_id, access = _with_token(
+            lambda tok: linkedin_member_client.create_post(tok, body),
+            access=access,
+        )
+    except ValueError as exc:
+        if REAUTH_MSG in str(exc):
+            raise
+        raise ValueError(f"the reshare was refused: {exc}") from exc
+    state, read_warnings = _read_back_reshare(access, post_id, target)
+    post: dict[str, Any] = {
+        "network": NETWORK,
+        "account": account,
+        "state": state,
+        "posts": [{"id": post_id, "url": _public_url(post_id)}],
+        "cost": None,
+    }
+    if read_warnings:
+        post["warnings"] = read_warnings
+    return {"tool": _tool(), "post": post}
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == reshare.CAP_RESHARE:
+        return _run_reshare(req)
+    if req.capability != reshare.CAP_POST:
+        raise ValueError(f"unknown capability: {req.capability}")
     inputs = _inputs(req)
     text = _text(inputs)
     if len(text) > TEXT_LIMIT:
@@ -612,16 +698,47 @@ def _check_text(inputs: Mapping[str, Any], post: Mapping[str, Any]) -> None:
         raise ValueError("the post read back another text")
 
 
-@runner.verb("verify")
-def verify(req: Request) -> dict[str, Any]:
-    """Read the created post back; the read-back needs no piece."""
-    refs = req.post.get("posts")
+def _receipt_post_id(post: Mapping[str, Any]) -> str:
+    refs = post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
     first = refs[0]
     if not isinstance(first, dict) or not isinstance(first.get("id"), str):
         raise ValueError("the receipt names no Post ID")
-    post_id = str(first["id"])
+    return str(first["id"])
+
+
+def _verify_reshare(req: Request) -> dict[str, Any]:
+    post_id = _receipt_post_id(req.post)
+    target = reshare.normalize_target(req.inputs.get("target"))
+    try:
+        outcome, _ = _with_token(lambda token: linkedin_member_client.get_post(token, post_id))
+    except ValueError as exc:
+        detail = str(exc)
+        if REAUTH_MSG in detail or "token refresh failed" in detail:
+            raise
+        if not _is_forbidden_detail(detail):
+            raise
+        return {
+            "state": "unknown",
+            "media": [],
+            "warnings": [f"read-back forbidden ({detail}): reshare {post_id} state is unknown"],
+        }
+    if not isinstance(outcome, dict):
+        raise ValueError("the reshare read back no record")
+    reshare.assert_parent(outcome, target)
+    reshare.check_commentary(req.inputs, outcome)
+    return {"state": "published", "media": []}
+
+
+@runner.verb("verify")
+def verify(req: Request) -> dict[str, Any]:
+    """Read the created post back; post needs no piece, reshare needs its inputs."""
+    if req.capability == reshare.CAP_RESHARE:
+        return _verify_reshare(req)
+    if req.capability != reshare.CAP_POST:
+        raise ValueError(f"unknown capability: {req.capability}")
+    post_id = _receipt_post_id(req.post)
     try:
         outcome, _ = _with_token(lambda token: linkedin_member_client.get_post(token, post_id))
     except ValueError as exc:
@@ -642,19 +759,45 @@ def verify(req: Request) -> dict[str, Any]:
     return {"state": "published", "media": media}
 
 
-@runner.verb("preview")
-def preview(req: Request) -> dict[str, Any]:
-    if not req.assets:
-        raise ValueError("preview needs the receipt")
-    receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))
-    inputs = _inputs(req)
-    text = _text(inputs)
+def _receipt_url(receipt: Mapping[str, Any]) -> str:
     refs = receipt.get("posts")
     if not isinstance(refs, list) or not refs or not isinstance(refs[0], dict):
         raise ValueError("the receipt holds no post")
     url = refs[0].get("url")
     if not isinstance(url, str):
         raise ValueError("the receipt names no url")
+    return url
+
+
+def _preview_reshare(req: Request, receipt: Mapping[str, Any], url: str) -> dict[str, Any]:
+    inputs = _inputs(req)
+    target = reshare.normalize_target(inputs.get("target"))
+    commentary = reshare.optional_commentary(inputs)
+    data = reshare.preview_payload(
+        receipt,
+        target,
+        commentary,
+        url,
+        network=str(receipt.get("network", NETWORK)),
+        no_drafts=NO_DRAFTS,
+    )
+    name = f"{req.assets[0].name}.preview.json"
+    (req.out_dir / name).write_text(json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n")
+    return {"assets": [{"file": name}]}
+
+
+@runner.verb("preview")
+def preview(req: Request) -> dict[str, Any]:
+    if req.capability not in (reshare.CAP_POST, reshare.CAP_RESHARE):
+        raise ValueError(f"unknown capability: {req.capability}")
+    if not req.assets:
+        raise ValueError("preview needs the receipt")
+    receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))
+    url = _receipt_url(receipt)
+    if req.capability == reshare.CAP_RESHARE:
+        return _preview_reshare(req, receipt, url)
+    inputs = _inputs(req)
+    text = _text(inputs)
     images = _images(req, inputs)
     video = _video(req, inputs)
     _check_media_inputs(images, video)

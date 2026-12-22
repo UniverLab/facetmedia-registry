@@ -1,0 +1,7 @@
+# Reshare a LinkedIn post with optional commentary from the owner's personal profile.
+# Dry-run only: facet run reshare.toml --dry-run sends nothing and touches no network.
+capability = "linkedin-member.reshare"
+
+[inputs]
+target = "urn:li:share:x"
+commentary = "Apuntes del laboratorio sobre esta publicación. #taller"
