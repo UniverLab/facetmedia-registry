@@ -351,8 +351,8 @@ def test_reframe_inputs_schema() -> None:
 
 def test_index_and_root_readme_list_video_ops() -> None:
     names = [entry["name"] for entry in INDEX["packages"]]
-    assert names.index("video-ops") == len(names) - 17
-    assert names[-1] == "audio-separator"
+    assert names.index("video-ops") == len(names) - 18
+    assert names[-1] == "senko"
     rows = [
         line
         for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
