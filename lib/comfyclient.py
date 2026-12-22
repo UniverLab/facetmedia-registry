@@ -466,13 +466,15 @@ FLUX_CAPPED_FIX = (
 
 
 def doctor_licenses(manifest: dict[str, Any], capped_fix: str | None = None) -> dict[str, Any]:
-    """Every model id with its license tier; a capped row fails closed.
+    """Every capped model id with its license tier, as information.
 
     A model with ``commercial_use`` false (the FLUX Kommunity rows, capped
-    at US$5M/yr revenue) fails the check with the cap as its fix, so a
-    capped weight is never mistaken for an uncapped one. The uncapped
-    Apache-2.0 rows pass beside it. ``capped_fix`` replaces the FLUX fix
-    text for a package whose capped tier is another license.
+    at US$5M/yr revenue) is named in the detail with the cap, so a capped
+    weight is never mistaken for an uncapped one, but the check passes: a
+    cap says what the produced asset may be used for, not that this machine
+    cannot run. Refusing to use a model whose licence is not accepted is the
+    per-piece gate's job in ``facet run``. ``capped_fix`` replaces the FLUX
+    cap text for a package whose capped tier is another license.
     """
     models = manifest.get("models")
     rows = [model for model in models if isinstance(models, list) and isinstance(model, dict)]
@@ -484,7 +486,7 @@ def doctor_licenses(manifest: dict[str, Any], capped_fix: str | None = None) -> 
     detail = f"{allowed} of {len(rows)} models allow commercial use"
     detail += f"; capped: {', '.join(capped)} ({', '.join(tiers)})"
     fix = capped_fix if capped_fix is not None else FLUX_CAPPED_FIX
-    return check("licenses", False, detail, fix)
+    return check("licenses", True, f"{detail}. {fix}")
 
 
 def doctor_checkout(manifest: dict[str, Any], pull_fix: str) -> dict[str, Any]:

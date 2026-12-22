@@ -348,13 +348,14 @@ def test_doctor_licenses_lists_each_model_id_with_its_tier() -> None:
     }
     verdict = comfyclient.doctor_licenses(manifest)
     assert verdict["name"] == "licenses"
-    assert verdict["ok"] is False
+    # A cap is information: the check passes and says what the cap is.
+    assert verdict["ok"] is True
     assert "flux3-klein-unet" in verdict["detail"]
     assert "flux3-klein-vae" in verdict["detail"]
     assert "FLUX-Kommunity-NC" in verdict["detail"]
-    # The capped row fails closed with the revenue cap as its fix.
-    assert "$5M" in verdict["fix"]
-    assert "flux2-klein-4b" in verdict["fix"]
+    assert "$5M" in verdict["detail"]
+    assert "flux2-klein-4b" in verdict["detail"]
+    assert verdict["fix"] == ""
     assert "flux2-klein-unet" not in verdict["detail"]
 
 
@@ -363,10 +364,10 @@ def test_doctor_licenses_takes_the_package_capped_fix() -> None:
         "models": [{"id": "ltx25-unet", "spdx": "LTX-2.x-Community", "commercial_use": False}]
     }
     default = comfyclient.doctor_licenses(manifest)
-    assert "$5M" in default["fix"]
+    assert "$5M" in default["detail"]
     verdict = comfyclient.doctor_licenses(manifest, capped_fix="cap is US$10M/yr")
-    assert verdict["ok"] is False
-    assert verdict["fix"] == "cap is US$10M/yr"
+    assert verdict["ok"] is True
+    assert "cap is US$10M/yr" in verdict["detail"]
     assert "ltx25-unet" in verdict["detail"]
 
 

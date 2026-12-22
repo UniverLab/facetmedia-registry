@@ -978,8 +978,8 @@ def test_a_custom_flow_runs_like_the_package_flow(tmp_path: Path) -> None:
         process.wait(timeout=10)
 
 
-def test_doctor_fails_closed_on_the_ltx_tier(tmp_path: Path) -> None:
-    """The LTX-2.x rows are capped at US$10M/yr: the licenses check fails and names that cap."""
+def test_doctor_names_the_ltx_cap_without_failing(tmp_path: Path) -> None:
+    """The LTX-2.x rows are capped at US$10M/yr: the licenses check passes and names that cap."""
     home = tmp_path / "home"
     stub_dir = _stub_sdk(tmp_path)
     out = tmp_path / "out"
@@ -993,8 +993,8 @@ def test_doctor_fails_closed_on_the_ltx_tier(tmp_path: Path) -> None:
         item for item in checks if isinstance(item, dict) and item.get("name") == "licenses"
     ]
     assert len(licenses) == 1
-    assert licenses[0]["ok"] is False
+    assert licenses[0]["ok"] is True
     assert "ltx25-unet" in licenses[0]["detail"]
-    assert "US$10M/yr" in licenses[0]["fix"]
-    assert "wan22-i2v-14b" in licenses[0]["fix"]
-    assert "$5M" not in licenses[0]["fix"]
+    assert "US$10M/yr" in licenses[0]["detail"]
+    assert "wan22-i2v-14b" in licenses[0]["detail"]
+    assert "$5M" not in licenses[0]["detail"]

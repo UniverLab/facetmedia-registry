@@ -768,7 +768,7 @@ def test_extra_images_with_a_single_reference_flow_fail(tmp_path: Path) -> None:
     assert not (tmp_path / "extra-legacy-result.json").exists()
 
 
-def test_doctor_flags_the_capped_flux3_license(tmp_path: Path) -> None:
+def test_doctor_names_the_capped_flux3_license_without_failing(tmp_path: Path) -> None:
     home = tmp_path / "home"
     models = _model_files(home)
     stub_dir = _stub_sdk(tmp_path)
@@ -777,12 +777,12 @@ def test_doctor_flags_the_capped_flux3_license(tmp_path: Path) -> None:
     env = _environment(stub_dir, home, "http://127.0.0.1:1")
     verdict, _ = _call(stub_dir, "doctor", _request("doctor", out, tmp_path, models), tmp_path, env)
     licenses = next(check for check in verdict["checks"] if check["name"] == "licenses")
-    assert licenses["ok"] is False
+    assert licenses["ok"] is True
     assert "flux3-klein-unet" in licenses["detail"]
     assert "flux3-klein-vae" in licenses["detail"]
     assert "FLUX-Kommunity" in licenses["detail"]
-    assert "$5M" in licenses["fix"]
-    assert "flux2-klein-4b" in licenses["fix"]
+    assert "$5M" in licenses["detail"]
+    assert "flux2-klein-4b" in licenses["detail"]
 
 
 def _assert_klein_graph(graph_file: Path) -> None:

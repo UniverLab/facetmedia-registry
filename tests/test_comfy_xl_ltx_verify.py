@@ -103,10 +103,10 @@ def test_doctor_ltx_vram_fails_when_nvidia_smi_cannot_read(tmp_path: Path) -> No
 
 def test_doctor_names_the_ltx_cap_as_the_licence_fix(tmp_path: Path) -> None:
     licenses = _named(_doctor_checks(tmp_path, "24576"), "licenses")
-    assert licenses["ok"] is False
+    assert licenses["ok"] is True
     assert "ltx25-clip" in str(licenses["detail"])
-    assert "US$10M/yr" in str(licenses["fix"])
-    assert "wan22-i2v-14b" in str(licenses["fix"])
+    assert "US$10M/yr" in str(licenses["detail"])
+    assert "wan22-i2v-14b" in str(licenses["detail"])
 
 
 def test_an_ltx_clip_runs_verifies_and_previews_under_its_licence(tmp_path: Path) -> None:
