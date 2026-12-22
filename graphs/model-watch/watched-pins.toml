@@ -30,6 +30,13 @@ check = "https://huggingface.co/ACE-Step/ACE-Step-v1.5"
 note = "facet-managed backend, no public artifact; re-verify terms by eye"
 
 [[pin]]
+package = "acestep"
+id = "acestep-xl-dit"
+kind = "backend-gated"
+check = "https://huggingface.co/ACE-Step/ACE-Step-v1.5"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
 package = "ascii"
 id = "sometype-mono"
 kind = "github-commit"

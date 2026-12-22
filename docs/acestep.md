@@ -18,6 +18,11 @@ User-facing notes for the `acestep` package (`acestep.bed`), which composes inst
 | `bpm` | number | no | `30` to `300` | Tempo hint |
 | `key` | string | no | — | Musical key hint |
 | `time-signature` | string | no | `2/4`, `3/4`, `4/4`, `6/8` | Metre hint |
+| `tier` | string | no | `2b` (default), `xl` | Model tier; `xl` is the 4B DiT and needs >=12 GB VRAM with offload |
+
+## Tiers
+
+`acestep.bed` renders on the `2b` tier (ACE-Step 1.5 turbo) unless the piece sets `tier = "xl"`. The `xl` tier runs the 4B DiT for higher music fidelity and needs at least 12 GB of free VRAM with offload; the 8 GB lab machine cannot run it. `doctor` refuses an `xl` piece below that bar with `XL needs >=12 GB VRAM with offload; use tier 2b fallback`. Both tiers verify the same way: duration within 1 s and peak above -40 dBFS.
 
 ## Beds longer than 30 s (`target-duration`)
 

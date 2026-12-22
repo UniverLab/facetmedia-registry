@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -39,14 +40,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tiers
 from facet_runner_sdk import Request, Runner
 
 runner = Runner()
 
 #: The one capability this package serves.
 CAPABILITY = "acestep.bed"
-#: The engine model a piece composes with.
-MODEL = "acestep-v15-turbo"
 #: The loudness the bed is normalised to under narration.
 TARGET_LUFS = -16.0
 #: What verify measures with, named for the record.
@@ -174,14 +176,20 @@ def _data(answer: Any) -> Any:
     return answer.get("data") if isinstance(answer, dict) else None
 
 
-def _submit(caption: str, duration: float, sent: dict[str, Any]) -> str:
+def _submit(
+    caption: str,
+    duration: float,
+    sent: dict[str, Any],
+    tier: str | None = None,
+) -> str:
     """Queue one instrumental track; the server answers the task id that owns it."""
+    resolved = tiers.tier_of(sent) if tier is None else tiers.tier_of({"tier": tier})
     body: dict[str, Any] = {
         "prompt": caption,
         "lyrics": "[Instrumental]",
         "audio_duration": duration,
         "audio_format": "wav",
-        "model": MODEL,
+        "model": tiers.model_for(resolved),
         "task_type": "text2music",
         "thinking": False,
         "seed": sent["seed"],
@@ -189,6 +197,8 @@ def _submit(caption: str, duration: float, sent: dict[str, Any]) -> str:
         "inference_steps": sent["steps"],
         "guidance_scale": sent["guidance"],
     }
+    for flag in tiers.offload_args(resolved):
+        body[flag] = True
     if "bpm" in sent:
         body["bpm"] = sent["bpm"]
     if "key" in sent:
@@ -461,6 +471,7 @@ def _asset(
         "seed": sent["seed"],
         "steps": sent["steps"],
         "guidance": sent["guidance"],
+        "tier": sent["tier"],
     }
     if target is not None:
         params["target-duration"] = target
@@ -476,6 +487,7 @@ def _asset(
         "params": params,
         "seed": sent["seed"],
         "inputs": [],
+        "license": {"spdx": "MIT", "subject": "ACE-Step 1.5"},
     }
 
 
@@ -485,6 +497,7 @@ def _build_sent(params: dict[str, Any]) -> dict[str, Any]:
         "seed": int(params.get("seed", DEFAULT_SEED)),
         "steps": int(params.get("steps", DEFAULT_STEPS)),
         "guidance": float(params.get("guidance", DEFAULT_GUIDANCE)),
+        "tier": tiers.tier_of(params),
     }
     if params.get("bpm") is not None:
         sent["bpm"] = int(params["bpm"])
@@ -536,7 +549,7 @@ def run(req: Request) -> dict[str, Any]:
 
 def _download_asset(caption: str, duration: float, sent: dict[str, Any]) -> bytes:
     """Queue, wait and fetch one track's bytes."""
-    return _download(_poll(_submit(caption, duration, sent)))
+    return _download(_poll(_submit(caption, duration, sent, tiers.tier_of(sent))))
 
 
 def _verify_one(
@@ -762,12 +775,46 @@ def _doctor_server() -> dict[str, Any]:
     return _check("server", ok, detail, "run a piece so facet starts ACE-Step; check its log")
 
 
+def _free_vram_mib() -> int | None:
+    """The most free VRAM of any GPU in MiB, or ``None`` when unreadable."""
+    done = _nvidia_smi("--query-gpu=memory.free", "--format=csv,noheader")
+    if done is None or done.returncode != 0:
+        return None
+    sizes: list[int] = []
+    for row in done.stdout.splitlines():
+        match = re.search(r"(\d+)", row)
+        if match is not None:
+            sizes.append(int(match.group(1)))
+    return max(sizes) if sizes else None
+
+
+def _doctor_tier(inputs: dict[str, Any]) -> dict[str, Any]:
+    """The XL tier's 12 GB VRAM requirement, with offload; 2b always passes."""
+    try:
+        tier = tiers.tier_of(inputs)
+    except ValueError as exc:
+        return _check("tier", False, str(exc), "set tier to 2b or xl")
+    if tier != "xl":
+        return _check("tier", True, "tier 2b needs no extra VRAM")
+    free = _free_vram_mib()
+    need = tiers.XL_MIN_VRAM_GB
+    if free is not None and tiers.vram_ok(free, tier):
+        return _check("tier", True, f"tier xl with offload: {free} MiB free of {need} GB needed")
+    detail = (
+        f"XL needs >={need} GB VRAM with offload"
+        + (f", only {free} MiB free" if free is not None else ", free VRAM unreadable")
+        + "; use tier 2b fallback"
+    )
+    return _check("tier", False, detail, PULL_FIX)
+
+
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     checks = [
         _doctor_gpu(),
         _doctor_vram(),
         _doctor_gpu_free(),
+        _doctor_tier(dict(req.inputs)),
         _doctor_imports(),
         _doctor_checkout(),
         _doctor_models(),

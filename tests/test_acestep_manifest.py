@@ -82,9 +82,14 @@ def test_the_requirements_are_one_gpu_job() -> None:
     assert requirements["platforms"] == ["linux"]
 
 
-def test_the_two_models_are_backend_owned_and_mit() -> None:
+def test_the_package_version_is_above_the_2b_only_release() -> None:
+    parts = tuple(int(piece) for piece in str(MANIFEST["version"]).split("."))
+    assert parts > (0, 2, 0)
+
+
+def test_the_three_models_are_backend_owned_and_mit() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
-    assert set(models) == {"acestep-v15-turbo", "acestep-vae"}
+    assert set(models) == {"acestep-v15-turbo", "acestep-xl-dit", "acestep-vae"}
     for model in models.values():
         assert model["backend"] is True
         assert model["spdx"] == "MIT"
@@ -107,6 +112,7 @@ def test_the_bed_inputs_are_caption_name_and_duration() -> None:
         "bpm",
         "key",
         "time-signature",
+        "tier",
     }
     assert INPUTS["caption"]["type"] == "string"
     assert INPUTS["caption"]["required"] is True
@@ -145,6 +151,10 @@ def test_the_bed_inputs_are_caption_name_and_duration() -> None:
     assert INPUTS["time-signature"]["values"] == ["2/4", "3/4", "4/4", "6/8"]
     assert INPUTS["time-signature"]["required"] is False
     assert "default" not in INPUTS["time-signature"]
+    assert INPUTS["tier"]["type"] == "enum"
+    assert INPUTS["tier"]["values"] == ["2b", "xl"]
+    assert INPUTS["tier"]["required"] is False
+    assert INPUTS["tier"]["default"] == "2b"
 
 
 def test_the_bed_verifies_duration_and_peak() -> None:
@@ -159,6 +169,17 @@ def test_the_example_piece_is_runnable() -> None:
     inputs = data["inputs"]
     assert set(inputs) <= set(INPUTS)
     assert set(inputs) == {"caption", "name", "duration"}
+    assert re.fullmatch(INPUTS["name"]["pattern"], inputs["name"])
+    assert inputs["duration"] == MAX_DURATION
+    assert "No drums, no percussion, no bass beat, no synthesizers" in inputs["caption"]
+
+
+def test_the_xl_example_names_the_xl_tier() -> None:
+    data = tomllib.loads((PACKAGE / "examples" / "xl-bed.toml").read_text(encoding="utf-8"))
+    inputs = data["inputs"]
+    assert set(inputs) <= set(INPUTS)
+    assert inputs["tier"] == "xl"
+    assert inputs["name"] == "xl-bed"
     assert re.fullmatch(INPUTS["name"]["pattern"], inputs["name"])
     assert inputs["duration"] == MAX_DURATION
     assert "No drums, no percussion, no bass beat, no synthesizers" in inputs["caption"]

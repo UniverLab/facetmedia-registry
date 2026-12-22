@@ -11,6 +11,7 @@ sung music forever.
 
 ## When to use
 
+- XL (4B DiT) needs >=12 GB VRAM with offload; 8 GB lab cannot run it; default is 2b.
 - `acestep.bed` for a background bed under narration: one acoustic style
   named in English, at most 30 s per piece. About 50 s to render a 30 s
   track on the reference GPU.
@@ -25,8 +26,13 @@ sung music forever.
 ## Pieces
 
 One bed per piece: a `caption`, a `name` and a `duration` in seconds, with
-optional `target-duration`, `seed`, `steps`, `guidance`, `bpm`, `key` and
-`time-signature`.
+optional `target-duration`, `seed`, `steps`, `guidance`, `bpm`, `key`,
+`time-signature` and `tier`.
+
+`tier` selects the model: `2b` (the default, ACE-Step 1.5 turbo) or `xl`
+(the 4B DiT, higher fidelity, needs >=12 GB VRAM with offload; the 8 GB
+lab machine cannot run it, and `doctor` refuses it naming the `2b`
+fallback).
 
 ```toml
 [inputs]
