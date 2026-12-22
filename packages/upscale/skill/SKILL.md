@@ -1,6 +1,6 @@
 ---
 name: upscale
-description: Deterministic 2x and 4x image super-resolution with Real-ESRGAN ncnn Vulkan and Pillow; SPAN, RealPLKSR and HAT via Spandrel when torch is installed.
+description: 2x/4x image super-resolution (Real-ESRGAN ncnn Vulkan, Spandrel) and single-step 2x video super-resolution (RelayVSR X2 via ComfyUI).
 ---
 # upscale
 
@@ -22,6 +22,10 @@ on CPU when torch and spandrel are installed (`uv` in this package).
 - Use `span-x4`, `realplksr-x4` or `hat-x4` when torch and spandrel are
   installed and the matching weights are pulled. They are 4x models; a 2x
   request runs 4x and downscales with Lanczos.
+- Use `upscale.video` for single-step 2x video super-resolution with
+  RelayVSR X2 (INT8) via ComfyUI: one MP4 clip in, one MP4 at twice the
+  width and height out. `steps` and `cfg` are fixed at 1; anything else
+  fails instead of running multi-step diffusion.
 
 ## Pieces
 
@@ -52,6 +56,25 @@ Note: `realesrgan-x4plus` and `realesrgan-x4plus-anime` only have 4x
 weights. Requesting `scale = "2"` with them runs 4x first and downscales
 with Pillow Lanczos (`Image.Resampling.LANCZOS`) to exact 2x dimensions.
 
+```toml
+capability = "upscale.video"
+
+[inputs]
+video = "clip.mp4"
+name = "clip-2x"
+seed = 0
+detail = 1.0
+```
+
+- `video` (path, required): local MP4 clip resolved relative to the
+  piece file.
+- `name` (string, required, `^[a-z0-9][a-z0-9-]*$`): output asset base
+  name; writes `<name>.mp4`.
+- `seed` (integer, default `0`): sampling seed.
+- `detail` (number, default `1.0`, `0` to `1`): detail strength of the
+  single-step upscale. There are no `steps` or `cfg` inputs: the flow
+  runs `KSampler` at `steps = 1`, `cfg = 1`, `denoise = 1`.
+
 ## Judging the result
 
 `verify` checks that every output opens cleanly in Pillow, matches the
@@ -60,12 +83,22 @@ expected format, has non-blank pixel extrema, and has exact
 `schemas/preview/image.schema.json` metadata with
 `prompt = "upscale <scale>x (<model>) of <stem>"` and `seed = 0`.
 
+`upscale.video` `verify` probes each output MP4 with FFmpeg and checks
+exact 2x width and height, the source frame count, the source frame rate
+within 0.01 fps, and a decodable container. `preview` writes
+`schemas/preview/video.schema.json` metadata with
+`prompt = "upscale video 2x (relayvsr-x2) of <stem>"`. Each video asset's
+`params.backend` records `relayvsr` and its `license` record is RelayVSR
+`Apache-2.0`.
+
 `facet doctor upscale` checks the pinned zip, extracted binary and
 `models/` directory, Pillow, and the active path at `quick` depth, and runs
 a 16x16 to 64x64 Vulkan upscale at `full` depth. The `path` check reads
 `spandrel (torch X)` when the Spandrel backend is available, or
-`ncnn (spandrel unavailable: <reason>)` when it is not. Each output's
-`params.backend` records `spandrel` or `ncnn`.
+`ncnn (spandrel unavailable: <reason>)` when it is not. It also checks the
+RelayVSR weights, the Apache-2.0 license record, the ComfyUI checkout, and
+the single-step flow. Each output's `params.backend` records `spandrel`,
+`ncnn`, or `relayvsr`.
 
 ## Pitfalls
 
@@ -79,5 +112,10 @@ a 16x16 to 64x64 Vulkan upscale at `full` depth. The `path` check reads
   `realesrgan-x4plus-anime`, or a Spandrel model.
 - **Spandrel needs torch.** `span-x4`, `realplksr-x4` and `hat-x4` fail
   without torch and spandrel; the ncnn models keep working without them.
+- **Video runs on ComfyUI, one step only.** `upscale.video` starts the
+  pinned ComfyUI checkout like the `comfy-xl` package and runs
+  `flows/relayvsr-x2.json` at `steps = 1`, `cfg = 1`. Asking for any
+  other step or guidance count fails instead of quietly running
+  multi-step diffusion.
 
 Sources and licences are listed in `skill/references/sources.md`.

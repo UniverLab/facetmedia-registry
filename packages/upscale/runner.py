@@ -1,4 +1,6 @@
-"""The upscale package runner: 2x and 4x image super-resolution via Real-ESRGAN ncnn Vulkan.
+"""The upscale package runner: 2x/4x image super-resolution (ncnn Vulkan).
+
+Plus single-step RelayVSR X2 video super-resolution via ComfyUI.
 
 Four verbs on ``facet_runner_sdk``:
 - ``run``: extracts the pinned ``realesrgan-ncnn-vulkan`` release zip once beside
@@ -11,10 +13,12 @@ Four verbs on ``facet_runner_sdk``:
 - ``doctor``: ``quick`` checks zip, extracted binary, models dir, Pillow and the active
   path; ``full`` upscales a synthetic 16x16 PNG to 64x64 in a temp directory.
 
-Two paths. The realesrgan models always use the ncnn binary, with no Python ML stack.
+Three paths. The realesrgan models always use the ncnn binary, with no Python ML stack.
 The SPAN, RealPLKSR and HAT models (``spandrel_backend``) need torch and spandrel; when
 those are missing, ``run`` fails with the reason and never substitutes another model.
-Each asset's ``params.backend`` records ``ncnn`` or ``spandrel``.
+``upscale.video`` (``relayvsr_backend``) runs single-step 2x RelayVSR X2 INT8 video
+super-resolution through ComfyUI. Each asset's ``params.backend`` records ``ncnn``,
+``spandrel``, or ``relayvsr``.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import PIL
+import relayvsr_backend
 from facet_runner_sdk import Request, Runner
 from PIL import Image
 from spandrel_backend import BACKEND_MODELS, BACKEND_NAME
@@ -258,6 +263,8 @@ def _scaled(size: tuple[int, int], factor: int) -> tuple[int, int]:
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == relayvsr_backend.VIDEO_CAPABILITY:
+        return relayvsr_backend.run_video(req)
     params = dict(req.inputs)
     name, scale, model, fmt = _validate_inputs(params)
     src = _resolve_source(params, req)
@@ -351,6 +358,8 @@ def _verify_one(
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if req.capability == relayvsr_backend.VIDEO_CAPABILITY:
+        return relayvsr_backend.verify_video(req)
     params = dict(req.inputs)
     scale = int(str(params.get("scale", "4")))
     expected_fmt = str(params.get("format", "png"))
@@ -371,6 +380,8 @@ def _asset_name(stem: str) -> str:
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if req.capability == relayvsr_backend.VIDEO_CAPABILITY:
+        return relayvsr_backend.preview_video(req)
     params = dict(req.inputs)
     scale = str(params.get("scale", "4"))
     model = str(params.get("model", "realesrgan-x4plus"))
@@ -483,6 +494,12 @@ def _doctor_full(req: Request) -> dict[str, Any]:
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     checks = [_doctor_zip(req), _doctor_binary(req), _doctor_imports(), _doctor_path()]
+    try:
+        checks.extend(relayvsr_backend.doctor_checks(req))
+    except Exception as exc:
+        checks.append(
+            _check("relayvsr", False, f"RelayVSR checks unavailable: {exc}", "facet pull upscale")
+        )
     if req.depth == "full":
         checks.append(_doctor_full(req))
     return {"checks": checks}
