@@ -4,7 +4,7 @@ User-facing notes for the `linkedin-member` package (`linkedin-member.post`), wh
 
 ## Choosing between `linkedin` and `linkedin-member`
 
-- **`linkedin`** posts to a Company Page / organization account (`urn:li:organization:{id}`) and requires LinkedIn's organization permissions.
+- **`linkedin`** posts to, or reshares on, a Company Page / organization account (`urn:li:organization:{id}`) and requires LinkedIn's organization permissions.
 - **`linkedin-member`** posts to the owner's personal LinkedIn profile (`urn:li:person:{member-id}`) under their own name, using LinkedIn's self-serve **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect** products.
 
 The two packages sign in separately, each with its own entry in `facet auth login`.
