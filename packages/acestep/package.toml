@@ -1,5 +1,5 @@
 name = "acestep"
-version = "0.2.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "ace-step (ACE-Step 1.5)"
@@ -45,6 +45,13 @@ spdx = "BSD-3-Clause"
 
 [[models]]
 id = "acestep-v15-turbo"
+backend = true
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "acestep-xl-dit"
 backend = true
 spdx = "MIT"
 commercial_use = true
@@ -123,6 +130,13 @@ type = "enum"
 values = ["2/4", "3/4", "4/4", "6/8"]
 required = false
 description = "Metre (2/4, 3/4, 4/4 or 6/8); omitting it keeps the server default."
+
+[capabilities.bed.inputs.tier]
+type = "enum"
+values = ["2b", "xl"]
+required = false
+default = "2b"
+description = "Model tier: 2b (default, ACE-Step 1.5 turbo) or xl (4B DiT, needs at least 12 GB VRAM with offload)."
 
 [capabilities.bed.verify]
 thresholds = { duration_tolerance_s = 1.0, peak_dbfs_min = -40.0 }

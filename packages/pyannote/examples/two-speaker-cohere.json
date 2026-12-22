@@ -1,0 +1,41 @@
+{
+  "duration_s": 2.0,
+  "language": "es",
+  "model": "nano",
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 1.0,
+      "text": "hola mundo",
+      "words": [
+        {
+          "start_s": 0.0,
+          "end_s": 0.5,
+          "word": "hola"
+        },
+        {
+          "start_s": 0.5,
+          "end_s": 1.0,
+          "word": "mundo"
+        }
+      ]
+    },
+    {
+      "start_s": 1.0,
+      "end_s": 2.0,
+      "text": "adiós luna",
+      "words": [
+        {
+          "start_s": 1.0,
+          "end_s": 1.5,
+          "word": "adiós"
+        },
+        {
+          "start_s": 1.5,
+          "end_s": 2.0,
+          "word": "luna"
+        }
+      ]
+    }
+  ]
+}

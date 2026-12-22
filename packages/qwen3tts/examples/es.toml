@@ -1,0 +1,9 @@
+capability = "qwen3tts.speak"
+
+[inputs]
+voice = "Serena"
+language = "es"
+
+[[inputs.clip]]
+name = "bienvenida"
+text = "Bienvenidos al laboratorio. Hoy probamos una voz nueva en español, clara y cercana."

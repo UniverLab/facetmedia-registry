@@ -30,6 +30,13 @@ check = "https://huggingface.co/ACE-Step/ACE-Step-v1.5"
 note = "facet-managed backend, no public artifact; re-verify terms by eye"
 
 [[pin]]
+package = "acestep"
+id = "acestep-xl-dit"
+kind = "backend-gated"
+check = "https://huggingface.co/ACE-Step/ACE-Step-v1.5"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
 package = "ascii"
 id = "sometype-mono"
 kind = "github-commit"
@@ -355,6 +362,46 @@ revision = "536b0662742c02347bc0e980a01041f333bce120"
 check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
 
 [[pin]]
+package = "qwen3tts"
+id = "qwen3tts-0.6b-customvoice"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+revision = "85e237c12c027371202489a0ec509ded67b5e4b5"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+
+[[pin]]
+package = "qwen3tts"
+id = "qwen3tts-0.6b-base"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+revision = "5d83992436eae1d760afd27aff78a71d676296fc"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+
+[[pin]]
+package = "qwen3tts"
+id = "qwen3tts-1.7b-customvoice"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+revision = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+
+[[pin]]
+package = "qwen3tts"
+id = "qwen3tts-1.7b-base"
+kind = "hf-revision"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+revision = "fd4b254389122332181a7c3db7f27e918eec64e3"
+check = "https://huggingface.co/api/models/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+
+[[pin]]
+package = "qwen3tts"
+id = "faster-whisper-small-qwen3tts"
+kind = "hf-revision"
+hf_repo = "Systran/faster-whisper-small"
+revision = "536b0662742c02347bc0e980a01041f333bce120"
+check = "https://huggingface.co/api/models/Systran/faster-whisper-small"
+
+[[pin]]
 package = "lavasr"
 id = "lavasr-v2"
 kind = "hf-revision"
@@ -640,3 +687,90 @@ revision = "792518b9d4dfe9793891712677de25e554f948c6"
 url = "https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/792518b9d4dfe9793891712677de25e554f948c6/model.onnx"
 sha256 = "a548a1f3307250766bef50b174026b3cfa39a695bc1e42ec131c14fe82797ffd"
 check = "https://huggingface.co/api/models/PinkPixel/birefnet-hr-matting-onnx"
+
+[[pin]]
+package = "audio-separator"
+id = "bs-ckpt"
+kind = "github-release"
+repo = "TRvlvr/model_repo"
+tag = "all_public_uvr_models"
+url = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+sha256 = "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa"
+check = "https://api.github.com/repos/TRvlvr/model_repo/releases/latest"
+
+[[pin]]
+package = "audio-separator"
+id = "bs-yaml"
+kind = "github-commit"
+repo = "TRvlvr/application_data"
+ref = "main"
+url = "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/model_bs_roformer_ep_317_sdr_12.9755.yaml"
+sha256 = "2bfdd16c656bd9519aba757cc4f8834b7ede675eb1e00ec4772d74ae1c41af7f"
+check = "https://api.github.com/repos/TRvlvr/application_data/commits?path=mdx_model_data/mdx_c_configs&per_page=5"
+
+[[pin]]
+package = "audio-separator"
+id = "mel-ckpt"
+kind = "github-release"
+repo = "TRvlvr/model_repo"
+tag = "all_public_uvr_models"
+url = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_mel_band_roformer_ep_3005_sdr_11.4360.ckpt"
+sha256 = "21b9d0958e35b8ebfbe2afe69bbd5444e5ffe2f5d80ae0d583b833d2f3c0d139"
+check = "https://api.github.com/repos/TRvlvr/model_repo/releases/latest"
+
+[[pin]]
+package = "audio-separator"
+id = "mel-yaml"
+kind = "github-commit"
+repo = "TRvlvr/application_data"
+ref = "main"
+url = "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/model_mel_band_roformer_ep_3005_sdr_11.4360.yaml"
+sha256 = "d9b083b48dfdd0bd10f8a29a9c18777b0419496d938827f48a1db31bf0193aa3"
+check = "https://api.github.com/repos/TRvlvr/application_data/commits?path=mdx_model_data/mdx_c_configs&per_page=5"
+
+[[pin]]
+package = "audio-separator"
+id = "h4-yaml"
+kind = "github-commit"
+repo = "facebookresearch/demucs"
+ref = "main"
+url = "https://raw.githubusercontent.com/facebookresearch/demucs/main/demucs/remote/htdemucs.yaml"
+sha256 = "239c445d0b14454d541ad8bd9bb271c9e536d267e8a4625208744cbb2e7bb66c"
+check = "https://api.github.com/repos/facebookresearch/demucs/commits?path=demucs/remote&per_page=5"
+
+[[pin]]
+package = "audio-separator"
+id = "h4-th"
+kind = "github-commit"
+repo = "facebookresearch/demucs"
+ref = "main"
+url = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th"
+sha256 = "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4"
+check = "https://api.github.com/repos/facebookresearch/demucs/commits?path=demucs/remote&per_page=5"
+
+[[pin]]
+package = "audio-separator"
+id = "h6-yaml"
+kind = "github-commit"
+repo = "facebookresearch/demucs"
+ref = "main"
+url = "https://raw.githubusercontent.com/facebookresearch/demucs/main/demucs/remote/htdemucs_6s.yaml"
+sha256 = "207405151270af8fd81c2373c25d27950916682ac91dca7884a11ce13dad6f58"
+check = "https://api.github.com/repos/facebookresearch/demucs/commits?path=demucs/remote&per_page=5"
+
+[[pin]]
+package = "audio-separator"
+id = "h6-th"
+kind = "github-commit"
+repo = "facebookresearch/demucs"
+ref = "main"
+url = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"
+sha256 = "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd"
+check = "https://api.github.com/repos/facebookresearch/demucs/commits?path=demucs/remote&per_page=5"
+
+[[pin]]
+package = "pyannote"
+id = "pyannote-speaker-diarization-community-1"
+kind = "backend-gated"
+check = "https://huggingface.co/pyannote/speaker-diarization-community-1"
+note = "gated community diarization model, requires acceptance; re-verify terms by eye"

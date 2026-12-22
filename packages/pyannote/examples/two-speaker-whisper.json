@@ -1,0 +1,50 @@
+{
+  "duration_s": 2.0,
+  "language": "es",
+  "language_probability": 1.0,
+  "model": "small",
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 1.0,
+      "text": "hola mundo",
+      "avg_logprob": -0.1,
+      "no_speech_prob": 0.01,
+      "words": [
+        {
+          "start_s": 0.0,
+          "end_s": 0.5,
+          "word": "hola",
+          "probability": 0.99
+        },
+        {
+          "start_s": 0.5,
+          "end_s": 1.0,
+          "word": "mundo",
+          "probability": 0.98
+        }
+      ]
+    },
+    {
+      "start_s": 1.0,
+      "end_s": 2.0,
+      "text": "adiós luna",
+      "avg_logprob": -0.1,
+      "no_speech_prob": 0.01,
+      "words": [
+        {
+          "start_s": 1.0,
+          "end_s": 1.5,
+          "word": "adiós",
+          "probability": 0.99
+        },
+        {
+          "start_s": 1.5,
+          "end_s": 2.0,
+          "word": "luna",
+          "probability": 0.97
+        }
+      ]
+    }
+  ]
+}

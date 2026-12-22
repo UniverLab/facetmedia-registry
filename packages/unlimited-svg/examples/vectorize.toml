@@ -1,0 +1,6 @@
+# A complex diagram raster semantically vectorized into an editable SVG.
+capability = "unlimited-svg.vectorize"
+
+[inputs]
+image = "diagram.png"
+name = "diagram"

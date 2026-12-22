@@ -1,5 +1,5 @@
 name = "x"
-version = "0.2.5"
+version = "0.3.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "X Corp · X API v2"
@@ -103,4 +103,24 @@ required = true
 description = "The image's alt text; an image without alt text is refused."
 
 [capabilities.post.preview]
+viewer = "post"
+
+[capabilities.repost]
+summary = "Repost a post by id or URL, plain or as a quote with a comment — the cost shown before the send."
+kind = "post"
+outward = true
+
+[capabilities.repost.i18n.es]
+summary = "Republica un post por id o URL, directo o citado con un comentario — con el coste antes del envío."
+
+[capabilities.repost.inputs.target]
+type = "string"
+required = true
+description = "The target post's id or its x.com / twitter.com URL."
+
+[capabilities.repost.inputs.comment]
+type = "string"
+description = "Optional comment of at most 280 weighted characters; absent means a plain repost, present means a quote."
+
+[capabilities.repost.preview]
 viewer = "post"

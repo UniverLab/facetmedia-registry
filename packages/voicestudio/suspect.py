@@ -24,6 +24,8 @@ Requires: stdlib, ``textnorm`` (``facet_lib`` at pull time).
 
 from __future__ import annotations
 
+import contextlib
+import json
 import re
 import unicodedata
 from pathlib import Path
@@ -33,6 +35,51 @@ from facet_lib import textnorm  # noqa: E402
 
 #: What an unmatched text word reports when its block heard nothing.
 NOTHING_HEARD = "(nada)"
+#: A suspect clip's kept take, beside the delivered WAVs, marked not accepted.
+SUSPECT_SUFFIX = ".suspect.wav"
+
+#: One-syllable unstressed function words per language: articles,
+#: prepositions, conjunctions and clitic pronouns. A word from this set
+#: that both listeners omit, hearing nothing in its place, is a warning
+#: (the clip passes and lists it), never a suspect word. The same word
+#: replaced by another, or any content word missed by both, stays suspect.
+UNSTRESSED: dict[str, frozenset[str]] = {
+    "es": frozenset(
+        {
+            "el",
+            "la",
+            "lo",
+            "los",
+            "las",
+            "un",
+            "una",
+            "y",
+            "e",
+            "o",
+            "u",
+            "a",
+            "al",
+            "del",
+            "de",
+            "en",
+            "con",
+            "por",
+            "sin",
+            "tras",
+            "se",
+            "me",
+            "te",
+            "le",
+            "les",
+            "nos",
+            "os",
+            "mi",
+            "tu",
+            "su",
+            "sus",
+        }
+    ),
+}
 #: The largest digit ``fold_word`` spells as its Spanish word (0 to 10).
 _MAX_SPELLED_DIGIT = 10
 
@@ -120,6 +167,7 @@ class Hearing(NamedTuple):
     transcript: str  # small's transcript; the record and the WER use it
     score: float
     suspects: list[dict[str, Any]]
+    warnings: list[dict[str, Any]] = []
 
 
 def transcribe(model: Any, path: Path, language: str) -> str:
@@ -189,3 +237,122 @@ def suspect_words(
             }
         )
     return suspects
+
+
+def split_misses(
+    found: list[dict[str, Any]], language: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition both-missed words into suspects and warnings, in order.
+
+    A miss is a warning when its folded word is one of the language's
+    unstressed function words and both listeners heard nothing in its
+    place; a replaced function word, or any missed content word, stays
+    suspect. Unknown languages warn nothing: every miss stays suspect.
+    """
+    allowed = UNSTRESSED.get(language, frozenset())
+    suspects: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    for miss in found:
+        if (
+            fold_word(str(miss["word"])) in allowed
+            and miss.get("small") == NOTHING_HEARD
+            and miss.get("medium") == NOTHING_HEARD
+        ):
+            warnings.append(miss)
+        else:
+            suspects.append(miss)
+    return suspects, warnings
+
+
+def suspect_warnings(
+    text: str,
+    small_transcript: str,
+    medium_transcript: str,
+    accepted: list[str],
+    language: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Both-missed words split into suspects and warnings, in text order.
+
+    Same inputs as :func:`suspect_words`: words missed by both listeners
+    and not in ``accepted``. The unstressed function words both listeners
+    omit come back as warnings (the clip passes and lists them); the rest
+    come back as suspects.
+    """
+    found = suspect_words(text, small_transcript, medium_transcript, accepted, language)
+    return split_misses(found, language)
+
+
+def score(text: str, language: str, transcript: str) -> tuple[float, list[str]]:
+    """The WER of the transcript against the text, tildes and digits folded."""
+    reference = textnorm.words(text, language)
+    heard = textnorm.words(transcript, language)
+    return textnorm.wer(reference, heard), reference
+
+
+def fail_kind(
+    heard_score: float,
+    duration_ok: bool,
+    dropout: float,
+    suspects: list[dict[str, Any]],
+    wer_max: float,
+    dropout_max_ms: float,
+) -> str:
+    """Which check failed, for the regenerate log line; suspects come first."""
+    if suspects:
+        return reasons(suspects)
+    if not duration_ok:
+        return "duration outside 0.5x-2.0x of expected"
+    if dropout > dropout_max_ms:
+        return f"digital dropout {dropout:.0f} ms > {dropout_max_ms:.0f} ms"
+    return f"wer {heard_score:.3f} > {wer_max:.2f}"
+
+
+def suspect_path(out_dir: Path, name: str) -> Path:
+    """Where a suspect clip's last take is kept, marked as not accepted."""
+    return out_dir / f"{name}{SUSPECT_SUFFIX}"
+
+
+def keep_suspect_take(path: Path, name: str, out_dir: Path) -> Path:
+    """Move a suspect take next to the delivered clips, marked not accepted."""
+    kept = suspect_path(out_dir, name)
+    if path != kept and path.is_file():
+        with contextlib.suppress(OSError):
+            kept.unlink()
+        path.rename(kept)
+    return kept
+
+
+def suspect_failure(
+    name: str, text: str, suspects: list[dict[str, Any]], kept: Path
+) -> dict[str, Any]:
+    """One suspect clip's failure info: the clip, its words and its kept take."""
+    return {"clip": name, "text": text, "words": suspects, "kept": str(kept)}
+
+
+def batch_message(failures: list[dict[str, Any]], delivered: list[dict[str, Any]]) -> str:
+    """The one error for a batch with suspect clips: lines plus JSON detail.
+
+    ``delivered`` carries the passing clips' full asset records, exactly as
+    a successful run returns them; the human-readable line names them while
+    the ``DETAIL`` JSON block carries the records whole.
+    """
+    names = [str(asset["name"]) for asset in delivered]
+    delivered_names = ", ".join(names) if names else "(none)"
+    lines = [f"suspect words in {len(failures)} clip(s); delivered: {delivered_names}"]
+    for failure in failures:
+        rendered = "; ".join(
+            reason(
+                {
+                    "word": word["word"],
+                    "position": word["position"],
+                    "small": word["small"],
+                    "medium": word["medium"],
+                }
+            )
+            for word in failure["words"]
+        )
+        lines.append(f"{failure['clip']}: {rendered}; kept take: {failure['kept']}")
+    detail = json.dumps(
+        {"delivered": delivered, "failures": failures}, ensure_ascii=False, sort_keys=True
+    )
+    return "\n".join([*lines, f"DETAIL {detail}"])

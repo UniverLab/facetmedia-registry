@@ -1,0 +1,60 @@
+name = "unlimited-svg"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Unlimited-SVG"
+tool_name = "Unlimited-SVG"
+description = "Semantic vectorization of complex images and diagrams into clean editable SVGs on CPU with Unlimited-SVG (MoE, 0.5B active BF16)"
+facet = "image"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 8
+disk_gb = 8
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Unlimited-SVG"
+spdx = "MIT"
+
+[[licenses]]
+subject = "transformers"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "pillow"
+spdx = "MIT-CMU"
+
+[[licenses]]
+subject = "torch"
+spdx = "BSD-3-Clause"
+
+[capabilities.vectorize]
+summary = "Semantically vectorize a complex image or diagram (PNG, JPEG or WebP) into a clean editable SVG on CPU with Unlimited-SVG (MoE, 0.5B active BF16)"
+kind = "image"
+
+[capabilities.vectorize.i18n.es]
+summary = "Vectoriza semánticamente una imagen compleja o diagrama (PNG, JPEG o WebP) en un SVG limpio y editable en CPU con Unlimited-SVG (MoE, 0.5B activo BF16)"
+
+[capabilities.vectorize.inputs.image]
+type = "path"
+required = true
+description = "Complex raster image or diagram to vectorize (PNG, JPEG or WebP), resolved relative to the piece file; writes <name>.svg."
+
+[capabilities.vectorize.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; the runner writes <name>.svg into the output directory."
+
+[capabilities.vectorize.preview]
+viewer = "image"

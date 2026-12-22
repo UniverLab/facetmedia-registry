@@ -31,6 +31,15 @@ The per-request prices live in `rates.json` beside the runner (read
 back costs $0.005, and the one account read a real run makes costs $0.010.
 A rate change ships as a package version bump.
 
+`x.repost` — post kind, outward: reposts one post by id or URL, plain or
+as a quote. `target` (required string) is the post id or its x.com /
+twitter.com URL; `comment` (optional string, at most 280 weighted
+characters) makes it a quote carrying that comment, while an absent
+comment means a plain repost. A plain repost whose answer holds no id is
+found with one lookup of up to 5 recent posts. The write costs $0.015, a
+quote carrying a URL $0.200, the read-back $0.005 and the account read
+$0.010 (rates read 2026-11-17).
+
 Credentials come from the secrets store, never the piece: `client-id`
 and `client-secret` (both required, the app's OAuth 2.0 keys, typed by a
 person in their own terminal with `facet secret set x <name>`) plus
@@ -58,7 +67,10 @@ post, `cost` with the computed total — and facet writes the receipt.
 `verify` reads every receipt post back by id with the account's own
 credentials and checks it exists, its text matches the piece and its media
 count matches; URLs are left out of the comparison because X rewrites them
-to `t.co` and may append a media link. `preview` writes the post schema's
+to `t.co` and may append a media link. For a repost, `verify` reads the
+single repost back and checks it points at the target — as `retweeted`
+for a plain repost, as `quoted` for a quote — and, for a quote, that its
+text matches the comment. `preview` writes the post schema's
 preview file beside the receipt: `images` holds every media file's name
 (empty for a text-only thread) and each post carries its `text`, `url` and
 `media` with alt text.
@@ -81,3 +93,4 @@ like the recipe tooling.
 every file it names, into a fresh folder and runs it there:
 
 - `x.post` — `examples/thread.toml`: `facet example x.post --run`
+- `x.repost` — `examples/repost.toml`: `facet example x.repost --run`

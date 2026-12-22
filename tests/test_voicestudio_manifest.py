@@ -64,7 +64,7 @@ GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 def test_the_engine_is_python_311_with_a_managed_server() -> None:
     assert MANIFEST["name"] == "voicestudio"
     assert MANIFEST["facet"] == "voice"
-    assert MANIFEST["version"] == "0.3.0"
+    assert MANIFEST["version"] == "0.4.0"
     assert MANIFEST["engine"]["type"] == "python-env"
     assert MANIFEST["engine"]["python"] == "3.11"
     assert MANIFEST["engine"]["server"] == {
@@ -303,6 +303,7 @@ def test_the_index_lists_the_package() -> None:
         "ffmpeg",
         "hyperframes",
         "kokoro",
+        "qwen3tts",
         "whisper",
         "cohere-transcribe",
         "voicestudio",
@@ -349,6 +350,10 @@ def test_the_index_lists_the_package() -> None:
         "byok-video",
         "byok-stt",
         "lavasr",
+        "audio-separator",
+        "senko",
+        "pyannote",
+        "unlimited-svg",
     ]
 
 

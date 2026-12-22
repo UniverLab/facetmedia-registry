@@ -20,7 +20,7 @@ INPUTS = CAPABILITY["inputs"]
 
 def test_the_package_is_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "linkedin"
-    assert MANIFEST["version"] == "0.1.7"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "publish"
@@ -110,7 +110,7 @@ def test_the_capability_is_the_outward_post_with_the_post_viewer() -> None:
     assert CAPABILITY["kind"] == "post"
     assert CAPABILITY["outward"] is True
     assert CAPABILITY["preview"] == {"viewer": "post"}
-    assert set(MANIFEST["capabilities"]) == {"post"}
+    assert set(MANIFEST["capabilities"]) == {"post", "reshare"}
     assert CAPABILITY["summary"]
     assert CAPABILITY["i18n"]["es"]["summary"]
 
@@ -132,6 +132,32 @@ def test_the_bundled_example_ships_with_its_still() -> None:
 def test_the_runner_dispatches_through_the_cli_transport() -> None:
     text = (PACKAGE / "runner.py").read_text(encoding="utf-8")
     assert text.rstrip().endswith("runner.main()")
+
+
+def test_the_reshare_is_the_outward_post_with_author_target_and_commentary() -> None:
+    reshare = MANIFEST["capabilities"]["reshare"]
+    assert reshare["kind"] == "post"
+    assert reshare["outward"] is True
+    assert reshare["preview"] == {"viewer": "post"}
+    assert reshare["summary"]
+    assert reshare["i18n"]["es"]["summary"]
+    inputs = reshare["inputs"]
+    assert inputs["author"]["required"] is True
+    assert inputs["author"]["pattern"] == "^urn:li:organization:[0-9]+$"
+    assert inputs["target"]["type"] == "string"
+    assert inputs["target"]["required"] is True
+    assert inputs["commentary"]["type"] == "string"
+    assert inputs.get("commentary", {}).get("required", False) is not True
+
+
+def test_the_bundled_reshare_example_matches_the_capability() -> None:
+    example = PACKAGE / "examples" / "reshare.toml"
+    assert example.is_file()
+    data = tomllib.loads(example.read_text(encoding="utf-8"))
+    assert data["capability"] == "linkedin.reshare"
+    assert data["inputs"]["author"] == "urn:li:organization:1234567"
+    assert data["inputs"]["target"].startswith("urn:li:share:")
+    assert isinstance(data["inputs"]["commentary"], str) and data["inputs"]["commentary"]
 
 
 def test_the_inputs_take_an_org_author_text_and_up_to_twenty_images() -> None:

@@ -1,0 +1,18 @@
+[project]
+name = "facet-pyannote"
+version = "0.1.0"
+description = "High-accuracy speaker diarization with the gated pyannote community model, JSON and RTTM output, and an exclusive Whisper/Cohere cross mode."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "huggingface-hub>=0.28",
+  "imageio-ffmpeg==0.6.0",
+  "numpy==2.5.5",
+  "pyannote-audio>=4.0,<5",
+  "pyloudnorm==0.2.0",
+  "soundfile==0.13.1",
+]
+
+[tool.uv]
+package = false

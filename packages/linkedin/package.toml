@@ -1,10 +1,10 @@
 name = "linkedin"
-version = "0.1.7"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "LinkedIn Corporation · Posts API"
 tool_name = "LinkedIn"
-description = "Posts text with images to the lab's LinkedIn organization account through the Posts API, with a read-back check."
+description = "Posts text with images, or reshares a post with optional commentary, to the lab's LinkedIn organization account through the Posts API, with a read-back check."
 facet = "publish"
 uses = ["oauth_page"]
 
@@ -95,4 +95,30 @@ required = true
 description = "The image's alt text; an image without alt text is refused."
 
 [capabilities.post.preview]
+viewer = "post"
+
+[capabilities.reshare]
+summary = "Reshare a LinkedIn post by URN or URL with optional commentary, then read it back."
+kind = "post"
+outward = true
+
+[capabilities.reshare.i18n.es]
+summary = "Vuelve a compartir una publicación de LinkedIn por URN o URL, con comentario opcional, y la vuelve a leer."
+
+[capabilities.reshare.inputs.author]
+type = "string"
+required = true
+pattern = "^urn:li:organization:[0-9]+$"
+description = "The organization URN the reshare publishes as, for example urn:li:organization:1234567."
+
+[capabilities.reshare.inputs.target]
+type = "string"
+required = true
+description = "The target post's share or ugcPost URN, or its linkedin.com feed URL."
+
+[capabilities.reshare.inputs.commentary]
+type = "string"
+description = "Optional commentary of at most 3000 characters; absent means a plain reshare."
+
+[capabilities.reshare.preview]
 viewer = "post"

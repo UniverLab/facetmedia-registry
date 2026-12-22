@@ -284,6 +284,7 @@ def _asset(
             "attempts": tries,
             "cached": cached,
             "suspect_words": hearing.suspects,
+            "warnings": hearing.warnings,
         },
         "params": _params(clip, seed),
         "seed": seed,
@@ -291,19 +292,12 @@ def _asset(
     }
 
 
-def _score(clip: dict[str, Any], transcript: str) -> tuple[float, list[str]]:
-    """The WER of the transcript against the text, tildes and digits folded."""
-    reference = textnorm.words(clip["text"], clip["language"])
-    heard = textnorm.words(transcript, clip["language"])
-    return textnorm.wer(reference, heard), reference
-
-
 def _measure_attempt(
     small: Any, medium: Any, path: Path, clip: dict[str, Any]
 ) -> tuple[suspect.Hearing, float, bool, float, bool]:
     small_heard, medium_heard = suspect.transcribe_pair(small, medium, path, clip["language"])
-    score, _reference = _score(clip, small_heard)
-    suspects = suspect.suspect_words(
+    score, _reference = suspect.score(clip["text"], clip["language"], small_heard)
+    suspects, warnings = suspect.suspect_warnings(
         clip["text"], small_heard, medium_heard, clip["accepted"], clip["language"]
     )
     duration, _rate = _wav_shape(path)
@@ -312,26 +306,14 @@ def _measure_attempt(
     samples, rate = audio.read_wav(path)
     dropout = float(audio.digital_dropout_ms(samples, rate))
     passed = score <= WER_MAX and duration_ok and dropout <= DROPOUT_MAX_MS and not suspects
-    return suspect.Hearing(small_heard, score, suspects), duration, duration_ok, dropout, passed
-
-
-def _fail_kind(
-    score: float, duration_ok: bool, dropout: float, suspects: list[dict[str, Any]]
-) -> str:
-    """Which check failed, for the regenerate log line; suspects come first."""
-    if suspects:
-        return suspect.reasons(suspects)
-    if not duration_ok:
-        return "duration outside 0.5x-2.0x of expected"
-    if dropout > DROPOUT_MAX_MS:
-        return f"digital dropout {dropout:.0f} ms > {DROPOUT_MAX_MS:.0f} ms"
-    return f"wer {score:.3f} > {WER_MAX:.2f}"
+    hearing = suspect.Hearing(small_heard, score, suspects, warnings)
+    return hearing, duration, duration_ok, dropout, passed
 
 
 def _narrate(
     small: Any, medium: Any, base_url: str, clip: dict[str, Any], out_dir: Path
-) -> dict[str, Any]:
-    """One clip, verified; speak retries with seed + 1, clone runs once."""
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """One clip, verified: its asset plus, for a clone suspect, its failure."""
     seed: int | None = clip["seed"]
     max_tries = 1 if seed is None else MAX_TRIES
     path = out_dir / f"{clip['name']}.wav"
@@ -349,15 +331,15 @@ def _narrate(
         hearing, _duration, duration_ok, dropout, passed = _measure_attempt(
             small, medium, path, clip
         )
-        if seed is None and hearing.suspects:
-            raise ValueError(f"{clip['name']}: {suspect.reasons(hearing.suspects)}")
         if passed:
             if cached_hit:
-                return _asset(clip, path, seed, hearing, tries, cached=True)
+                return _asset(clip, path, seed, hearing, tries, cached=True), None
             if cache_enabled:
                 clipcache.store(digest, path)
-            return _asset(clip, path, seed, hearing, tries, cached=False)
-        fail_kind = _fail_kind(hearing.score, duration_ok, dropout, hearing.suspects)
+            return _asset(clip, path, seed, hearing, tries, cached=False), None
+        fail_kind = suspect.fail_kind(
+            hearing.score, duration_ok, dropout, hearing.suspects, WER_MAX, DROPOUT_MAX_MS
+        )
         if cached_hit:
             # A cached clip failed verification: drop the stale cache entry.
             with contextlib.suppress(OSError):
@@ -384,7 +366,10 @@ def _narrate(
             f"REGENERATE {clip['name']}: {fail_kind}, retrying with seed {seed}",
             flush=True,
         )
-    return _asset(clip, path, seed, hearing, tries, cached=False)
+    if seed is None and hearing.suspects:
+        kept = suspect.keep_suspect_take(path, clip["name"], out_dir)
+        return None, suspect.suspect_failure(clip["name"], clip["text"], hearing.suspects, kept)
+    return _asset(clip, path, seed, hearing, tries, cached=False), None
 
 
 def _profile_module() -> Any:
@@ -502,7 +487,14 @@ def run(req: Request) -> dict[str, Any]:
     if engine in _engines().SIDECAR_ENGINES:
         _engines()._ensure_engine(base_url, engine)
     small, medium = _whisper(req), _whisper_medium(req)
-    assets = [_narrate(small, medium, base_url, clip, req.out_dir) for clip in clips]
+    assets: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    for clip in clips:
+        asset, failure = _narrate(small, medium, base_url, clip, req.out_dir)
+        assets += [asset] if asset is not None else []
+        failures += [failure] if failure is not None else []
+    if failures:
+        raise ValueError(suspect.batch_message(failures, assets))
     return {"tool": dict(TOOL), "assets": assets}
 
 
@@ -562,7 +554,7 @@ def verify(req: Request) -> dict[str, Any]:
 def _verify_clip(small: Any, medium: Any, path: Path, clip: dict[str, Any]) -> dict[str, Any]:
     """One asset's verdict: word error, duration, dropout and suspect words."""
     hearing, duration, _duration_ok, dropout, passed = _measure_attempt(small, medium, path, clip)
-    _score_again, reference = _score(clip, hearing.transcript)
+    _score_again, reference = suspect.score(clip["text"], clip["language"], hearing.transcript)
     return {
         "file": path.name,
         "passed": passed,
@@ -574,6 +566,7 @@ def _verify_clip(small: Any, medium: Any, path: Path, clip: dict[str, Any]) -> d
             "expected_duration_s": round(_expected_s(clip), 3),
             "digital_silence_run_ms": round(dropout, 3),
             "suspect_words": hearing.suspects,
+            "warnings": hearing.warnings,
         },
         "thresholds": {
             "wer_max": WER_MAX,

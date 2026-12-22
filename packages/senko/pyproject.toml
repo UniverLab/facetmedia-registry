@@ -1,0 +1,16 @@
+[project]
+name = "facet-senko"
+version = "0.1.0"
+description = "Ultrafast offline speaker diarization on CPU with JSON and RTTM output, keeping mixed speech as one flagged segment."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "imageio-ffmpeg==0.6.0",
+  "numpy==2.5.5",
+  "pyloudnorm==0.2.0",
+  "soundfile==0.13.1",
+]
+
+[tool.uv]
+package = false

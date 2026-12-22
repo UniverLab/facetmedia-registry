@@ -52,6 +52,15 @@ def test_the_body_names_the_capability_and_the_piece() -> None:
         assert token in body, token
 
 
+def test_the_body_names_the_repost_capability_and_its_inputs() -> None:
+    body = _body()
+    assert "x.repost" in body
+    for token in ("target", "comment", "quote"):
+        assert token in body, token
+    flat = " ".join(body.split())
+    assert "Repost of" in flat or "repost of" in flat
+
+
 def test_the_auth_section_names_secrets_commands_and_confirmation() -> None:
     body = _body()
     assert "## Authentication" in body
