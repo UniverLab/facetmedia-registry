@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import sys
 import types
 from pathlib import Path
@@ -139,3 +140,38 @@ def test_the_full_check_reports_a_broken_import(
     assert check["ok"] is False
     assert "torch: torch exploded" in check["detail"]
     assert check["fix"] == PULL_FIX
+
+
+def _exec_fresh_runner(module_name: str, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Execute RUNNER_PATH under a fresh module name with facet_runner_sdk stubbed."""
+    sdk = types.ModuleType("facet_runner_sdk")
+
+    class Request:
+        pass
+
+    class Runner:
+        def verb(self, name: str) -> Any:
+            return lambda function: function
+
+        def main(self, *args: Any) -> int:
+            return 0
+
+    sdk.Request = Request  # type: ignore[attr-defined]
+    sdk.Runner = Runner  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "facet_runner_sdk", sdk)
+    spec = importlib.util.spec_from_file_location(module_name, RUNNER_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_runner_disables_hub_kernels_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("USE_HUB_KERNELS", raising=False)
+    _exec_fresh_runner("moss_runner_hub_kernels_default", monkeypatch)
+    assert os.environ["USE_HUB_KERNELS"] == "0"
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    _exec_fresh_runner("moss_runner_hub_kernels_override", monkeypatch)
+    assert os.environ["USE_HUB_KERNELS"] == "YES"

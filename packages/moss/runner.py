@@ -47,6 +47,9 @@ from facet_runner_sdk import Request, Runner
 
 #: torch.compile's first call takes minutes; the lab's efectos.py disables it.
 os.environ.setdefault("TORCHDYNAMO_DISABLE", "1")
+#: transformers >= 5.25 enables USE_HUB_KERNELS by default (flipping
+#: use_kernels from False to True); keep 5.15's behavior without upstream edits.
+os.environ.setdefault("USE_HUB_KERNELS", "0")
 
 runner = Runner()
 
