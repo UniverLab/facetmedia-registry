@@ -14,7 +14,7 @@ shipped with the pinned ComfyUI's `comfyui_workflow_templates_json` 0.11.78
 | Flow file | Capability | Models loaded |
 |-----------|------------|---------------|
 | `z-image.json` | `still` | Z-Image base unet, Qwen3 clip, Z-Image VAE |
-| `qwen-image-edit.json` | `edit` | Qwen-Image-Edit unet, Qwen2.5-VL clip, Qwen-Image VAE |
+| `qwen-image-edit.json` | `edit` | Qwen-Image-Edit-2511 unet (Apache-2.0), Qwen2.5-VL clip, Qwen-Image VAE |
 | `wan22-i2v-14b.json` | `clip` | Wan 2.2 I2V 14B high- and low-noise unets, UMT5 clip, Wan 2.1 VAE |
 | `wan22-i2v-14b-fast.json` | `clip` | The same, plus the high- and low-noise lightx2v LoRAs |
 

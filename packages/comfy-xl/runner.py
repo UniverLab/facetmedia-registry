@@ -63,6 +63,14 @@ DEFAULT_CLIP_LENGTH = 49
 #: Wan 2.2 I2V 14B renders 24 fps; verify holds the clip to it.
 VIDEO_FPS = 24
 VIDEO_FPS_TOLERANCE = 0.01
+#: Edit verify compares thumbnails of this size for identity.
+EDIT_COMPARE_SIZE = (64, 64)
+#: The minimum identity score for an edit to pass.
+EDIT_MIN_IDENTITY = 0.6
+#: The maximum pixel value, for normalising the identity score.
+PIXEL_MAX = 255.0
+#: Decimals in the reported aspect error and identity score.
+METRIC_DIGITS = 4
 PULL_FIX = "facet pull comfy-xl"
 #: Model id -> the directory of the checkout ComfyUI loads that kind from.
 MODEL_DIRS = {
@@ -106,8 +114,35 @@ def _save(
     return saved
 
 
+def _license(manifest: dict[str, Any], flow: dict[str, Any]) -> dict[str, Any]:
+    """The asset's license: the flow's unet row, so the tier travels per asset.
+
+    Matching on the first ``UNETLoader`` keeps the flow's own model pinned
+    to the manifest row that carries its license.
+    """
+    unet = ""
+    for body in flow["graph"].values():
+        if isinstance(body, dict) and body.get("class_type") == "UNETLoader":
+            inputs = body.get("inputs")
+            raw = inputs.get("unet_name") if isinstance(inputs, dict) else None
+            unet = str(raw) if isinstance(raw, str) else ""
+            break
+    for model in manifest.get("models", []):
+        if isinstance(model, dict) and Path(str(model.get("path", ""))).name == unet:
+            return {
+                "model": str(model["id"]),
+                "spdx": str(model["spdx"]),
+                "commercial_use": bool(model["commercial_use"]),
+            }
+    raise ValueError(f"the flow loads {unet!r}, which the manifest does not pin")
+
+
 def _asset(
-    entry: dict[str, Any], path: Path, video: bool = False, draft: bool = False
+    entry: dict[str, Any],
+    path: Path,
+    license_info: dict[str, Any],
+    video: bool = False,
+    draft: bool = False,
 ) -> dict[str, Any]:
     """One record: the values actually used as its params, the seed beside them.
 
@@ -134,6 +169,7 @@ def _asset(
         "params": dict(entry),
         "seed": seed,
         "inputs": [],
+        "license": dict(license_info),
     }
 
 
@@ -253,6 +289,7 @@ def run(req: Request) -> dict[str, Any]:
     allowed = comfyclient.model_files(manifest)
     for entry_values in planned:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
+    license_info = _license(manifest, flow)
     source = None if video else _source_path(flow, inputs)
     comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
     uploaded = comfyclient.upload(source) if source is not None else ""
@@ -268,7 +305,7 @@ def run(req: Request) -> dict[str, Any]:
         found = comfyclient.images(comfyclient.history(comfyclient.submit(graph)))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
-            assets.append(_asset({**entry_values, **meta}, path, video, draft))
+            assets.append(_asset({**entry_values, **meta}, path, license_info, video, draft))
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 
 
@@ -373,6 +410,64 @@ def _verify_video(
     return comfyclient.verify_video(path, thresholds, VIDEO_FPS_TOLERANCE)
 
 
+def _identity_score(src: Path, path: Path) -> float:
+    """How alike two images look: one minus the mean thumbnail difference."""
+    with PIL.Image.open(src) as first:
+        small_src = first.convert("L").resize(EDIT_COMPARE_SIZE, PIL.Image.BILINEAR)
+    with PIL.Image.open(path) as second:
+        small_dst = second.convert("L").resize(EDIT_COMPARE_SIZE, PIL.Image.BILINEAR)
+    raw_src, raw_dst = small_src.tobytes(), small_dst.tobytes()
+    total = sum(abs(a - b) for a, b in zip(raw_src, raw_dst, strict=True))
+    return round(1 - total / (PIXEL_MAX * len(raw_src)), METRIC_DIGITS)
+
+
+def _verify_edit(src: Path, path: Path, expected: tuple[int, int]) -> dict[str, Any]:
+    """An edit keeps its geometry and identity: size, aspect and likeness."""
+    expected_width, expected_height = expected
+    thresholds: dict[str, Any] = {
+        "width": expected_width,
+        "height": expected_height,
+        "max_aspect_error": size_helper.ASPECT_TOLERANCE,
+        "min_identity": EDIT_MIN_IDENTITY,
+    }
+    try:
+        with PIL.Image.open(src) as image:
+            source_width, source_height = image.size
+        with PIL.Image.open(path) as image:
+            width, height = image.size
+        identity = _identity_score(src, path)
+    except OSError as exc:
+        return {
+            "file": path.name,
+            "passed": False,
+            "metrics": {"error": str(exc)},
+            "thresholds": thresholds,
+            "verifier": "pillow",
+        }
+    aspect_error = round(
+        abs(width / height - source_width / source_height) / (source_width / source_height),
+        METRIC_DIGITS,
+    )
+    passed = (
+        width == expected_width
+        and height == expected_height
+        and aspect_error <= size_helper.ASPECT_TOLERANCE
+        and identity >= EDIT_MIN_IDENTITY
+    )
+    return {
+        "file": path.name,
+        "passed": passed,
+        "metrics": {
+            "width": width,
+            "height": height,
+            "aspect_error": aspect_error,
+            "identity": identity,
+        },
+        "thresholds": thresholds,
+        "verifier": "pillow",
+    }
+
+
 def _verify_asset(
     req: Request,
     inputs: dict[str, Any],
@@ -384,6 +479,11 @@ def _verify_asset(
     if req.capability == CLIP_CAPABILITY:
         return _verify_video(req, inputs, flow, entries, path)
     entry = _entry_for(entries, path)
+    if req.capability == EDIT_CAPABILITY:
+        source = _verify_source(req, inputs, flow, entry)
+        if source is not None and source.is_file():
+            expected = _expected_size(req, inputs, flow, entry, (DEFAULT_WIDTH, DEFAULT_HEIGHT))
+            return _verify_edit(source, path, expected)
     expected_width, expected_height = _expected_size(
         req, inputs, flow, entry, (DEFAULT_WIDTH, DEFAULT_HEIGHT)
     )
@@ -491,6 +591,7 @@ def doctor(req: Request) -> dict[str, Any]:
         comfyclient.doctor_gpu(),
         comfyclient.doctor_gpu_free(),
         comfyclient.doctor_models(req, manifest, PULL_FIX),
+        comfyclient.doctor_licenses(manifest),
         comfyclient.doctor_checkout(manifest, PULL_FIX),
     ]
     if req.depth == "full":

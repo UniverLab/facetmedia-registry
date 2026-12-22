@@ -903,3 +903,12 @@ def test_the_skill_teaches_your_own_flow() -> None:
     assert "Your own flow" in text
     assert "uploads" in text
     assert "VRAM" in text
+
+
+def test_the_package_version_rose_for_the_edit_swap() -> None:
+    assert MANIFEST["version"] == "0.1.7"
+
+
+def test_the_edit_flow_is_the_2511_drop_in() -> None:
+    assert "2511" in FLOW_EDIT["about"]
+    assert "Apache-2.0" in FLOW_EDIT["about"]

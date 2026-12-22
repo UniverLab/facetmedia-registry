@@ -92,7 +92,7 @@ first for another framing.
 The entries take the same name, prompt, seed, width, height and sampling
 knobs as `still`, so `verify`
 and `preview` work unchanged; there is no `workflow` input, because an edit
-always uses `qwen-image-edit`, but it takes `flow`, an own flow file
+always uses `qwen-image-edit` (Qwen-Image-Edit-2511, Apache-2.0), but it takes `flow`, an own flow file
 beside the piece. The reference is scaled to the entry's
 `width`/`height` before it is encoded as the edit latent, uploaded once per
 run and guides every entry; a second reference image is a second piece.
@@ -202,7 +202,7 @@ ComfyUI templates shipped with the pinned ComfyUI's
 | Flow | Models | Capability | Pick it for |
 |------|--------|------------|-------------|
 | `z-image` | Z-Image base unet, Qwen3 clip, Z-Image VAE | `still` | photographic realism at full precision |
-| `qwen-image-edit` | Qwen-Image-Edit unet, Qwen2.5-VL clip, Qwen-Image VAE | `edit` | editing a reference image by instruction |
+| `qwen-image-edit` | Qwen-Image-Edit-2511 unet (Apache-2.0), Qwen2.5-VL clip, Qwen-Image VAE | `edit` | editing a reference image by instruction |
 | `wan22-i2v-14b` | Wan 2.2 I2V 14B high- and low-noise unets, UMT5 clip, Wan 2.1 VAE | `clip` | movement inside a still: fog, steam, a slow push in |
 | `wan22-i2v-14b-fast` | the same, plus the high- and low-noise lightx2v LoRAs | `clip` | motion drafts in half the time |
 
@@ -286,7 +286,9 @@ the negative prompt the flow supplied show too — and `properties` carrying
 MP4 per entry instead, with `kind = "video"` and `mime = "video/mp4"`. A
 `wan22-i2v-14b-fast` draft writes `<name>-borrador.mp4` and adds
 `draft = true` to its properties; every other record keeps `width`,
-`height` and `seed` alone. The runner prints one `<name>.png ok` or
+`height` and `seed` alone. Every record also carries `license` — the
+flow's unet row (`model`, `spdx`, `commercial_use`), so the Apache-2.0 tier
+travels with each asset. The runner prints one `<name>.png ok` or
 `<name>.mp4 ok` line per output, with no absolute path and no timing. An
 edit or clip run uploads first, so its log starts with the
 `<file> uploaded as <name>` lines and then the `<name>.png ok` or
@@ -296,7 +298,11 @@ edit or clip run uploads first, so its log starts with the
 
 `verify` opens every PNG with Pillow and passes when its pixel size equals
 the entry's `width` and `height`, reporting both as metrics and thresholds
-(`verifier = "pillow"`). A clip's MP4 is probed with the FFmpeg binary that
+(`verifier = "pillow"`). An edit with its reference still present is held
+further: the output must keep the source's aspect (within 5 %) and score at
+least 0.6 identity against it on 64x64 thumbnails, reported as
+`aspect_error` and `identity` with `max_aspect_error` and `min_identity`
+thresholds. A clip's MP4 is probed with the FFmpeg binary that
 `imageio-ffmpeg` ships: `verify` reads its resolution and frame rate, counts
 its frames and passes when they equal the entry's `width`, `height`, 24 fps
 and `length` (`verifier = "ffmpeg"`). A wrong size, a wrong frame rate or an
@@ -315,6 +321,7 @@ as `length`, and `fps`, shown in the video viewer.
   facet started answers `/system_stats`.
 - `models` (quick): the twelve manifest models are present with their byte
   counts.
+- `licenses` (quick): every model allows commercial use (the Apache-2.0 rows).
 - `checkout` (quick): the pinned ComfyUI checkout exists with `main.py`.
 - `server` (full): the started ComfyUI answers `/system_stats`.
 
@@ -328,8 +335,8 @@ The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
 Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause, the FFmpeg binary `verify`
 probes clips with). The twelve manifest models — the Z-Image base unet, its
 Qwen3 clip and VAE, the two Wan 2.2 I2V 14B unets (high and low noise), the
-UMT5 clip, the Wan 2.1 VAE, the two lightx2v LoRAs, and the Qwen-Image-Edit
-unet with its Qwen2.5-VL clip and VAE — are Apache-2.0, commercial use
+UMT5 clip, the Wan 2.1 VAE, the two lightx2v LoRAs, and the Qwen-Image-Edit-2511
+edit unet with its Qwen2.5-VL clip and VAE — are Apache-2.0, commercial use
 allowed, and no acceptance is needed.
 The manifest records each model's direct URL and sha256, measured from the
 lab's clone.

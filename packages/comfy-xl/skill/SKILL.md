@@ -23,8 +23,8 @@ lab — they ship marked as not yet run on a 24 GB GPU. On an 8 GB card, use
   turbo, about a minute per 1344 × 768 image.
 - `comfy-xl.edit` to change an image you already have while keeping its
   framing and character: another style, palette or mood. It runs
-  `qwen-image-edit`, guided by reference image with no denoise slider —
-  reference-guided, not strength-guided.
+  `qwen-image-edit` (Qwen-Image-Edit-2511, Apache-2.0), guided by reference
+  image with no denoise slider — reference-guided, not strength-guided.
 - `comfy-xl.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v-14b` is movement-only: the prompt
   describes what moves inside the frame, never a camera move over a flat
@@ -144,7 +144,7 @@ each graph's placeholders, params and uploads.
 | Flow | Capability | Pick it for |
 |------|------------|-------------|
 | `z-image` | `still` | photographic realism at full precision, ~1 min |
-| `qwen-image-edit` | `edit` | editing a reference image by instruction |
+| `qwen-image-edit` (2511, Apache-2.0) | `edit` | editing a reference image by instruction |
 | `wan22-i2v-14b` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
 | `wan22-i2v-14b-fast` | `clip` | motion drafts in half the time |
 
@@ -214,7 +214,10 @@ so no draft passes for a final.
 ## Judging the result
 
 `verify` opens every `<name>.png` with Pillow and passes when its pixel size
-equals the entry's `width` and `height`, reporting both. Read the image
+equals the entry's `width` and `height`, reporting both. An edit with its
+reference still present must also keep the source's aspect (within 5 %) and
+score at least 0.6 identity against it on 64x64 thumbnails (`aspect_error`,
+`identity`). Every record carries `license` from the flow's unet row. Read the image
 preview's `name`, `prompt`, `seed`, `width` and `height`, and open the PNG
 in the image viewer to look at it: the size says the flow ran, the picture
 says whether the prompt worked.
@@ -230,8 +233,9 @@ The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
 Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). The twelve manifest
 models — the Z-Image base unet, its Qwen3 clip and VAE, the two Wan 2.2 I2V
 14B unets (high and low noise), their UMT5 clip, the Wan 2.1 VAE, the two
-lightx2v LoRAs, and the Qwen-Image-Edit unet with its Qwen2.5-VL clip and
-VAE — are Apache-2.0, commercial use allowed, and no acceptance is needed.
+lightx2v LoRAs, and the Qwen-Image-Edit-2511 edit unet with its Qwen2.5-VL
+clip and VAE — are Apache-2.0, commercial use allowed, and no acceptance is
+needed. `doctor` reports this with its `licenses` check.
 
 ## Pitfalls
 
