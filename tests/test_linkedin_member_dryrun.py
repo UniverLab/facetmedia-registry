@@ -80,7 +80,7 @@ STUB = _stub_sdk()
 
 def _load_runner() -> Any:
     sys.modules["facet_runner_sdk"] = STUB
-    for name in ("linkedin_member_runner", "linkedin_member_client"):
+    for name in ("linkedin_member_runner", "linkedin_member_client", "reshare"):
         sys.modules.pop(name, None)
     spec = importlib.util.spec_from_file_location("linkedin_member_runner", PACKAGE / "runner.py")
     assert spec is not None and spec.loader is not None
