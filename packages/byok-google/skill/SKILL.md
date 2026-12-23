@@ -18,9 +18,9 @@ Every image carries a SynthID watermark.
 
 - When the piece asks for a paid Gemini image model by name and the
   local default cannot take the call.
-- When a dry run must come first: `facet run <piece> --dry-run`
-  quotes the cost from the inputs alone, names the missing secret, and
-  sends nothing. The dry run needs no credentials and reads no key.
+- Before a paid run, quote the cost yourself from `prices.toml` (the
+  per-image price for the model and size). The run needs the stored key;
+  without it the run fails closed and names `facet auth login byok-google`.
 - When anything else is asked for (a local still, a post, a release),
   leave this package alone: it only generates images on your key.
 
@@ -41,8 +41,8 @@ size = "1K"
 `8K`; each model offers only some of them, and a size the model lacks is
 refused before anything is sent.
 
-The bundled `examples/workbench.toml` is the same shape; dry-run it with
-`facet run workbench.toml --dry-run`.
+The bundled `examples/workbench.toml` is the same shape; copy it with
+`facet example byok-google.generate` and run it through facet.
 
 ## Pricing and data
 
@@ -59,7 +59,7 @@ paid tier is billed to your own Google account; facet never sees the charge.
 
 The vendor receives the prompt and returns the image under its own
 retention policy (see `skill/references/sources.md`). Facet keeps the key
-out of everything it writes: receipts, previews, logs and errors carry the
+out of everything it writes: assets, previews, logs and errors carry the
 model, size and cost, never the key.
 
 ## Authentication
@@ -81,18 +81,16 @@ a rejected key, or a spend cap or quota reached.
 
 ## Judging the result
 
-The dry run answers one entry with the rendered `prompt`, `model`,
-`size`, `images` count, `account` (`(not set)`, nothing is read),
-`warnings` and `cost` (`model`, `size`, `units`, `unit`, `amount`,
-`currency`, `basis` = `estimate`, `price_date`). Read the cost before
-confirming: each image bills.
+Read the cost in `prices.toml` before the run: each image bills.
 
-A real run answers the receipt's `image` object: provider `Google`, the
-model, size, state `generated`, the one file `image-1.png`, the same
-`cost` the dry run quoted, and `usage` as the response reports it (or
-none). `verify` checks the file exists beside the piece and that the
-model, size and cost match the inputs; a cost that claims to be
-provider-reported is refused, since the price table is an estimate.
+A real run returns the one image as an entry in the `assets` list:
+`file` `image-1.png`, `kind` `image`, `mime` `image/png`, `properties`
+(pixel size and format), and `params` with `provider` `Google`, the
+`model`, `size`, state `generated`, the estimated `cost` (with its basis
+`estimate` and price date), and `usage` as the response reports it, only
+when it reports any. `verify` re-opens the file as a PNG and checks its
+shorter side against the manifest's `side_min` threshold. `preview` writes
+`<name>.preview.json` per asset, and `facet check` on the produced piece passes.
 
 ## Pitfalls
 

@@ -3,16 +3,15 @@
 Five verbs on the runner SDK. ``dry-run`` sends nothing: it quotes the cost
 from ``prices.toml`` and the inputs alone, names the missing secret and
 reads no key. ``run`` reads the stored key, calls the Gemini Interactions
-endpoint once, saves the image beside the piece and answers the receipt's
-``image`` object, with the usage the response reports. ``verify`` checks the
-receipt file exists and the receipt's model, size and cost match the inputs.
-``preview`` writes the generic preview beside the receipt. ``doctor`` checks
-the secret at ``quick`` and asks Google, with a free models listing, whether
-the key works at ``full``.
+endpoint once, and returns the saved PNG as one ``image`` asset with its
+cost estimate and the usage the response reports. ``verify`` re-opens each
+asset as a PNG. ``preview`` writes ``<asset>.preview.json`` in the image
+preview schema. ``doctor`` checks the secret at ``quick`` and asks Google,
+with a free models listing, whether the key works at ``full``.
 
 The key travels in one place only: the ``x-goog-api-key`` header of this
-runner's own HTTPS calls. It never appears in the URL, receipts, previews,
-logs, plans or errors.
+runner's own HTTPS calls. It never appears in the URL, assets, params,
+previews, raw answers, logs, plans or errors.
 """
 
 from __future__ import annotations
@@ -25,6 +24,7 @@ import sys
 import tomllib
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -56,6 +56,17 @@ API_REVISION = "2026-05-20"
 #: The image format the request asks for and the file the run saves.
 MIME_TYPE = "image/png"
 IMAGE_FILE = "image-1.png"
+#: The asset's base name, the seed the still carries (a fixed 0) and the verifier.
+ASSET_NAME = "image-1"
+SEED = 0
+VERIFIER = "byok-google"
+#: The PNG signature and the bytes its IHDR header needs to read the size.
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_HEADER_BYTES = 24
+#: The end of the IHDR chunk: where the prompt's text chunk is written, after it.
+PNG_IHDR_END = 33
+#: The text chunk keyword that carries the base64 prompt inside the saved PNG.
+PROMPT_KEY = b"facet-prompt"
 #: The vendor statuses the runner tells apart.
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
@@ -75,12 +86,20 @@ CONNECT_COMMAND = "run facet auth login byok-google to store it"
 MAY_BE_CHARGED = "the generation may still have been charged; the package does not retry on its own"
 #: What a paid answer with no readable image may cost; said with the saved file.
 PROBABLY_CHARGED = "the generation was probably charged"
-#: The file a paid answer with no readable image is saved as, beside the piece.
+#: The file a paid answer with no readable image is saved as, beside the piece;
+#: a second unreadable answer takes raw-answer-2.json, never overwriting this one.
 RAW_FILE = "raw-answer.json"
 #: What replaces the key wherever a raw answer or a provider message is kept.
 KEY_REMOVED = "[key removed]"
 #: The longest provider error message an error may quote, in characters.
 MESSAGE_LIMIT = 200
+
+
+class RunFailedError(RuntimeError):
+    """A failure of a paid call or its answer: the runner exits 1, facet reports runner_failed (9).
+
+    A ValueError would exit 2 as invalid_input, which is wrong once money may have moved.
+    """
 
 
 class _Plan(NamedTuple):
@@ -228,7 +247,7 @@ def _provider_message(raw: bytes, key: str) -> str:
     return scrubbed
 
 
-def _http_failure(exc: urllib.error.HTTPError, key: str) -> ValueError:
+def _http_failure(exc: urllib.error.HTTPError, key: str) -> RunFailedError:
     """The refusal for one HTTP error; a 5xx may still have been charged."""
     message = _provider_message(_error_bytes(exc), key)
     text = f"Google answered HTTP {exc.code}"
@@ -236,7 +255,7 @@ def _http_failure(exc: urllib.error.HTTPError, key: str) -> ValueError:
         text += f": {message}"
     if exc.code >= HTTP_SERVER_ERROR:
         text += f"; {MAY_BE_CHARGED}"
-    return ValueError(text)
+    return RunFailedError(text)
 
 
 def _post_json(url: str, key: str, payload: dict[str, Any]) -> bytes:
@@ -249,7 +268,7 @@ def _post_json(url: str, key: str, payload: dict[str, Any]) -> bytes:
     except urllib.error.HTTPError as exc:
         raise _http_failure(exc, key) from None
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError(
+        raise RunFailedError(
             f"the vendor call failed ({type(exc).__name__}): {MAY_BE_CHARGED}"
         ) from None
 
@@ -313,28 +332,57 @@ def _model_images(payload: Any) -> list[str]:
     return found
 
 
+def _png_size(data: bytes) -> tuple[int, int] | None:
+    """The width and height of a PNG from its IHDR header, or none when it is not one."""
+    if len(data) < PNG_HEADER_BYTES or not data.startswith(PNG_SIGNATURE):
+        return None
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    if width < 1 or height < 1:
+        return None
+    return width, height
+
+
 def _last_image(payload: Any) -> bytes:
     """The PNG bytes of the answer's last model image, refused when none decodes."""
     images = _model_images(payload)
     if not images:
         raise ValueError("the answer holds no image")
     try:
-        return base64.b64decode(images[-1], validate=True)
+        image = base64.b64decode(images[-1], validate=True)
     except ValueError:
         raise ValueError("the image does not decode") from None
+    if _png_size(image) is None:
+        raise ValueError("the image is not a PNG")
+    return image
 
 
-def _answer_image(out_dir: Path, raw: bytes, key: str) -> tuple[bytes, Any]:
-    """The image bytes and the parsed answer; a paid answer with no image is saved raw."""
+def _raw_file(piece_dir: Path, raw: bytes, key: str) -> Path:
+    """Save the scrubbed raw answer under the first free name; never overwrite one."""
+    scrubbed = raw.replace(key.encode("utf-8"), KEY_REMOVED.encode())
+    number = 1
+    while True:
+        name = RAW_FILE if number == 1 else f"raw-answer-{number}.json"
+        path = piece_dir / name
+        try:
+            with path.open("xb") as handle:
+                handle.write(scrubbed)
+        except FileExistsError:
+            number += 1
+            continue
+        return path.absolute()
+
+
+def _answer_image(piece_dir: Path, raw: bytes, key: str) -> tuple[bytes, Any]:
+    """The PNG bytes and the parsed answer; a paid answer with no image is saved raw."""
     try:
         payload = _parse(raw)
         return _last_image(payload), payload
     except ValueError as exc:
         reason = str(exc)
-    (out_dir / RAW_FILE).write_bytes(raw.replace(key.encode("utf-8"), KEY_REMOVED.encode()))
-    raise ValueError(
-        f"the vendor answered no image ({reason}); {PROBABLY_CHARGED}; "
-        f"raw answer saved as {RAW_FILE}"
+    saved = _raw_file(piece_dir, raw, key)
+    raise RunFailedError(
+        f"the vendor answered no image ({reason}); {PROBABLY_CHARGED}; raw answer saved as {saved}"
     )
 
 
@@ -344,89 +392,128 @@ def _usage(payload: Any) -> dict[str, Any] | None:
     return usage if isinstance(usage, dict) else None
 
 
+def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, Any]:
+    """The asset record of the saved image: measured size, the cost estimate, the usage."""
+    width, height = _png_size(data) or (0, 0)
+    params: dict[str, Any] = {
+        "provider": PROVIDER,
+        "model": plan.model,
+        "size": plan.size,
+        "state": "generated",
+        "cost": _cost_of(plan),
+    }
+    if usage is not None:
+        params["usage"] = usage
+    return {
+        "file": IMAGE_FILE,
+        "name": ASSET_NAME,
+        "kind": "image",
+        "mime": MIME_TYPE,
+        "properties": {"width": width, "height": height, "format": "PNG"},
+        "params": params,
+        "seed": SEED,
+        "inputs": [],
+    }
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
     plan = _plan(dict(req.inputs))
     key = _stored_key()
     raw = _post_json(ENDPOINT, key, _body(plan))
-    image, payload = _answer_image(req.out_dir, raw, key)
-    (req.out_dir / IMAGE_FILE).write_bytes(image)
+    image, payload = _answer_image(req.piece_dir, raw, key)
+    (req.out_dir / IMAGE_FILE).write_bytes(_with_prompt(image, plan.prompt))
+    return {"tool": _tool(), "assets": [_asset(plan, image, _usage(payload))]}
+
+
+def _thresholds() -> dict[str, float]:
+    """The verify thresholds the manifest declares for the generate capability."""
+    verify = _manifest()["capabilities"]["generate"]["verify"]
+    return {str(key): float(value) for key, value in verify["thresholds"].items()}
+
+
+def _verify_asset(path: Path) -> dict[str, Any]:
+    """The saved file re-opens as a PNG, and its shorter side meets the declared minimum."""
+    thresholds = _thresholds()
+    try:
+        size = _png_size(path.read_bytes())
+    except OSError:
+        size = None
+    metrics: dict[str, Any] = {"format": "PNG" if size is not None else "unknown"}
+    passed = size is not None
+    if size is not None:
+        metrics["width"], metrics["height"] = size
+        passed = min(size) >= thresholds["side_min"]
     return {
-        "tool": _tool(),
-        "image": {
-            "provider": PROVIDER,
-            "model": plan.model,
-            "size": plan.size,
-            "state": "generated",
-            "files": [IMAGE_FILE],
-            "cost": _cost_of(plan),
-            "usage": _usage(payload),
-        },
+        "file": path.name,
+        "passed": passed,
+        "metrics": metrics,
+        "thresholds": thresholds,
+        "verifier": VERIFIER,
     }
-
-
-def _check_receipt_fields(receipt: Mapping[str, Any], plan: _Plan) -> None:
-    """The receipt's model, size and cost must be the inputs' own."""
-    if receipt.get("model") != plan.model:
-        raise ValueError("the receipt holds another model")
-    if receipt.get("size") != plan.size:
-        raise ValueError("the receipt holds another size")
-    cost = receipt.get("cost")
-    if isinstance(cost, dict) and cost.get("basis") == "provider":
-        raise ValueError(
-            "the receipt calls the package's price table provider-reported; "
-            "Google reports usage, not a cost"
-        )
-    if cost != _cost_of(plan):
-        raise ValueError("the receipt holds another cost")
-
-
-def _check_receipt_files(receipt: Mapping[str, Any], out_dir: Path) -> list[str]:
-    """Every receipt file must exist beside the receipt; answers their names."""
-    names = receipt.get("files")
-    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
-        raise ValueError("the receipt names no files")
-    for name in names:
-        if not (out_dir / str(name)).is_file():
-            raise ValueError(f"{name} is not beside the receipt")
-    return [str(name) for name in names]
 
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
-    receipt = req.post.get("image")
-    if not isinstance(receipt, dict):
-        raise ValueError("the receipt names no image")
-    _check_receipt_fields(receipt, _plan(dict(req.inputs)))
-    names = _check_receipt_files(receipt, req.out_dir)
-    return {"state": "generated", "media": [{"file": name} for name in names]}
+    return {"assets": [_verify_asset(path) for path in req.assets]}
+
+
+def _with_prompt(data: bytes, prompt: str) -> bytes:
+    """The PNG with its prompt in a tEXt chunk right after IHDR, so preview needs no piece."""
+    payload = PROMPT_KEY + b"\x00" + base64.b64encode(prompt.encode("utf-8"))
+    chunk = (
+        len(payload).to_bytes(4, "big")
+        + b"tEXt"
+        + payload
+        + zlib.crc32(b"tEXt" + payload).to_bytes(4, "big")
+    )
+    return data[:PNG_IHDR_END] + chunk + data[PNG_IHDR_END:]
+
+
+def _prompt_of(data: bytes) -> str:
+    """The prompt the saved PNG carries, refused when its text chunk is missing."""
+    position = len(PNG_SIGNATURE)
+    marker = PROMPT_KEY + b"\x00"
+    while position + 8 <= len(data):
+        length = int.from_bytes(data[position : position + 4], "big")
+        kind = data[position + 4 : position + 8]
+        body = data[position + 8 : position + 8 + length]
+        if kind == b"tEXt" and body.startswith(marker):
+            return base64.b64decode(body[len(marker) :]).decode("utf-8")
+        position += 12 + length
+    raise ValueError("the image holds no prompt chunk; generate it again")
+
+
+def _preview_data(path: Path) -> dict[str, Any]:
+    """The image schema's fields, measured from the saved PNG itself."""
+    data = path.read_bytes()
+    measured = _png_size(data)
+    if measured is None:
+        raise ValueError(f"{path.name} is not a PNG")
+    width, height = measured
+    return {
+        "preview": 1,
+        "kind": "image",
+        "summary": f"{ASSET_NAME} · {width}×{height} · {PROVIDER} generated"[:160],
+        "name": ASSET_NAME,
+        "prompt": _prompt_of(data),
+        "seed": SEED,
+        "width": width,
+        "height": height,
+    }
 
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
-    if not req.assets:
-        raise ValueError("preview needs the receipt")
-    receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))
-    image = receipt.get("image")
-    if not isinstance(image, dict):
-        raise ValueError("the receipt holds another image")
-    files = image.get("files")
-    if not isinstance(files, list) or not files:
-        raise ValueError("the receipt names no files")
-    names = [str(name) for name in files]
-    summary = f"{len(names)} image on {PROVIDER} {image.get('model')}, generated"[:160]
-    data = {
-        "preview": 1,
-        "kind": "image",
-        "summary": summary,
-        "provider": PROVIDER,
-        "model": image.get("model"),
-        "cost_estimate": image.get("cost"),
-        "images": names,
-    }
-    name = f"{req.assets[0].name}.preview.json"
-    (req.out_dir / name).write_text(json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n")
-    return {"assets": [{"file": name}]}
+    entries = []
+    for path in req.assets:
+        name = f"{path.name}.preview.json"
+        data = _preview_data(path)
+        (req.out_dir / name).write_text(
+            json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        entries.append({"file": path.name, "preview": name, "images": []})
+    return {"assets": entries}
 
 
 def _check(name: str, ok: bool, detail: str, fix: str = "") -> dict[str, Any]:

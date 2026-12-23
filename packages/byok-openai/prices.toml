@@ -1,4 +1,4 @@
-# The price table the dry run quotes and the runner's receipt carries.
+# The price table the runner's per-image cost estimate is read from.
 # Read 2026-12-23 from developers.openai.com/api/docs/guides/image-generation
 # (Calculating costs) for the output cost per image, and from
 # platform.openai.com/docs/pricing for the token rates, both on the same date.

@@ -96,7 +96,7 @@ def _verify(tmp_path: Path, receipt: dict[str, Any], inputs: dict[str, Any] | No
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-google"
-    assert MANIFEST["version"] == "0.1.1"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -252,52 +252,6 @@ def test_dry_run_refuses_what_the_model_or_size_lacks(
 ) -> None:
     with pytest.raises(ValueError, match=fragment):
         RUNNER.dry_run(request_for(tmp_path, "dry-run", inputs))
-
-
-# Verify: the receipt must be the inputs' own, with a cost the table can make.
-
-
-def test_verify_accepts_a_matching_receipt(tmp_path: Path) -> None:
-    inputs = {"prompt": "A vice.", "model": "gemini-nano-banana-3", "size": "4K"}
-    out = _verify(tmp_path, _receipt("gemini-nano-banana-3", "4K"), inputs)
-    assert out == {"state": "generated", "media": [{"file": "image-1.png"}]}
-
-
-def test_verify_refuses_a_cost_that_claims_to_be_provider_reported(tmp_path: Path) -> None:
-    cost = {**RUNNER._cost("gemini-nano-banana-3", "1K"), "basis": "provider"}
-    with pytest.raises(ValueError, match="provider-reported"):
-        _verify(tmp_path, _receipt("gemini-nano-banana-3", "1K", cost=cost))
-
-
-def test_verify_refuses_a_missing_file(tmp_path: Path) -> None:
-    receipt = _receipt("gemini-nano-banana-3", "1K", files=["image-2.png"])
-    request = request_for(tmp_path, "verify", {"prompt": "A vice."}, post={"image": receipt})
-    with pytest.raises(ValueError, match="not beside the receipt"):
-        RUNNER.verify(request)
-
-
-def test_verify_refuses_another_cost(tmp_path: Path) -> None:
-    cost = {**RUNNER._cost("gemini-nano-banana-3", "1K"), "amount": 0.0001}
-    with pytest.raises(ValueError, match="another cost"):
-        _verify(tmp_path, _receipt("gemini-nano-banana-3", "1K", cost=cost))
-
-
-def test_verify_refuses_another_model(tmp_path: Path) -> None:
-    inputs = {"prompt": "A vice.", "model": "gemini-nano-banana-2.1", "size": "1K"}
-    with pytest.raises(ValueError, match="another model"):
-        _verify(tmp_path, _receipt("gemini-nano-banana-3", "1K"), inputs)
-
-
-def test_verify_refuses_another_size(tmp_path: Path) -> None:
-    inputs = {"prompt": "A vice.", "model": "gemini-nano-banana-3", "size": "2K"}
-    with pytest.raises(ValueError, match="another size"):
-        _verify(tmp_path, _receipt("gemini-nano-banana-3", "1K"), inputs)
-
-
-def test_verify_needs_a_receipt_image(tmp_path: Path) -> None:
-    request = request_for(tmp_path, "verify", {"prompt": "A vice."}, post={})
-    with pytest.raises(ValueError, match="names no image"):
-        RUNNER.verify(request)
 
 
 def test_the_error_constant_names_the_charge_and_the_no_retry_rule() -> None:

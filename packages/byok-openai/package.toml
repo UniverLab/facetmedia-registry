@@ -1,5 +1,5 @@
 name = "byok-openai"
-version = "0.2.1"
+version = "0.3.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "OpenAI"
@@ -70,6 +70,9 @@ default = 1
 min = 1
 max = 4
 description = "How many stills to render, at most four."
+
+[capabilities.generate.verify]
+thresholds = { side_min = 64.0 }
 
 [capabilities.generate.preview]
 viewer = "image"

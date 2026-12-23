@@ -1,5 +1,5 @@
 # A paid still: the workbench vice in soft daylight.
-# Dry-run only: facet run workbench.toml --dry-run sends nothing and quotes the cost.
+# Each still bills to your own OpenAI account; the price table is prices.toml.
 capability = "byok-openai.generate"
 
 [inputs]

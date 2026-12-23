@@ -1,4 +1,4 @@
-# The price table the dry run quotes and the runner's receipt carries.
+# The price table the runner's per-image cost estimate is read from.
 # Read 2026-12-23 from each model's page on ai.google.dev/gemini-api/docs/models.
 # Per-image output cost in USD, by model and image size.
 price_date = "2026-12-23"

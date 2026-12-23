@@ -17,9 +17,10 @@ the piece asks for a paid model, and states the cost before spending it.
 
 - When the piece asks for a paid OpenAI image model by name and the
   local default cannot take the call.
-- When a dry run must come first: `facet run <piece> --dry-run`
-  quotes the cost from the inputs alone, names the missing secret, and
-  sends nothing. The dry run needs no credentials and reads no key.
+- Before a paid run, quote the cost yourself from `prices.toml` (the
+  per-still price for the model, quality and size, times `n`). The run needs
+  the stored key; without it the run fails closed and names
+  `facet auth login byok-openai`.
 - When anything else is asked for — a local still, a post, a release —
   leave this package alone: it only generates stills on your key.
 
@@ -42,8 +43,8 @@ n = 2
 of `1024x1024`, `1536x1024`, `1024x1536`. `n` renders one to four
 stills, saved beside the piece as `still-1.png` and on.
 
-The bundled `examples/workbench.toml` is the same shape; dry-run it with
-`facet run workbench.toml --dry-run`.
+The bundled `examples/workbench.toml` is the same shape; copy it with
+`facet example byok-openai.generate` and run it through facet.
 
 ## Pricing and data
 
@@ -60,10 +61,10 @@ billed to your own OpenAI account; facet never sees the charge.
 | same | max | $0.21072 | $0.16464 |
 
 Input tokens (text $5 and image $8 per million) are billed on top; the
-receipt reports the token usage the response states. The vendor receives
+run reports the token usage the response states. The vendor receives
 the prompt and returns the stills under its own retention policy (see
 `skill/references/sources.md`). Facet keeps the key out of everything it
-writes: receipts, previews, logs and errors carry the model, quality,
+writes: assets, previews, logs and errors carry the model, quality,
 size and cost, never the key.
 
 ## Authentication
@@ -85,18 +86,17 @@ missing API Organization Verification, or missing billing.
 
 ## Judging the result
 
-The dry run answers one entry with the rendered `prompt`, `model`,
-`quality`, `size`, `images` count, `account` (`(not set)`, nothing is
-read), `warnings` and `cost` (`model`, `quality`, `size`, `units`,
-`unit`, `amount`, `currency`, `basis` = `estimate`, `price_date`). Read
-the cost before confirming: each still bills.
+Read the cost in `prices.toml` before the run: each still bills.
 
-A real run answers the receipt's `image` object — provider `OpenAI`, the
-model, quality, size, state `generated`, one file per still, the same
-`cost` the dry run quoted, and `usage` as the response reports it.
-`verify` checks every receipt file exists beside the piece and that the
-model, quality, size and cost match the inputs; a cost that claims to be
-provider-reported is refused, since OpenAI reports tokens, not a cost.
+A real run returns one entry per still in the `assets` list: `file`
+`still-N.png`, `name` `still-N`, `kind` `image`, `mime` `image/png`,
+`properties` (pixel size and format), and `params` with `provider`
+`OpenAI`, the `model`, `quality`, `size`, state `generated`, the estimated
+`cost` (with its basis `estimate` and price date), and `usage` as the
+response reports it, only when it reports any. `verify` re-opens each
+file as a PNG at one of the sizes the vendor renders and checks its
+shorter side against the manifest's `side_min` threshold. `preview` writes `<name>.preview.json` per still, and
+`facet check` on the produced piece passes.
 
 ## Pitfalls
 
@@ -105,7 +105,7 @@ provider-reported is refused, since OpenAI reports tokens, not a cost.
 - **The key never lands in the repo.** It travels only in this runner's
   own HTTPS Authorization header; anything that quotes it back is a bug.
 - **Count before calling.** `n` renders up to four stills and each one
-  bills; the dry run states the total.
+  bills; multiply the per-still price in `prices.toml` by `n` before the run.
 - **A timeout may still bill.** When a generation times out or the
   connection drops after the request was sent, the error says it may
   have been charged. The package does not retry on its own.

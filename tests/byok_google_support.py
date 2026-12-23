@@ -27,7 +27,10 @@ SECRET_NAME = "byok-google-api-key"
 GENERATE_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 MAY_BE_CHARGED = "may still have been charged"
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x04\x00"
+    b"\x00\x00\x04\x00\x08\x06\x00\x00\x00\x00\x00\x00\x00"
+)
 
 
 def _stub_sdk(calls: list[str]) -> types.ModuleType:

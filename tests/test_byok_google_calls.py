@@ -10,6 +10,7 @@ from __future__ import annotations
 import http.client
 import json
 import urllib.error
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -67,9 +68,18 @@ def stored_key(monkeypatch: pytest.MonkeyPatch) -> str:
     return KEY
 
 
+RUN_PROMPT = "A workbench vice, three-quarter view."
+
+
 def _run(tmp_path: Path, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
-    given = inputs or {"prompt": "A workbench vice, three-quarter view."}
+    given = inputs or {"prompt": RUN_PROMPT}
     return RUNNER.run(request_for(tmp_path, "run", given))
+
+
+def _image(out: dict[str, Any]) -> dict[str, Any]:
+    """The first asset's params with its file list, the shape the receipt used to carry."""
+    assets = out["assets"]
+    return {**assets[0]["params"], "files": [asset["file"] for asset in assets]}
 
 
 def _sent_body(wire: Wire) -> dict[str, Any]:
@@ -85,22 +95,22 @@ def test_run_saves_the_image_and_answers_the_receipt(
 ) -> None:
     wire.reply = image_body(PNG)
     out = _run(tmp_path)
-    assert (tmp_path / IMAGE_FILE).read_bytes() == PNG
-    image = out["image"]
+    assert (tmp_path / IMAGE_FILE).read_bytes() == RUNNER._with_prompt(PNG, RUN_PROMPT)
+    image = _image(out)
     assert image["provider"] == "Google"
     assert image["model"] == "gemini-nano-banana-3"
     assert image["size"] == "1K"
     assert image["state"] == "generated"
     assert image["files"] == [IMAGE_FILE]
     assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
-    assert out["tool"] == {"name": "BYOK Google", "version": "0.1.1"}
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.2.0"}
 
 
 def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
     wire.reply = image_body(PNG)
-    image = _run(tmp_path)["image"]
+    image = _image(_run(tmp_path))
     assert image["cost"]["basis"] == "estimate"
     assert image["usage"] == {"total_tokens": 42}
 
@@ -109,19 +119,19 @@ def test_run_records_no_usage_when_the_vendor_reports_none(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
     wire.reply = answer_with(model_output(image_part()))
-    assert _run(tmp_path)["image"]["usage"] is None
+    assert "usage" not in _image(_run(tmp_path))
 
 
 def test_run_takes_the_last_model_image_of_the_answer(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
-    first, last = b"\x89PNG-first", b"\x89PNG-last"
+    first, last = PNG + b"first", PNG + b"last"
     wire.reply = answer_with(
         model_output(image_part(first)),
         model_output(image_part(last)),
     )
     _run(tmp_path)
-    assert (tmp_path / IMAGE_FILE).read_bytes() == last
+    assert (tmp_path / IMAGE_FILE).read_bytes() == RUNNER._with_prompt(last, RUN_PROMPT)
 
 
 def test_run_never_takes_a_thought_image_as_the_result(
@@ -133,7 +143,7 @@ def test_run_never_takes_a_thought_image_as_the_result(
         {"type": "thought", "content": [image_part(b"\x89PNG-late-thought")]},
     )
     _run(tmp_path)
-    assert (tmp_path / IMAGE_FILE).read_bytes() == PNG
+    assert (tmp_path / IMAGE_FILE).read_bytes() == RUNNER._with_prompt(PNG, RUN_PROMPT)
 
 
 # The key: only in the x-goog-api-key header, never in the URL, body or receipt.
@@ -188,7 +198,7 @@ def test_run_sends_and_quotes_each_model_and_size(
     tmp_path: Path, wire: Wire, stored_key: str, model: str, size: str, amount: float
 ) -> None:
     wire.reply = image_body()
-    image = _run(tmp_path, {"prompt": "A vice.", "model": model, "size": size})["image"]
+    image = _image(_run(tmp_path, {"prompt": "A vice.", "model": model, "size": size}))
     body = _sent_body(wire)
     assert body["model"] == model
     assert body["response_format"]["image_size"] == size
@@ -237,7 +247,7 @@ def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
     tmp_path: Path, wire: Wire, stored_key: str, failure: BaseException
 ) -> None:
     wire.reply = failure
-    with pytest.raises(ValueError, match=MAY_BE_CHARGED) as caught:
+    with pytest.raises(RUNNER.RunFailedError, match=MAY_BE_CHARGED) as caught:
         _run(tmp_path)
     assert "does not retry" in str(caught.value)
     assert len(wire.requests) == 1
@@ -248,7 +258,9 @@ def test_run_shows_the_providers_own_message_and_says_a_5xx_may_be_charged(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
     wire.reply = http_error(GENERATE_URL, 500, b'{"error": {"message": "Model overloaded"}}')
-    with pytest.raises(ValueError, match="Google answered HTTP 500: Model overloaded") as caught:
+    with pytest.raises(
+        RUNNER.RunFailedError, match="Google answered HTTP 500: Model overloaded"
+    ) as caught:
         _run(tmp_path)
     assert MAY_BE_CHARGED in str(caught.value)
     assert len(wire.requests) == 1
@@ -258,7 +270,9 @@ def test_run_shows_the_providers_message_on_a_4xx_without_the_charge_warning(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
     wire.reply = http_error(GENERATE_URL, 400, b'{"error": {"message": "Prompt is empty"}}')
-    with pytest.raises(ValueError, match="Google answered HTTP 400: Prompt is empty") as caught:
+    with pytest.raises(
+        RUNNER.RunFailedError, match="Google answered HTTP 400: Prompt is empty"
+    ) as caught:
         _run(tmp_path)
     assert MAY_BE_CHARGED not in str(caught.value)
 
@@ -268,7 +282,7 @@ def test_run_scrubs_the_key_from_a_providers_echoed_message(
 ) -> None:
     echo = json.dumps({"error": {"message": f"bad key {KEY} sent"}}).encode()
     wire.reply = http_error(GENERATE_URL, 400, echo)
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(RUNNER.RunFailedError) as caught:
         _run(tmp_path)
     assert KEY not in str(caught.value)
     assert "[key removed]" in str(caught.value)
@@ -281,7 +295,7 @@ def test_run_cuts_a_long_providers_message_to_200_characters(
     wire.reply = http_error(
         GENERATE_URL, 400, json.dumps({"error": {"message": long_message}}).encode()
     )
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(RUNNER.RunFailedError) as caught:
         _run(tmp_path)
     shown = str(caught.value).removeprefix("Google answered HTTP 400: ")
     assert shown == "x" * 200 + "..."
@@ -300,9 +314,9 @@ def test_run_saves_a_paid_answer_it_cannot_read_and_says_it_was_probably_charged
     tmp_path: Path, wire: Wire, stored_key: str, answer: bytes
 ) -> None:
     wire.reply = answer
-    with pytest.raises(ValueError, match="probably charged") as caught:
+    with pytest.raises(RUNNER.RunFailedError, match="probably charged") as caught:
         _run(tmp_path)
-    assert "raw answer saved as raw-answer.json" in str(caught.value)
+    assert f"raw answer saved as {tmp_path.absolute() / 'raw-answer.json'}" in str(caught.value)
     assert (tmp_path / "raw-answer.json").read_bytes() == answer
     assert not (tmp_path / IMAGE_FILE).exists()
 
@@ -311,7 +325,7 @@ def test_run_keeps_the_key_out_of_the_saved_raw_answer(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
     wire.reply = answer_with(model_output(), echo=KEY)
-    with pytest.raises(ValueError, match="probably charged"):
+    with pytest.raises(RUNNER.RunFailedError, match="probably charged"):
         _run(tmp_path)
     saved = (tmp_path / "raw-answer.json").read_text(encoding="utf-8")
     assert KEY not in saved
@@ -424,3 +438,75 @@ def test_doctor_full_says_when_google_cannot_be_reached(
     assert session["ok"] is False
     assert session["detail"] == "could not reach Google"
     assert wire.timeouts == [CHECK_SECONDS]
+
+
+# Verify, preview and the raw answer's name: the assets are judged on their own files.
+
+
+def _png_header(width: int, height: int) -> bytes:
+    """A PNG whose IHDR names the size and whose prompt chunk the runner writes after it."""
+    head = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR"
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00"
+    crc = zlib.crc32(b"IHDR" + ihdr).to_bytes(4, "big")
+    return RUNNER._with_prompt(head + ihdr + crc + b"", "A workbench vice.")
+
+
+def _asset_request(tmp_path: Path, verb: str, names: list[str]) -> Any:
+    return request_for(
+        tmp_path,
+        verb,
+        {"prompt": "A workbench vice, three-quarter view."},
+        assets=[str(tmp_path / name) for name in names],
+    )
+
+
+def test_verify_passes_a_saved_png_and_refuses_a_file_that_is_not(tmp_path: Path) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(512, 512))
+    (tmp_path / "image-2.png").write_bytes(b"<html>")
+    out = RUNNER.verify(_asset_request(tmp_path, "verify", [IMAGE_FILE, "image-2.png"]))
+    assert [verdict["passed"] for verdict in out["assets"]] == [True, False]
+    assert out["assets"][0]["metrics"] == {"format": "PNG", "width": 512, "height": 512}
+
+
+def test_verify_refuses_a_png_below_the_manifest_minimum(tmp_path: Path) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(32, 512))
+    out = RUNNER.verify(_asset_request(tmp_path, "verify", [IMAGE_FILE]))
+    assert out["assets"][0]["passed"] is False
+    assert out["assets"][0]["thresholds"] == {"side_min": 64.0}
+
+
+def test_preview_writes_the_image_schema_without_the_key(tmp_path: Path) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(2, 3))
+    out = RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+    assert out["assets"] == [
+        {"file": IMAGE_FILE, "preview": IMAGE_FILE + ".preview.json", "images": []}
+    ]
+    text = (tmp_path / (IMAGE_FILE + ".preview.json")).read_text(encoding="utf-8")
+    data = json.loads(text)
+    schema_path = Path(__file__).resolve().parents[1] / "schemas/preview/image.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert set(schema["required"]) <= set(data) <= set(schema["properties"])
+    assert (data["kind"], data["name"], data["seed"]) == ("image", "image-1", 0)
+    assert (data["width"], data["height"]) == (2, 3)
+    assert KEY not in text
+
+
+def test_preview_refuses_a_file_that_is_not_a_png(tmp_path: Path) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(b"<html>")
+    with pytest.raises(ValueError, match="not a PNG"):
+        RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+
+
+def test_a_second_unreadable_answer_never_overwrites_the_first(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    first = answer_with(model_output())
+    wire.reply = first
+    with pytest.raises(RUNNER.RunFailedError, match="probably charged"):
+        _run(tmp_path)
+    wire.reply = b"<html>second</html>"
+    with pytest.raises(RUNNER.RunFailedError) as caught:
+        _run(tmp_path)
+    assert (tmp_path / "raw-answer.json").read_bytes() == first
+    assert (tmp_path / "raw-answer-2.json").read_bytes() == b"<html>second</html>"
+    assert str(tmp_path.absolute() / "raw-answer-2.json") in str(caught.value)

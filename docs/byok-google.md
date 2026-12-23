@@ -53,17 +53,13 @@ model = "gemini-nano-banana-3"
 size = "1K"
 ```
 
-## Cost and dry run
+## Cost
 
-`facet run <piece> --dry-run` quotes the cost from `prices.toml` and the
-inputs alone, with no credentials and no network call. The quote is the
-per-image price for the model and size. The dry run returns an `images`
-entry with `prompt`, `model`, `size`, `images` (count), `account =
-"(not set)"`, and `cost` (`model`, `size`, `units`, `unit`, `amount`,
-`currency`, `basis = "estimate"`, `price_date`), plus group `warnings`
-naming the missing secret fix when `FACET_SECRET_BYOK_GOOGLE_API_KEY` is
-not set, noting that the paid tier is billed to your own Google account
-and local models stay the default.
+The cost is the per-image price for the model and size, from the price
+table `prices.toml` in the package. Read it there before you run: each
+image bills to your own Google account, and facet never sees the charge.
+The run records that price as an estimate (`basis = "estimate"`, with the
+price date); it is never labelled as provider-reported.
 
 ## Authentication and diagnostics
 
@@ -112,19 +108,24 @@ that file. Check the file before running again.
 
 ## Outputs
 
-A real run saves `image-1.png` beside the piece and answers the receipt's
-`image` object: `provider`, `model`, `size`, `state = "generated"`,
-`files`, the `cost` the dry run quoted, and `usage` as the response
-reports it (or none). `verify` checks that the receipt's `model`, `size`
-and `cost` match the inputs, refuses a cost that claims to be
-provider-reported, and checks that every listed file exists beside the
-receipt. `preview` writes `<receipt>.preview.json` (`preview = 1`, `kind =
-"image"`, `summary`, `provider`, `model`, `cost_estimate`, `images`) for
-the `image` viewer. Vendor errors never echo the key, and the key appears
-in no receipt, preview, log or error.
+A real run saves `image-1.png` beside the piece and returns it as one
+entry in the run's `assets` list, a regular image asset: `file`, `name`,
+`kind = "image"`, `mime = "image/png"`, `properties` (the pixel `width`
+and `height` measured from the file, and `format = "PNG"`) and `params`:
+`provider`, `model`, `size`, `state = "generated"`, `cost` (the estimate
+from `prices.toml`, with its basis and price date), and `usage` as the
+response reports it, only when it reports any. The cost estimate and the
+provider usage are separate fields.
+
+`verify` re-checks each asset: the file is still there, re-opens as a
+PNG, and its shorter side meets the manifest's `side_min` threshold.
+`preview` writes `<asset>.preview.json`
+for each asset (`preview = 1`, `kind = "image"`, `summary`, `name`, `prompt`,
+`seed`, `width`, `height`), matching the image preview schema. `facet check`
+on the produced piece passes. Vendor errors never echo the key, and the key
+appears in no asset, preview, log or error.
 
 ## Bundled example
 
 - `packages/byok-google/examples/workbench.toml`: copy with
-  `facet example byok-google.generate` and dry-run with
-  `facet run workbench.toml --dry-run`.
+  `facet example byok-google.generate`, then run it through facet.

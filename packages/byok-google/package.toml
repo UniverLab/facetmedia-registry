@@ -1,5 +1,5 @@
 name = "byok-google"
-version = "0.1.1"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Google"
@@ -57,6 +57,9 @@ type = "enum"
 values = ["0.5K", "1K", "2K", "4K", "8K"]
 default = "1K"
 description = "The image size; each model offers only some sizes, and the quote follows the size."
+
+[capabilities.generate.verify]
+thresholds = { side_min = 64.0 }
 
 [capabilities.generate.preview]
 viewer = "image"

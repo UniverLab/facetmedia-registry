@@ -21,6 +21,7 @@ import tomllib
 import types
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -118,7 +119,12 @@ def _load_runner() -> Any:
 
 
 RUNNER = _load_runner()
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x04\x00"
+    b"\x00\x00\x04\x00\x08\x06\x00\x00\x00\x00\x00\x00\x00"
+)
+PNG_1024 = PNG
+LARGE_WIDTH = 1536
 
 
 class _FakeResponse:
@@ -220,7 +226,7 @@ def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.2.1"
+    assert MANIFEST["version"] == "0.3.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -432,8 +438,12 @@ def test_run_sends_the_key_in_its_own_header_only(
     assert KEY.encode() not in (request.data or b"")
     assert KEY not in json.dumps(out)
     assert CALLS == [SECRET_NAME]
-    assert (tmp_path / "still-1.png").read_bytes() == PNG
-    assert (tmp_path / "still-2.png").read_bytes() == PNG
+    assert (tmp_path / "still-1.png").read_bytes() == RUNNER._with_prompt(
+        PNG, "A vice on the bench."
+    )
+    assert (tmp_path / "still-2.png").read_bytes() == RUNNER._with_prompt(
+        PNG, "A vice on the bench."
+    )
 
 
 def test_run_always_sends_the_quality_with_its_default(
@@ -465,7 +475,7 @@ def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = _images_body(2)
-    image = RUNNER.run(_request(tmp_path, _inputs(quality="low")))["image"]
+    image = _image(RUNNER.run(_request(tmp_path, _inputs(quality="low"))))
     assert image["provider"] == "OpenAI"
     assert image["model"] == "gpt-image-2.5-flare"
     assert image["quality"] == "low"
@@ -473,7 +483,7 @@ def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
     assert image["state"] == "generated"
     assert image["files"] == ["still-1.png", "still-2.png"]
     assert image["cost"]["basis"] == "estimate"
-    assert image["cost"]["amount"] == round(PAIR * PRICES["low"][0], 6)
+    assert image["cost"]["amount"] == round(PRICES["low"][0], 6)
     assert image["usage"] == {"total_tokens": 42}
 
 
@@ -482,8 +492,8 @@ def test_run_records_no_usage_when_the_vendor_reports_none(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = json.dumps({"data": [{"b64_json": base64.b64encode(PNG).decode()}]}).encode()
-    image = RUNNER.run(_request(tmp_path, _inputs(n=1)))["image"]
-    assert image["usage"] is None
+    image = _image(RUNNER.run(_request(tmp_path, _inputs(n=1))))
+    assert "usage" not in image
 
 
 def test_run_fails_closed_without_the_key(tmp_path: Path, wire: _Wire) -> None:
@@ -497,7 +507,7 @@ def test_run_refuses_an_empty_vendor_answer(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = json.dumps({"data": []}).encode()
-    with pytest.raises(ValueError, match="no stills"):
+    with pytest.raises(RUNNER.RunFailedError, match="no stills"):
         RUNNER.run(_request(tmp_path, _inputs()))
 
 
@@ -506,7 +516,7 @@ def test_run_saves_a_body_that_is_not_json_and_says_it_was_probably_charged(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = b"<html>"
-    with pytest.raises(ValueError, match="not JSON") as caught:
+    with pytest.raises(RUNNER.RunFailedError, match="not JSON") as caught:
         RUNNER.run(_request(tmp_path, _inputs()))
     assert "probably charged" in str(caught.value)
     assert (tmp_path / "raw-answer.json").read_bytes() == b"<html>"
@@ -538,7 +548,7 @@ def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = failure
-    with pytest.raises(ValueError, match="vendor call failed") as excinfo:
+    with pytest.raises(RUNNER.RunFailedError, match="vendor call failed") as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
     message = str(excinfo.value)
     assert MAY_BE_CHARGED in message
@@ -552,7 +562,7 @@ def test_run_shows_the_providers_own_message_on_a_4xx_without_the_charge_warning
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = _http_error(400, b'{"error": {"message": "Prompt is empty"}}')
-    with pytest.raises(ValueError, match="HTTP 400: Prompt is empty") as excinfo:
+    with pytest.raises(RUNNER.RunFailedError, match="HTTP 400: Prompt is empty") as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
     assert MAY_BE_CHARGED not in str(excinfo.value)
     assert len(wire.requests) == 1
@@ -563,7 +573,7 @@ def test_run_says_a_5xx_may_have_been_charged_and_shows_the_message(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = _http_error(500, b'{"error": {"message": "Server had an error"}}')
-    with pytest.raises(ValueError, match="HTTP 500: Server had an error") as excinfo:
+    with pytest.raises(RUNNER.RunFailedError, match="HTTP 500: Server had an error") as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
     assert MAY_BE_CHARGED in str(excinfo.value)
     assert "does not retry" in str(excinfo.value)
@@ -576,7 +586,7 @@ def test_run_scrubs_the_key_from_a_providers_echoed_message(
     monkeypatch.setenv(SECRET_ENV, KEY)
     echo = json.dumps({"error": {"message": f"bad key {KEY} sent"}}).encode()
     wire.reply = _http_error(400, echo)
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(RUNNER.RunFailedError) as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
     assert KEY not in str(excinfo.value)
     assert "[key removed]" in str(excinfo.value)
@@ -587,7 +597,7 @@ def test_run_cuts_a_long_providers_message_to_200_characters(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = _http_error(400, json.dumps({"error": {"message": "y" * 500}}).encode())
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(RUNNER.RunFailedError) as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
     shown = str(excinfo.value).removeprefix("the vendor answered HTTP 400: ")
     assert shown == "y" * 200 + "..."
@@ -606,9 +616,9 @@ def test_run_saves_a_paid_answer_with_no_readable_still_and_says_it_was_probably
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = answer
-    with pytest.raises(ValueError, match="probably charged") as excinfo:
+    with pytest.raises(RUNNER.RunFailedError, match="probably charged") as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
-    assert "raw answer saved as raw-answer.json" in str(excinfo.value)
+    assert f"raw answer saved as {tmp_path.absolute() / 'raw-answer.json'}" in str(excinfo.value)
     assert (tmp_path / "raw-answer.json").read_bytes() == answer
     assert not (tmp_path / "still-1.png").exists()
 
@@ -618,7 +628,7 @@ def test_run_keeps_the_key_out_of_the_saved_raw_answer(
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = json.dumps({"data": [], "echo": KEY}).encode()
-    with pytest.raises(ValueError, match="probably charged"):
+    with pytest.raises(RUNNER.RunFailedError, match="probably charged"):
         RUNNER.run(_request(tmp_path, _inputs()))
     saved = (tmp_path / "raw-answer.json").read_text(encoding="utf-8")
     assert KEY not in saved
@@ -640,112 +650,108 @@ def test_the_sign_in_hint_reads_the_same_wherever_it_appears(
     assert "store it with" not in session["fix"]
 
 
-# Verify and preview: the receipt split, the table is never provider-reported.
+def _answer_with_stills(stills: list[bytes]) -> bytes:
+    data = [{"b64_json": base64.b64encode(still).decode()} for still in stills]
+    return json.dumps({"data": data, "usage": {"total_tokens": 42}}).encode()
 
 
-def _receipt(tmp_path: Path, count: int = 2, **image: Any) -> dict[str, Any]:
-    for position in range(1, count + 1):
-        (tmp_path / f"still-{position}.png").write_bytes(PNG)
-    cost = _cost_block(count)
-    receipt_image = {
-        "provider": "OpenAI",
-        "model": "gpt-image-2.5-flare",
-        "quality": "medium",
-        "size": "1024x1024",
-        "state": "generated",
-        "files": [f"still-{position}.png" for position in range(1, count + 1)],
-        "cost": cost,
-        "usage": {"total_tokens": 42},
-    }
-    receipt_image.update(image)
-    return {"tool": {"name": "BYOK OpenAI", "version": "0.2.1"}, "image": receipt_image}
+# Verify and preview: each still re-opens as a PNG of the size the inputs name.
 
 
-def _cost_block(count: int) -> dict[str, Any]:
-    return {
-        "model": "gpt-image-2.5-flare",
-        "quality": "medium",
-        "size": "1024x1024",
-        "units": count,
-        "unit": "image",
-        "amount": round(count * PRICES["medium"][0], 6),
-        "currency": "USD",
-        "basis": "estimate",
-        "price_date": "2026-12-23",
-    }
+def _image(out: dict[str, Any]) -> dict[str, Any]:
+    """The first asset's params with its file list, the shape the receipt used to carry."""
+    assets = out["assets"]
+    return {**assets[0]["params"], "files": [asset["file"] for asset in assets]}
 
 
-def test_verify_accepts_a_matching_receipt(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path)
-    out = RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
-    assert out["state"] == "generated"
-    assert CALLS == []
+def _png_header(width: int, height: int) -> bytes:
+    """A PNG with a well-formed IHDR naming the size, and the prompt chunk the runner writes."""
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00"
+    crc = zlib.crc32(b"IHDR" + ihdr).to_bytes(4, "big")
+    head = b"\x89PNG\r\n\x1a\n" + len(ihdr).to_bytes(4, "big") + b"IHDR" + ihdr + crc
+    return RUNNER._with_prompt(head, "A vice on the bench.")
 
 
-def test_verify_refuses_a_cost_that_claims_to_be_provider_reported(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path)
-    receipt["image"]["cost"]["basis"] = "provider"
-    with pytest.raises(ValueError, match="provider-reported"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
+def _asset_request(tmp_path: Path, verb: str, inputs: dict[str, Any], names: list[str]) -> Any:
+    return _request(tmp_path, inputs, verb=verb, assets=[str(tmp_path / name) for name in names])
 
 
-def test_verify_refuses_a_table_cost_relabelled_with_usage(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path)
-    receipt["image"]["cost"]["basis"] = "provider"
-    receipt["image"]["usage"] = {"total_tokens": 42}
-    with pytest.raises(ValueError, match="provider-reported"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
+def test_run_returns_one_image_asset_with_estimate_and_usage(
+    tmp_path: Path, wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = _answer_with_stills([PNG_1024, PNG_1024])
+    out = RUNNER.run(_request(tmp_path, _inputs(n=2), verb="run"))
+    assert [asset["file"] for asset in out["assets"]] == ["still-1.png", "still-2.png"]
+    first = out["assets"][0]
+    assert first["kind"] == "image"
+    assert first["mime"] == "image/png"
+    assert first["properties"] == {"width": 1024, "height": 1024, "format": "PNG"}
+    assert first["params"]["cost"]["basis"] == "estimate"
+    assert first["params"]["usage"] == {"total_tokens": 42}
+    assert "provider" not in first["params"]["cost"]
+    assert KEY not in json.dumps(out)
 
 
-def test_verify_refuses_a_missing_file(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path)
-    (tmp_path / "still-2.png").unlink()
-    with pytest.raises(ValueError, match="not beside the receipt"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
+def test_verify_passes_each_still_that_is_a_png_at_a_rendered_size_only(tmp_path: Path) -> None:
+    (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024))
+    (tmp_path / "still-2.png").write_bytes(_png_header(LARGE_WIDTH, 1024))
+    (tmp_path / "still-3.png").write_bytes(_png_header(1000, 1024))
+    out = RUNNER.verify(
+        _asset_request(tmp_path, "verify", _inputs(), ["still-1.png", "still-2.png", "still-3.png"])
+    )
+    assert [verdict["passed"] for verdict in out["assets"]] == [True, True, False]
+    assert out["assets"][1]["metrics"]["width"] == LARGE_WIDTH
 
 
-def test_verify_refuses_another_cost(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path)
-    receipt["image"]["cost"]["amount"] = 999.0
-    with pytest.raises(ValueError, match="another cost"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
+def test_verify_refuses_a_still_at_a_size_the_vendor_never_renders(tmp_path: Path) -> None:
+    (tmp_path / "still-1.png").write_bytes(_png_header(64, 64))
+    out = RUNNER.verify(_asset_request(tmp_path, "verify", _inputs(), ["still-1.png"]))
+    assert out["assets"][0]["passed"] is False
+    assert out["assets"][0]["thresholds"] == {"side_min": 64.0}
 
 
-def test_verify_refuses_another_model(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path, model="gpt-image-2.5-sunburst")
-    with pytest.raises(ValueError, match="another model"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
+def test_verify_fails_a_still_that_is_not_a_png(tmp_path: Path) -> None:
+    (tmp_path / "still-1.png").write_bytes(b"<html>")
+    out = RUNNER.verify(_asset_request(tmp_path, "verify", _inputs(), ["still-1.png"]))
+    assert out["assets"][0]["passed"] is False
 
 
-def test_verify_refuses_another_quality(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path, quality="low")
-    with pytest.raises(ValueError, match="another quality"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
-
-
-def test_verify_refuses_another_size(tmp_path: Path) -> None:
-    receipt = _receipt(tmp_path, size="1536x1024")
-    with pytest.raises(ValueError, match="another size"):
-        RUNNER.verify(_request(tmp_path, _inputs(), post=receipt))
-
-
-def test_preview_carries_model_and_cost_but_never_the_key(tmp_path: Path) -> None:
-    receipt_path = tmp_path / "receipt.json"
-    receipt_path.write_text(json.dumps(_receipt(tmp_path)))
-    req = _request(tmp_path, _inputs(), assets=[str(receipt_path)])
-    out = RUNNER.preview(req)
-    name = out["assets"][0]["file"]
-    text = (tmp_path / name).read_text(encoding="utf-8")
-    assert KEY not in text
+def test_preview_writes_the_image_schema_per_still_without_the_key(tmp_path: Path) -> None:
+    (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024))
+    out = RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(n=1), ["still-1.png"]))
+    assert out["assets"] == [
+        {"file": "still-1.png", "preview": "still-1.png.preview.json", "images": []}
+    ]
+    text = (tmp_path / "still-1.png.preview.json").read_text(encoding="utf-8")
     data = json.loads(text)
-    assert data["model"] == "gpt-image-2.5-flare"
-    assert data["cost_estimate"]["amount"] == round(PAIR * PRICES["medium"][0], 6)
-    assert CALLS == []
+    schema = json.loads((ROOT / "schemas" / "preview" / "image.schema.json").read_text("utf-8"))
+    assert set(schema["required"]) <= set(data) <= set(schema["properties"])
+    assert (data["kind"], data["name"], data["seed"]) == ("image", "still-1", 0)
+    assert (data["width"], data["height"]) == (1024, 1024)
+    assert data["prompt"] == "A vice on the bench."
+    assert KEY not in text
 
 
-def test_preview_needs_the_receipt(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="needs the receipt"):
-        RUNNER.preview(_request(tmp_path, _inputs()))
+def test_preview_refuses_a_still_that_is_not_a_png(tmp_path: Path) -> None:
+    (tmp_path / "still-1.png").write_bytes(b"<html>")
+    with pytest.raises(ValueError, match="not a PNG"):
+        RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(n=1), ["still-1.png"]))
+
+
+def test_a_second_unreadable_answer_never_overwrites_the_first(
+    tmp_path: Path, wire: _Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = b"<html>first</html>"
+    with pytest.raises(RUNNER.RunFailedError):
+        RUNNER.run(_request(tmp_path, _inputs(), verb="run"))
+    wire.reply = b"<html>second</html>"
+    with pytest.raises(RUNNER.RunFailedError) as caught:
+        RUNNER.run(_request(tmp_path, _inputs(), verb="run"))
+    assert (tmp_path / "raw-answer.json").read_bytes() == b"<html>first</html>"
+    assert (tmp_path / "raw-answer-2.json").read_bytes() == b"<html>second</html>"
+    assert str(tmp_path.absolute() / "raw-answer-2.json") in str(caught.value)
 
 
 # Doctor: the stored key at quick; the free models listing at full.

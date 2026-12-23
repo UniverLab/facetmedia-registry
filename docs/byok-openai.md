@@ -57,19 +57,15 @@ size = "1024x1024"
 n = 1
 ```
 
-## Cost and dry run
+## Cost
 
-`facet run <piece> --dry-run` quotes the cost from `prices.toml` and the
-inputs alone, with no credentials and no network call. The quote is
-`n` times the per-image price for the model, quality and size, rounded
-to six decimals, and it is always sent with the quality the request uses.
-The dry run returns an `images` entry with `prompt`, `model`, `quality`,
-`size`, `images` (count), `account = "(not set)"`, and `cost` (`model`,
-`quality`, `size`, `units`, `unit`, `amount`, `currency`, `basis =
-"estimate"`, `price_date`), plus group `warnings` naming the missing
-secret fix when `FACET_SECRET_BYOK_OPENAI_API_KEY` is not set, noting
-that the paid tier is billed to your own OpenAI account and local models
-stay the default.
+The cost is the per-image price for the model, quality and size, from the
+price table `prices.toml` in the package, multiplied by `n` and rounded to
+six decimals. Read it there before you run: each still bills to your own
+OpenAI account, and facet never sees the charge. The quality is always
+sent with the request. The run records that price as an estimate
+(`basis = "estimate"`, with the price date); it is never labelled as
+provider-reported.
 
 ## Authentication and diagnostics
 
@@ -118,19 +114,25 @@ that file. Check the file before running again.
 
 ## Outputs
 
-A real run saves `still-1.png`, `still-2.png` and so on beside the piece and answers the
-receipt's `image` object: `provider`, `model`, `quality`, `size`,
-`state = "generated"`, `files`, the `cost` the dry run quoted, and
-`usage` as the response reports it (or none). `verify` checks that the
-receipt's `model`, `quality`, `size` and `cost` match the inputs, refuses
-a cost that claims to be provider-reported, and checks that every listed
-file exists beside the receipt. `preview` writes `<receipt>.preview.json`
-(`preview = 1`, `kind = "image"`, `summary`, `provider`, `model`,
-`cost_estimate`, `images`) for the `image` viewer. Vendor errors never
-echo the key, and the key appears in no receipt, preview, log or error.
+A real run saves `still-1.png`, `still-2.png` and so on beside the piece.
+Each still is one entry in the run's `assets` list, a regular image asset:
+`file`, `name` (`still-1`, `still-2`, ...), `kind = "image"`,
+`mime = "image/png"`, `properties` (the pixel `width` and `height` measured
+from the file, and `format = "PNG"`) and `params`: `provider`, `model`,
+`quality`, `size`, `state = "generated"`, `cost` (the estimate from
+`prices.toml`, with its basis and price date), and `usage` as the response
+reports it, only when it reports any. The cost estimate and the provider
+usage are separate fields.
+
+`verify` re-checks each asset: the file is still there, re-opens as a
+PNG at one of the sizes the vendor renders, and its shorter side meets
+the manifest's `side_min` threshold. `preview` writes `<asset>.preview.json` for each still
+(`preview = 1`, `kind = "image"`, `summary`, `name`, `prompt`, `seed`,
+`width`, `height`), matching the image preview schema. `facet check` on the
+produced piece passes. Vendor errors never echo the key, and the key
+appears in no asset, preview, log or error.
 
 ## Bundled example
 
 - `packages/byok-openai/examples/workbench.toml` — copy with
-  `facet example byok-openai.generate` and dry-run with
-  `facet run workbench.toml --dry-run`.
+  `facet example byok-openai.generate`, then run it through facet.

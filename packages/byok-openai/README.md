@@ -16,7 +16,7 @@ cost is quoted before anything is spent.
 Prices are per image, read 2026-12-23 from the OpenAI image guide
 (Calculating costs). Token rates (text input 5, image input 8, output
 30 USD per million) are read the same day from the OpenAI pricing page
-and billed on top; the receipt reports the token usage the response
+and billed on top; the run reports the token usage the response
 states. The price table is `prices.toml`.
 
 Setup: `facet auth login byok-openai` stores `byok-openai-api-key`.
