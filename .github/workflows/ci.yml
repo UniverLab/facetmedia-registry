@@ -44,6 +44,14 @@ jobs:
       - name: Sync the ffmpeg package env
         run: uv sync --project packages/ffmpeg
 
+      # The byok end-to-end tests call the real facet on the PATH; uv tool
+      # installs it to ~/.local/bin, which the tests' facet environment keeps.
+      - name: Install facet
+        run: |
+          uv tool install "git+https://github.com/UniverLab/facetmedia@${FACETMEDIA_REF}"
+          command -v facet
+          facet --version
+
       - name: Tests
         run: uv run pytest -q
 

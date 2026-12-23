@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 #: The registry parts a pull needs beside one package.
 REGISTRY_PARTS = ("index.toml", "lib", "schemas", "viewers")
@@ -128,6 +130,11 @@ def facet(
     stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """One real facet call, with its output captured for the assertions."""
+    if shutil.which("facet", path=env["PATH"]) is None:
+        pytest.fail(
+            "facet is not on PATH; install it with: "
+            'uv tool install "git+https://github.com/UniverLab/facetmedia@main"'
+        )
     return subprocess.run(
         ["facet", *args],
         env=dict(env),
