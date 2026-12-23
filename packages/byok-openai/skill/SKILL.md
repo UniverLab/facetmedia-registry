@@ -67,6 +67,8 @@ the prompt and returns the stills under its own retention policy (see
 writes: assets, previews, logs and errors carry the model, quality,
 size and cost, never the key.
 
+The prompt is kept in the record next to the image (`<file>.facet.json`, under `provenance.params`), not inside the file: each saved PNG holds exactly the bytes the vendor returned. Until facet marks generated images in the publish record by itself, set the AI-generated notice by hand when publishing an image made with this package to a platform that asks for it.
+
 ## Authentication
 
 The agent never handles a secret: it never asks the user to paste one

@@ -226,7 +226,7 @@ def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.3.0"
+    assert MANIFEST["version"] == "0.4.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -438,12 +438,12 @@ def test_run_sends_the_key_in_its_own_header_only(
     assert KEY.encode() not in (request.data or b"")
     assert KEY not in json.dumps(out)
     assert CALLS == [SECRET_NAME]
-    assert (tmp_path / "still-1.png").read_bytes() == RUNNER._with_prompt(
-        PNG, "A vice on the bench."
-    )
-    assert (tmp_path / "still-2.png").read_bytes() == RUNNER._with_prompt(
-        PNG, "A vice on the bench."
-    )
+    for name in ("still-1.png", "still-2.png"):
+        saved = (tmp_path / name).read_bytes()
+        assert saved == PNG
+        assert b"facet-prompt" not in saved
+        assert b"A vice on the bench." not in saved
+        assert base64.b64encode(b"A vice on the bench.") not in saved
 
 
 def test_run_always_sends_the_quality_with_its_default(
@@ -665,11 +665,11 @@ def _image(out: dict[str, Any]) -> dict[str, Any]:
 
 
 def _png_header(width: int, height: int) -> bytes:
-    """A PNG with a well-formed IHDR naming the size, and the prompt chunk the runner writes."""
+    """A PNG with a well-formed IHDR naming the size, and nothing after it."""
     ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00"
     crc = zlib.crc32(b"IHDR" + ihdr).to_bytes(4, "big")
     head = b"\x89PNG\r\n\x1a\n" + len(ihdr).to_bytes(4, "big") + b"IHDR" + ihdr + crc
-    return RUNNER._with_prompt(head, "A vice on the bench.")
+    return head
 
 
 def _asset_request(tmp_path: Path, verb: str, inputs: dict[str, Any], names: list[str]) -> Any:
@@ -689,6 +689,7 @@ def test_run_returns_one_image_asset_with_estimate_and_usage(
     assert first["properties"] == {"width": 1024, "height": 1024, "format": "PNG"}
     assert first["params"]["cost"]["basis"] == "estimate"
     assert first["params"]["usage"] == {"total_tokens": 42}
+    assert first["params"]["prompt"] == "A vice on the bench."
     assert "provider" not in first["params"]["cost"]
     assert KEY not in json.dumps(out)
 
@@ -717,8 +718,39 @@ def test_verify_fails_a_still_that_is_not_a_png(tmp_path: Path) -> None:
     assert out["assets"][0]["passed"] is False
 
 
+def _write_record(tmp_path: Path, name: str, prompt: str) -> None:
+    """The facet record beside a still, carrying the prompt under provenance.params."""
+    record = {"provenance": {"params": {"prompt": prompt}}}
+    (tmp_path / (name + ".facet.json")).write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_preview_shows_the_prompt_the_record_holds_and_empty_without_one(tmp_path: Path) -> None:
+    (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024))
+    (tmp_path / "still-2.png").write_bytes(_png_header(1024, 1024))
+    _write_record(tmp_path, "still-1.png", "A vice on the bench.")
+    RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(), ["still-1.png", "still-2.png"]))
+    with_record = json.loads((tmp_path / "still-1.png.preview.json").read_text("utf-8"))
+    without = json.loads((tmp_path / "still-2.png.preview.json").read_text("utf-8"))
+    assert with_record["prompt"] == "A vice on the bench."
+    assert without["prompt"] == ""
+
+
+def test_preview_never_reads_a_prompt_out_of_the_image_bytes(tmp_path: Path) -> None:
+    hidden = b"facet-prompt\x00" + base64.b64encode(b"A vice on the bench.")
+    (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024) + hidden)
+    RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(n=1), ["still-1.png"]))
+    data = json.loads((tmp_path / "still-1.png.preview.json").read_text("utf-8"))
+    assert data["prompt"] == ""
+
+
+def test_the_prompt_embedding_is_gone_from_the_runner() -> None:
+    for name in ("PROMPT_KEY", "PNG_IHDR_END", "_with_prompt", "_prompt_of"):
+        assert not hasattr(RUNNER, name)
+
+
 def test_preview_writes_the_image_schema_per_still_without_the_key(tmp_path: Path) -> None:
     (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024))
+    _write_record(tmp_path, "still-1.png", "A vice on the bench.")
     out = RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(n=1), ["still-1.png"]))
     assert out["assets"] == [
         {"file": "still-1.png", "preview": "still-1.png.preview.json", "images": []}
@@ -898,6 +930,14 @@ def test_the_docs_page_states_the_sign_in_steps_and_the_timeout_rule() -> None:
     assert "API Organization Verification" in body
     assert "may still have been charged" in body
     assert "does not retry" in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_says_the_prompt_lives_in_the_record_and_how_to_mark_ai(text: Any) -> None:
+    body = " ".join(text().split())
+    assert "kept in the record next to the image" in body
+    assert "not inside the file" in body
+    assert "AI-generated notice" in body
 
 
 @pytest.mark.parametrize("text", [_skill, _readme, _docs])

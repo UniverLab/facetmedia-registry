@@ -7,6 +7,7 @@ needs a real key.
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import urllib.error
@@ -95,15 +96,20 @@ def test_run_saves_the_image_and_answers_the_receipt(
 ) -> None:
     wire.reply = image_body(PNG)
     out = _run(tmp_path)
-    assert (tmp_path / IMAGE_FILE).read_bytes() == RUNNER._with_prompt(PNG, RUN_PROMPT)
+    saved = (tmp_path / IMAGE_FILE).read_bytes()
+    assert saved == PNG
+    assert b"facet-prompt" not in saved
+    assert RUN_PROMPT.encode() not in saved
+    assert base64.b64encode(RUN_PROMPT.encode()) not in saved
     image = _image(out)
+    assert image["prompt"] == RUN_PROMPT
     assert image["provider"] == "Google"
     assert image["model"] == "gemini-nano-banana-3"
     assert image["size"] == "1K"
     assert image["state"] == "generated"
     assert image["files"] == [IMAGE_FILE]
     assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
-    assert out["tool"] == {"name": "BYOK Google", "version": "0.2.0"}
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.3.0"}
 
 
 def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
@@ -131,7 +137,7 @@ def test_run_takes_the_last_model_image_of_the_answer(
         model_output(image_part(last)),
     )
     _run(tmp_path)
-    assert (tmp_path / IMAGE_FILE).read_bytes() == RUNNER._with_prompt(last, RUN_PROMPT)
+    assert (tmp_path / IMAGE_FILE).read_bytes() == last
 
 
 def test_run_never_takes_a_thought_image_as_the_result(
@@ -143,7 +149,7 @@ def test_run_never_takes_a_thought_image_as_the_result(
         {"type": "thought", "content": [image_part(b"\x89PNG-late-thought")]},
     )
     _run(tmp_path)
-    assert (tmp_path / IMAGE_FILE).read_bytes() == RUNNER._with_prompt(PNG, RUN_PROMPT)
+    assert (tmp_path / IMAGE_FILE).read_bytes() == PNG
 
 
 # The key: only in the x-goog-api-key header, never in the URL, body or receipt.
@@ -444,11 +450,11 @@ def test_doctor_full_says_when_google_cannot_be_reached(
 
 
 def _png_header(width: int, height: int) -> bytes:
-    """A PNG whose IHDR names the size and whose prompt chunk the runner writes after it."""
+    """A PNG whose IHDR names the size and nothing after it."""
     head = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR"
     ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00"
     crc = zlib.crc32(b"IHDR" + ihdr).to_bytes(4, "big")
-    return RUNNER._with_prompt(head + ihdr + crc + b"", "A workbench vice.")
+    return head + ihdr + crc
 
 
 def _asset_request(tmp_path: Path, verb: str, names: list[str]) -> Any:
@@ -473,6 +479,40 @@ def test_verify_refuses_a_png_below_the_manifest_minimum(tmp_path: Path) -> None
     out = RUNNER.verify(_asset_request(tmp_path, "verify", [IMAGE_FILE]))
     assert out["assets"][0]["passed"] is False
     assert out["assets"][0]["thresholds"] == {"side_min": 64.0}
+
+
+def _write_record(tmp_path: Path, prompt: str) -> None:
+    """The facet record beside the image, carrying the prompt under provenance.params."""
+    record = {"provenance": {"params": {"prompt": prompt}}}
+    (tmp_path / (IMAGE_FILE + ".facet.json")).write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_preview_shows_the_prompt_the_record_holds(tmp_path: Path) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(2, 3))
+    _write_record(tmp_path, RUN_PROMPT)
+    RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+    data = json.loads((tmp_path / (IMAGE_FILE + ".preview.json")).read_text(encoding="utf-8"))
+    assert data["prompt"] == RUN_PROMPT
+
+
+def test_preview_leaves_the_prompt_empty_without_a_record(tmp_path: Path) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(2, 3))
+    RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+    data = json.loads((tmp_path / (IMAGE_FILE + ".preview.json")).read_text(encoding="utf-8"))
+    assert data["prompt"] == ""
+
+
+def test_preview_never_reads_a_prompt_out_of_the_image_bytes(tmp_path: Path) -> None:
+    hidden = b"facet-prompt\x00" + base64.b64encode(RUN_PROMPT.encode())
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(2, 3) + hidden)
+    RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+    data = json.loads((tmp_path / (IMAGE_FILE + ".preview.json")).read_text(encoding="utf-8"))
+    assert data["prompt"] == ""
+
+
+def test_the_prompt_embedding_is_gone_from_the_runner() -> None:
+    for name in ("PROMPT_KEY", "PNG_IHDR_END", "_with_prompt", "_prompt_of"):
+        assert not hasattr(RUNNER, name)
 
 
 def test_preview_writes_the_image_schema_without_the_key(tmp_path: Path) -> None:

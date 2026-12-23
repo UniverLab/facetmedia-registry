@@ -96,7 +96,7 @@ def _verify(tmp_path: Path, receipt: dict[str, Any], inputs: dict[str, Any] | No
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-google"
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.3.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -326,6 +326,14 @@ def test_each_page_names_the_saved_raw_answer_for_a_paid_unreadable_answer(text:
     body = " ".join(text().split())
     assert "raw-answer.json" in body
     assert "probably charged" in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_says_the_prompt_lives_in_the_record_and_how_to_mark_ai(text: Any) -> None:
+    body = " ".join(text().split())
+    assert "kept in the record next to the image" in body
+    assert "not inside the file" in body
+    assert "AI-generated notice" in body
 
 
 @pytest.mark.parametrize("text", [_skill, _readme, _docs])

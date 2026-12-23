@@ -24,7 +24,6 @@ import sys
 import tomllib
 import urllib.error
 import urllib.request
-import zlib
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -63,10 +62,6 @@ VERIFIER = "byok-google"
 #: The PNG signature and the bytes its IHDR header needs to read the size.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_HEADER_BYTES = 24
-#: The end of the IHDR chunk: where the prompt's text chunk is written, after it.
-PNG_IHDR_END = 33
-#: The text chunk keyword that carries the base64 prompt inside the saved PNG.
-PROMPT_KEY = b"facet-prompt"
 #: The vendor statuses the runner tells apart.
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
@@ -401,6 +396,7 @@ def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, 
         "size": plan.size,
         "state": "generated",
         "cost": _cost_of(plan),
+        "prompt": plan.prompt,
     }
     if usage is not None:
         params["usage"] = usage
@@ -422,7 +418,7 @@ def run(req: Request) -> dict[str, Any]:
     key = _stored_key()
     raw = _post_json(ENDPOINT, key, _body(plan))
     image, payload = _answer_image(req.piece_dir, raw, key)
-    (req.out_dir / IMAGE_FILE).write_bytes(_with_prompt(image, plan.prompt))
+    (req.out_dir / IMAGE_FILE).write_bytes(image)
     return {"tool": _tool(), "assets": [_asset(plan, image, _usage(payload))]}
 
 
@@ -458,30 +454,16 @@ def verify(req: Request) -> dict[str, Any]:
     return {"assets": [_verify_asset(path) for path in req.assets]}
 
 
-def _with_prompt(data: bytes, prompt: str) -> bytes:
-    """The PNG with its prompt in a tEXt chunk right after IHDR, so preview needs no piece."""
-    payload = PROMPT_KEY + b"\x00" + base64.b64encode(prompt.encode("utf-8"))
-    chunk = (
-        len(payload).to_bytes(4, "big")
-        + b"tEXt"
-        + payload
-        + zlib.crc32(b"tEXt" + payload).to_bytes(4, "big")
-    )
-    return data[:PNG_IHDR_END] + chunk + data[PNG_IHDR_END:]
-
-
-def _prompt_of(data: bytes) -> str:
-    """The prompt the saved PNG carries, refused when its text chunk is missing."""
-    position = len(PNG_SIGNATURE)
-    marker = PROMPT_KEY + b"\x00"
-    while position + 8 <= len(data):
-        length = int.from_bytes(data[position : position + 4], "big")
-        kind = data[position + 4 : position + 8]
-        body = data[position + 8 : position + 8 + length]
-        if kind == b"tEXt" and body.startswith(marker):
-            return base64.b64decode(body[len(marker) :]).decode("utf-8")
-        position += 12 + length
-    raise ValueError("the image holds no prompt chunk; generate it again")
+def _record_prompt(path: Path) -> str:
+    """The prompt the facet record next to the image holds, or empty when there is no record."""
+    record = path.with_name(path.name + ".facet.json")
+    if not record.is_file():
+        return ""
+    parsed = json.loads(record.read_text(encoding="utf-8"))
+    provenance = parsed.get("provenance") if isinstance(parsed, dict) else None
+    params = provenance.get("params") if isinstance(provenance, dict) else None
+    prompt = params.get("prompt") if isinstance(params, dict) else None
+    return prompt if isinstance(prompt, str) else ""
 
 
 def _preview_data(path: Path) -> dict[str, Any]:
@@ -496,7 +478,7 @@ def _preview_data(path: Path) -> dict[str, Any]:
         "kind": "image",
         "summary": f"{ASSET_NAME} · {width}×{height} · {PROVIDER} generated"[:160],
         "name": ASSET_NAME,
-        "prompt": _prompt_of(data),
+        "prompt": _record_prompt(path),
         "seed": SEED,
         "width": width,
         "height": height,
