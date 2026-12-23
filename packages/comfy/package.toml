@@ -1,6 +1,6 @@
 name = "comfy"
-version = "0.2.0"
-requires_facet = ">=0.1.0b1,<0.2"
+version = "0.3.0"
+requires_facet = ">=0.1.0b4,<0.2"
 protocol = 1
 provider = "ComfyUI project"
 tool_name = "ComfyUI"
@@ -248,6 +248,11 @@ type = "enum"
 values = ["z-image-turbo", "flux3-klein", "flux2-klein-4b"]
 description = "Still flow: flux3-klein for composed scenes, z-image-turbo for photographic realism, flux2-klein-4b for uncapped commercial use under Apache-2.0. Omitting it uses flux3-klein."
 
+[capabilities.still.flow_models]
+z-image-turbo = ["z-image-turbo-unet", "z-image-qwen-clip", "z-image-vae"]
+flux3-klein = ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"]
+flux2-klein-4b = ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"]
+
 [capabilities.still.inputs.flow]
 type = "path"
 required = false
@@ -435,6 +440,10 @@ description = "Model sampling shift, overriding the flow's own. Omitting it keep
 type = "enum"
 values = ["wan22-i2v", "wan22-i2v-fast"]
 description = "Clip flow: wan22-i2v animates what is inside the image; wan22-i2v-fast is a draft-only variant that drifts. Omitting it uses wan22-i2v."
+
+[capabilities.clip.flow_models]
+wan22-i2v = ["wan2v2-unet", "wan2v2-clip", "wan2v2-vae"]
+wan22-i2v-fast = ["wan2v2-unet", "wan2v2-clip", "wan2v2-vae", "wan2v2-fastwan-lora"]
 
 [capabilities.clip.inputs.flow]
 type = "path"

@@ -128,8 +128,8 @@ wheels = [
 
 [[package]]
 name = "facetmedia"
-version = "0.1.0b3"
-source = { git = "https://github.com/UniverLab/facetmedia?branch=feat%2Freview-marks-and-preview#53b57daf74e15db381e9e60358e1a9bf1c9b0119" }
+version = "0.1.0b4"
+source = { git = "https://github.com/UniverLab/facetmedia?branch=feat%2Freview-marks-and-preview#763f0595a30e51c802f5018a767f4ba32b520678" }
 dependencies = [
     { name = "packaging" },
     { name = "pynacl" },

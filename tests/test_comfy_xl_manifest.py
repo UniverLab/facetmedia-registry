@@ -10,6 +10,7 @@ anything runs. The guard is the manifest's own ``pattern``, applied the way
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import tomllib
@@ -1025,7 +1026,8 @@ def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
 
 
 def test_the_package_version_rose_for_ltx() -> None:
-    assert MANIFEST["version"] == "0.1.9"
+    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b4,<0.2"
 
 
 def test_the_seedvr2_license_row_is_apache_2() -> None:
@@ -1093,3 +1095,156 @@ def test_the_skill_states_the_18gb_seedvr2_requirement_and_fallback() -> None:
 def test_the_edit_flow_is_the_2511_drop_in() -> None:
     assert "2511" in FLOW_EDIT["about"]
     assert "Apache-2.0" in FLOW_EDIT["about"]
+
+
+def _load_comfyclient() -> Any:
+    spec = importlib.util.spec_from_file_location("comfyclient", ROOT / "lib" / "comfyclient.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+COMFYCLIENT = _load_comfyclient()
+
+#: Each workflow enum value with the flow file that implements it.
+FLOW_FOR_WORKFLOW = {
+    ("still", "z-image"): "z-image.json",
+    ("clip", "wan22-i2v-14b"): "wan22-i2v-14b.json",
+    ("clip", "wan22-i2v-14b-fast"): "wan22-i2v-14b-fast.json",
+    ("clip", "ltx-2.5"): "ltx-2.5.json",
+    ("restore", "seedvr2"): "seedvr2.json",
+    ("restore-clip", "seedvr2-video"): "seedvr2-video.json",
+}
+
+#: The models each workflow value loads: the core gates only these, so a
+#: free flow never needs another flow's licence. The edit capability runs
+#: the fixed qwen-image-edit flow, which has no workflow enum to map.
+FLOW_MODELS = {
+    ("still", "z-image"): [
+        "z-image-unet",
+        "z-image-base-qwen-clip",
+        "z-image-base-vae",
+    ],
+    ("clip", "wan22-i2v-14b"): [
+        "wan14b-high-unet",
+        "wan14b-low-unet",
+        "wan14b-clip",
+        "wan14b-vae",
+    ],
+    ("clip", "wan22-i2v-14b-fast"): [
+        "wan14b-high-unet",
+        "wan14b-low-unet",
+        "wan14b-clip",
+        "wan14b-vae",
+        "wan14b-lightx2v-high",
+        "wan14b-lightx2v-low",
+    ],
+    ("clip", "ltx-2.5"): [
+        "ltx25-unet",
+        "ltx25-clip",
+        "ltx25-video-vae",
+        "ltx25-audio-vae",
+    ],
+    ("restore", "seedvr2"): ["seedvr2-unet", "seedvr2-vae"],
+    ("restore-clip", "seedvr2-video"): ["seedvr2-unet", "seedvr2-vae"],
+}
+
+#: Workflow values whose flows load no model needing licence acceptance.
+FREE_WORKFLOWS = [
+    ("still", "z-image"),
+    ("clip", "wan22-i2v-14b"),
+    ("clip", "wan22-i2v-14b-fast"),
+    ("restore", "seedvr2"),
+    ("restore-clip", "seedvr2-video"),
+]
+
+
+def _declared_model_files(ids: list[str]) -> set[str]:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    return {Path(by_id[model_id]["path"]).name for model_id in ids}
+
+
+def _loaded_model_files(flow: dict[str, Any]) -> set[str]:
+    return {str(value) for _key, value in COMFYCLIENT.model_inputs(flow["graph"])}
+
+
+def _manifest_flow_ids(capability: str, workflow: str) -> list[str]:
+    return MANIFEST["capabilities"][capability]["flow_models"][workflow]
+
+
+def _unlisted_loads(flow: dict[str, Any], capability: str, workflow: str) -> set[str]:
+    """The model files the flow loads that its workflow value does not declare."""
+    declared = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    return _loaded_model_files(flow) - declared
+
+
+@pytest.mark.parametrize(("capability", "workflow"), sorted(FLOW_FOR_WORKFLOW))
+def test_each_workflow_value_declares_its_flow_models(capability: str, workflow: str) -> None:
+    values = MANIFEST["capabilities"][capability]["inputs"]["workflow"]["values"]
+    declared = MANIFEST["capabilities"][capability].get("flow_models", {})
+    assert set(declared) == set(values), capability
+    assert declared[workflow] == FLOW_MODELS[(capability, workflow)]
+
+
+@pytest.mark.parametrize(("capability", "workflow"), sorted(FLOW_FOR_WORKFLOW))
+def test_each_flow_loads_only_its_declared_models(capability: str, workflow: str) -> None:
+    name = FLOW_FOR_WORKFLOW[(capability, workflow)]
+    flow = json.loads((PACKAGE / "flows" / name).read_text(encoding="utf-8"))
+    declared = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    assert _unlisted_loads(flow, capability, workflow) == set()
+    assert declared <= _loaded_model_files(flow)
+
+
+@pytest.mark.parametrize("path", sorted((PACKAGE / "flows").glob("*.json")), ids=lambda p: p.name)
+def test_every_flow_file_loads_only_package_models(path: Path) -> None:
+    """Every flow file, mapped or fixed, loads only files the package declares."""
+    flow = json.loads(path.read_text(encoding="utf-8"))
+    package_files = {Path(model["path"]).name for model in MANIFEST["models"]}
+    assert _loaded_model_files(flow) <= package_files, path.name
+
+
+@pytest.mark.parametrize(("capability", "workflow"), FREE_WORKFLOWS)
+def test_free_flows_declare_no_acceptance_model(capability: str, workflow: str) -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = _manifest_flow_ids(capability, workflow)
+    assert declared
+    for model_id in declared:
+        assert by_id[model_id]["requires_acceptance"] is False, model_id
+
+
+def test_the_ltx_flow_declares_its_capped_models() -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = FLOW_MODELS[("clip", "ltx-2.5")]
+    assert declared == [
+        "ltx25-unet",
+        "ltx25-clip",
+        "ltx25-video-vae",
+        "ltx25-audio-vae",
+    ]
+    for model_id in declared:
+        assert by_id[model_id]["requires_acceptance"] is True, model_id
+
+
+def test_a_flow_loading_an_undeclared_restricted_model_is_caught() -> None:
+    flow = json.loads((PACKAGE / "flows" / "wan22-i2v-14b.json").read_text(encoding="utf-8"))
+    assert _unlisted_loads(flow, "clip", "wan22-i2v-14b") == set()
+    graph = dict(flow["graph"])
+    graph["smuggled"] = {
+        "class_type": "UNETLoader",
+        "inputs": {"unet_name": "ltx-2.5-22b-distilled-transformer-bf16.safetensors"},
+    }
+    smuggled = {"graph": graph}
+    assert _unlisted_loads(smuggled, "clip", "wan22-i2v-14b") == {
+        "ltx-2.5-22b-distilled-transformer-bf16.safetensors"
+    }
+
+
+def test_the_edit_flow_gates_only_its_qwen_models() -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = MANIFEST["capabilities"]["edit"]["models"]
+    assert declared == ["qwen-edit-unet", "qwen-edit-clip", "qwen-edit-vae"]
+    for model_id in declared:
+        assert by_id[model_id]["requires_acceptance"] is False, model_id
+    flow = json.loads((PACKAGE / "flows" / "qwen-image-edit.json").read_text(encoding="utf-8"))
+    assert _loaded_model_files(flow) == _declared_model_files(declared)

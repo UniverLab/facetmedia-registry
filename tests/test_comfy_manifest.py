@@ -12,6 +12,7 @@ test.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import tomllib
@@ -376,9 +377,10 @@ def test_the_twelve_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_2_0() -> None:
-    assert MANIFEST["version"] == "0.2.0"
+def test_the_package_is_at_version_0_3_0() -> None:
+    assert MANIFEST["version"] == "0.3.0"
     assert MANIFEST["name"] == "comfy"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b4,<0.2"
 
 
 def _assert_knob_fields(items: dict[str, dict[str, object]], names: tuple[str, ...]) -> None:
@@ -1086,3 +1088,135 @@ def test_the_skill_references_and_examples_exist() -> None:
         path = PACKAGE / name
         assert path.is_file(), name
         assert path.stat().st_size > 0, name
+
+
+def _load_comfyclient() -> Any:
+    spec = importlib.util.spec_from_file_location("comfyclient", ROOT / "lib" / "comfyclient.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+COMFYCLIENT = _load_comfyclient()
+
+#: Each workflow enum value with the flow file that implements it.
+FLOW_FOR_WORKFLOW = {
+    ("still", "z-image-turbo"): "z-image-turbo.json",
+    ("still", "flux3-klein"): "flux3-klein.json",
+    ("still", "flux2-klein-4b"): "flux2-klein-4b.json",
+    ("clip", "wan22-i2v"): "wan22-i2v.json",
+    ("clip", "wan22-i2v-fast"): "wan22-i2v-fast.json",
+}
+
+#: The models each workflow value loads: the core gates only these, so a
+#: free flow never needs another flow's licence. The edit capability runs
+#: the fixed flux3-klein-edit flow, which has no workflow enum to map.
+FLOW_MODELS = {
+    ("still", "z-image-turbo"): [
+        "z-image-turbo-unet",
+        "z-image-qwen-clip",
+        "z-image-vae",
+    ],
+    ("still", "flux3-klein"): [
+        "flux3-klein-unet",
+        "flux3-klein-vae",
+        "flux2-qwen-clip",
+    ],
+    ("still", "flux2-klein-4b"): [
+        "flux2-klein-unet",
+        "flux2-klein-vae",
+        "flux2-qwen-clip",
+    ],
+    ("clip", "wan22-i2v"): ["wan2v2-unet", "wan2v2-clip", "wan2v2-vae"],
+    ("clip", "wan22-i2v-fast"): [
+        "wan2v2-unet",
+        "wan2v2-clip",
+        "wan2v2-vae",
+        "wan2v2-fastwan-lora",
+    ],
+}
+
+#: Workflow values whose flows load no model needing licence acceptance.
+FREE_WORKFLOWS = [
+    ("still", "z-image-turbo"),
+    ("still", "flux2-klein-4b"),
+    ("clip", "wan22-i2v"),
+    ("clip", "wan22-i2v-fast"),
+]
+
+
+def _declared_model_files(ids: list[str]) -> set[str]:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    return {Path(by_id[model_id]["path"]).name for model_id in ids}
+
+
+def _loaded_model_files(flow: dict[str, Any]) -> set[str]:
+    return {str(value) for _key, value in COMFYCLIENT.model_inputs(flow["graph"])}
+
+
+def _manifest_flow_ids(capability: str, workflow: str) -> list[str]:
+    return MANIFEST["capabilities"][capability]["flow_models"][workflow]
+
+
+def _unlisted_loads(flow: dict[str, Any], capability: str, workflow: str) -> set[str]:
+    """The model files the flow loads that its workflow value does not declare."""
+    declared = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    return _loaded_model_files(flow) - declared
+
+
+@pytest.mark.parametrize(("capability", "workflow"), sorted(FLOW_FOR_WORKFLOW))
+def test_each_workflow_value_declares_its_flow_models(capability: str, workflow: str) -> None:
+    values = MANIFEST["capabilities"][capability]["inputs"]["workflow"]["values"]
+    declared = MANIFEST["capabilities"][capability].get("flow_models", {})
+    assert set(declared) == set(values), capability
+    assert declared[workflow] == FLOW_MODELS[(capability, workflow)]
+
+
+@pytest.mark.parametrize(("capability", "workflow"), sorted(FLOW_FOR_WORKFLOW))
+def test_each_flow_loads_only_its_declared_models(capability: str, workflow: str) -> None:
+    name = FLOW_FOR_WORKFLOW[(capability, workflow)]
+    flow = json.loads((PACKAGE / "flows" / name).read_text(encoding="utf-8"))
+    declared = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    assert _unlisted_loads(flow, capability, workflow) == set()
+    assert declared <= _loaded_model_files(flow)
+
+
+@pytest.mark.parametrize("path", sorted((PACKAGE / "flows").glob("*.json")), ids=lambda p: p.name)
+def test_every_flow_file_loads_only_package_models(path: Path) -> None:
+    """Flows with no workflow mapping (edit, img2img) load only declared package files."""
+    flow = json.loads(path.read_text(encoding="utf-8"))
+    package_files = {Path(model["path"]).name for model in MANIFEST["models"]}
+    assert _loaded_model_files(flow) <= package_files, path.name
+
+
+@pytest.mark.parametrize(("capability", "workflow"), FREE_WORKFLOWS)
+def test_free_flows_declare_no_acceptance_model(capability: str, workflow: str) -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = _manifest_flow_ids(capability, workflow)
+    assert declared
+    for model_id in declared:
+        assert by_id[model_id]["requires_acceptance"] is False, model_id
+
+
+def test_the_flux3_flow_declares_its_capped_models() -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = FLOW_MODELS[("still", "flux3-klein")]
+    assert "flux3-klein-unet" in declared
+    assert "flux3-klein-vae" in declared
+    assert by_id["flux3-klein-unet"]["requires_acceptance"] is True
+    assert by_id["flux3-klein-vae"]["requires_acceptance"] is True
+
+
+def test_a_flow_loading_an_undeclared_restricted_model_is_caught() -> None:
+    flow = json.loads((PACKAGE / "flows" / "z-image-turbo.json").read_text(encoding="utf-8"))
+    assert _unlisted_loads(flow, "still", "z-image-turbo") == set()
+    graph = dict(flow["graph"])
+    graph["smuggled"] = {
+        "class_type": "UNETLoader",
+        "inputs": {"unet_name": "flux3-image-klein-int8-convrot.safetensors"},
+    }
+    smuggled = {"graph": graph}
+    assert _unlisted_loads(smuggled, "still", "z-image-turbo") == {
+        "flux3-image-klein-int8-convrot.safetensors"
+    }

@@ -1,6 +1,6 @@
 name = "comfy-xl"
-version = "0.1.9"
-requires_facet = ">=0.1.0b1,<0.2"
+version = "0.2.0"
+requires_facet = ">=0.1.0b4,<0.2"
 protocol = 1
 provider = "ComfyUI project"
 tool_name = "ComfyUI"
@@ -314,6 +314,9 @@ type = "enum"
 values = ["z-image"]
 description = "Still flow: z-image is the Z-Image base model at full precision. Omitting it uses z-image."
 
+[capabilities.still.flow_models]
+z-image = ["z-image-unet", "z-image-base-qwen-clip", "z-image-base-vae"]
+
 [capabilities.still.inputs.flow]
 type = "path"
 required = false
@@ -325,6 +328,7 @@ viewer = "image"
 [capabilities.edit]
 summary = "Reference-guided edit by instruction with the qwen-image-edit flow; output size follows source aspect."
 kind = "image"
+models = ["qwen-edit-unet", "qwen-edit-clip", "qwen-edit-vae"]
 
 [capabilities.edit.i18n.es]
 summary = "Edición guiada por referencia según instrucciones con el flujo qwen-image-edit; el tamaño de salida sigue la proporción del origen."
@@ -499,6 +503,11 @@ type = "enum"
 values = ["wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5"]
 description = "Clip flow: wan22-i2v-14b animates what is inside the image (Apache-2.0, the default); wan22-i2v-14b-fast is a draft-only variant that drifts; ltx-2.5 is LTX-2.5 22B with synchronized audio in one pass (LTX-2.x Community License: non-commercial above US$10M/yr revenue; needs 24 to 32 GB VRAM, below that use wan22-i2v-14b). The ltx-2.5 flow runs its distilled settings: steps=8, cfg=1, shift=3. Omitting it uses wan22-i2v-14b."
 
+[capabilities.clip.flow_models]
+wan22-i2v-14b = ["wan14b-high-unet", "wan14b-low-unet", "wan14b-clip", "wan14b-vae"]
+wan22-i2v-14b-fast = ["wan14b-high-unet", "wan14b-low-unet", "wan14b-clip", "wan14b-vae", "wan14b-lightx2v-high", "wan14b-lightx2v-low"]
+"ltx-2.5" = ["ltx25-unet", "ltx25-clip", "ltx25-video-vae", "ltx25-audio-vae"]
+
 [capabilities.clip.inputs.flow]
 type = "path"
 required = false
@@ -576,6 +585,9 @@ description = "Scheduler name, overriding the flow's own. Omitting it keeps the 
 type = "enum"
 values = ["seedvr2"]
 description = "Image restoration flow: seedvr2 is SeedVR2 3B int8 (Apache-2.0, requires >= 18 GB VRAM). Omitting it uses seedvr2."
+
+[capabilities.restore.flow_models]
+seedvr2 = ["seedvr2-unet", "seedvr2-vae"]
 
 [capabilities.restore.inputs.flow]
 type = "path"
@@ -659,6 +671,9 @@ description = "Scheduler name, overriding the flow's own. Omitting it keeps the 
 type = "enum"
 values = ["seedvr2-video"]
 description = "Video restoration flow: seedvr2-video is SeedVR2 3B int8 (Apache-2.0, requires >= 18 GB VRAM). Omitting it uses seedvr2-video."
+
+[capabilities.restore-clip.flow_models]
+seedvr2-video = ["seedvr2-unet", "seedvr2-vae"]
 
 [capabilities.restore-clip.inputs.flow]
 type = "path"
