@@ -210,9 +210,6 @@ name = "byok-image"
 name = "byok-tts"
 
 [[packages]]
-name = "byok-video"
-
-[[packages]]
 name = "byok-stt"
 
 [[packages]]
