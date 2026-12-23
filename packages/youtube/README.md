@@ -68,6 +68,46 @@ state.
 `--full` confirms the refresh token still works and reports which channel it
 belongs to (title and handle).
 
+## Editing a published video
+
+`youtube.edit` — post kind, outward — corrects a video already on the
+signed-in channel without uploading it again, so its address, views and
+comments stay. `video` takes the video's id or its watch URL; a video that is
+not on the channel, or does not exist, is refused in the dry run.
+
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `video` | string | yes | YouTube id or watch URL on the signed-in channel |
+| `title` | string | no | New title, at most 100 characters |
+| `description` | string | no | New description, at most 5000 characters |
+| `tags` | array | no | New tags; they replace the current tags |
+| `thumbnail` | path | no | New thumbnail image |
+| `playlist` | string | no | Playlist of the channel; the video is added unless it is already a member |
+| `playlist-remove` | string | no | Playlist of the channel; the video is removed only when it is a member |
+| `captions` | path | no | `.srt` or `.vtt` file; replaces the track in `captions-language`, or adds it |
+| `captions-language` | string | no | Language of `captions`; required with `captions` |
+| `captions-remove-language` | string | no | Deletes the captions track in this language |
+
+Only the named fields change. The snippet is written back whole, copied from
+the current one, so the category and every other field stay as they are. A
+piece that changes nothing is refused as an empty change.
+
+`dry-run` reads the video, its playlists and captions and prints each named
+field as `field: old -> new`, or `field: kept (value)` when it already holds
+the value. It writes nothing. Every edit needs `youtube.force-ssl`; when the
+sign-in lacks it the dry run says so, and `facet auth login youtube` grants it.
+The owner repeats that sign-in; the tool never does it for them.
+
+`run` makes the writes in order (snippet, thumbnail, playlist add, playlist
+remove, captions, captions removal). A failed step is kept as a warning in
+the receipt and the other steps still run. The receipt names each field
+changed with its old and new value.
+
+`verify` reads back the title, description, tags, the thumbnail and the
+playlist and captions memberships, and compares each with what the receipt
+says it became. A field that does not read back as asked fails verification
+and the message names the field, its old value and the value found.
+
 ## Licences
 
 The YouTube Data API is a hosted service under Google's API terms, not an

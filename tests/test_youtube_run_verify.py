@@ -71,7 +71,7 @@ STUB = _stub_sdk()
 
 def _load_runner() -> Any:
     sys.modules["facet_runner_sdk"] = STUB
-    for name in ("youtube_runner", "video_meta", "youtube_client"):
+    for name in ("youtube_runner", "video_meta", "youtube_client", "youtube_guard", "video_edit"):
         sys.modules.pop(name, None)
     spec = importlib.util.spec_from_file_location("youtube_runner", PACKAGE / "runner.py")
     assert spec is not None and spec.loader is not None

@@ -12,6 +12,15 @@ provenance of the source video: a piece can force it on, but a generated
 source cannot turn it off. Unverified API projects can upload public or
 unlisted videos; uploads have their own quota.
 
+`youtube.edit` corrects a video already published on the channel without
+uploading it again: its title, description, tags, thumbnail, playlist
+membership and captions. Its id or watch URL names the video, and only the
+named fields change, so the address, views and comments stay. Use it for a
+typo or a missing tag instead of deleting the video. Its dry run shows each
+field as old to new and writes nothing; every edit needs the
+`youtube.force-ssl` permission, and the owner repeats `facet auth login
+youtube` when the dry run says it is missing.
+
 ## When to use
 
 - When the lab publishes a video or a Short to its brand channel from facet,

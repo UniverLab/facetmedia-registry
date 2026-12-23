@@ -302,22 +302,121 @@ def upload_captions(
     )
 
 
-def caption_languages(
+def caption_tracks(
     client_id: str, client_secret: str, refresh_token: str, video_id: str
-) -> set[str]:
-    """Return the language of every captions track on ``video_id``."""
+) -> dict[str, str]:
+    """Return each captions track on ``video_id`` as language -> track id."""
     service = _service(client_id, client_secret, refresh_token)
     response = _call(
         "captions read failed",
         lambda: service.captions().list(part="snippet", videoId=video_id).execute(),
     )
     items = response.get("items") or [] if isinstance(response, dict) else []
-    languages: set[str] = set()
+    tracks: dict[str, str] = {}
     for item in items:
         snippet = item.get("snippet") if isinstance(item, dict) else None
-        if isinstance(snippet, dict) and snippet.get("language"):
-            languages.add(str(snippet["language"]))
-    return languages
+        if isinstance(snippet, dict) and snippet.get("language") and item.get("id"):
+            tracks[str(snippet["language"])] = str(item["id"])
+    return tracks
+
+
+def caption_languages(
+    client_id: str, client_secret: str, refresh_token: str, video_id: str
+) -> set[str]:
+    """Return the language of every captions track on ``video_id``."""
+    return set(caption_tracks(client_id, client_secret, refresh_token, video_id))
+
+
+def update_caption(
+    client_id: str, client_secret: str, refresh_token: str, track_id: str, path: str | Path
+) -> None:
+    """Replace the file of captions track ``track_id`` with the file at ``path``."""
+    libs = _lazy_google()
+    service = _service(client_id, client_secret, refresh_token)
+    media = _call(
+        "captions file could not be read",
+        lambda: libs["MediaFileUpload"](str(path), resumable=False),
+    )
+    body = {"id": track_id, "snippet": {"isDraft": False}}
+    _call(
+        "captions update failed",
+        lambda: service.captions().update(part="snippet", body=body, media_body=media).execute(),
+    )
+
+
+def delete_caption(client_id: str, client_secret: str, refresh_token: str, track_id: str) -> None:
+    """Delete the captions track ``track_id``."""
+    service = _service(client_id, client_secret, refresh_token)
+    _call("captions delete failed", lambda: service.captions().delete(id=track_id).execute())
+
+
+def video_full(
+    client_id: str, client_secret: str, refresh_token: str, video_id: str
+) -> dict[str, Any] | None:
+    """Return the video's snippet and status, or None when the video does not exist."""
+    service = _service(client_id, client_secret, refresh_token)
+    response = _call(
+        "video lookup failed",
+        lambda: service.videos().list(part="snippet,status", id=video_id, maxResults=1).execute(),
+    )
+    items = response.get("items") or [] if isinstance(response, dict) else []
+    if not items or not isinstance(items[0], dict):
+        return None
+    snippet = items[0].get("snippet")
+    status = items[0].get("status")
+    return {
+        "snippet": dict(snippet) if isinstance(snippet, dict) else {},
+        "status": dict(status) if isinstance(status, dict) else {},
+    }
+
+
+def update_snippet(
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+    video_id: str,
+    snippet: dict[str, Any],
+) -> None:
+    """Write ``snippet`` back as the video's whole snippet part (the caller copies the rest)."""
+    service = _service(client_id, client_secret, refresh_token)
+    body = {"id": video_id, "snippet": snippet}
+    _call(
+        "video update failed",
+        lambda: service.videos().update(part="snippet", body=body).execute(),
+    )
+
+
+def remove_from_playlist(
+    client_id: str, client_secret: str, refresh_token: str, playlist_id: str, video_id: str
+) -> None:
+    """Remove ``video_id`` from the playlist ``playlist_id``; a no-op when it is not a member."""
+    service = _service(client_id, client_secret, refresh_token)
+    item_id = _playlist_item_id(service, playlist_id, video_id)
+    if item_id is None:
+        return
+    _call(
+        "playlist remove failed",
+        lambda: service.playlistItems().delete(id=item_id).execute(),
+    )
+
+
+def _playlist_item_id(service: Any, playlist_id: str, video_id: str) -> str | None:
+    """The playlist item that holds ``video_id``, following the pages; None when absent."""
+    token: str | None = None
+    while True:
+        request = service.playlistItems().list(
+            part="id,contentDetails", playlistId=playlist_id, maxResults=50, pageToken=token
+        )
+        response = _call("playlist read failed", request.execute)
+        if not isinstance(response, dict):
+            return None
+        for item in response.get("items") or []:
+            details = item.get("contentDetails") if isinstance(item, dict) else None
+            if isinstance(details, dict) and details.get("videoId") == video_id and item.get("id"):
+                return str(item["id"])
+        token = response.get("nextPageToken")
+        if not token:
+            return None
 
 
 def video_snippet(

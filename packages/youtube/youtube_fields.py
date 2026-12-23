@@ -62,19 +62,37 @@ def _optional_tag(inputs: dict[str, Any], key: str) -> str | None:
     return None if value is None else language_tag(value, key)
 
 
-def _playlist(value: Any) -> str | None:
+def playlist_id(value: Any, field: str = "playlist") -> str | None:
+    """Return the playlist id ``value`` names, or None when the field is absent."""
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
-        raise ValueError("playlist must be the id of an existing playlist")
+        raise ValueError(f"{field} must be the id of an existing playlist")
     return value.strip()
+
+
+def tag_list(value: Any) -> list[str] | None:
+    """Return the tags as strings: a bare string or an object with ``tag``; None when absent."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError("tags must be a list")
+    out: list[str] = []
+    for item in value:
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("tag"), str):
+            out.append(item["tag"])
+        else:
+            raise ValueError("each tag must be a string or an object with tag")
+    return out
 
 
 def parse(inputs: dict[str, Any], captions: Path | None) -> Fields:
     """Validate the optional fields; ``captions`` is the resolved captions path."""
     language = _optional_tag(inputs, "language")
     audio_language = _optional_tag(inputs, "audio-language")
-    playlist = _playlist(inputs.get("playlist"))
+    playlist = playlist_id(inputs.get("playlist"))
     captions_language = _optional_tag(inputs, "captions-language")
     if captions is None:
         if captions_language is not None:

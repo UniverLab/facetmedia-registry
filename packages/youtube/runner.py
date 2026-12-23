@@ -12,9 +12,11 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import video_edit
 import video_meta
 import youtube_client
 import youtube_fields
+import youtube_guard
 from facet_runner_sdk import Request, Runner, secret
 from video_meta import SHORTS_MAX_S
 from youtube_client import YouTubeError
@@ -63,19 +65,12 @@ def _text(title: Any, description: Any) -> str:
 
 
 def _tags(value: Any) -> list[str]:
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise ValueError("tags must be a list")
-    out: list[str] = []
-    for item in value:
-        if isinstance(item, str):
-            out.append(item)
-        elif isinstance(item, dict) and isinstance(item.get("tag"), str):
-            out.append(item["tag"])
-        else:
-            raise ValueError("each tag must be a string or an object with tag")
-    return out
+    return youtube_fields.tag_list(value) or []
+
+
+def _capability(req: Request) -> str:
+    """The bare capability name (upload, edit)."""
+    return req.capability.rsplit(".", 1)[-1]
 
 
 def _privacy(value: Any) -> str:
@@ -169,6 +164,8 @@ def _warnings(
 
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return video_edit.dry_run(req)
     inputs = _inputs(req)
     title = inputs.get("title")
     description = inputs.get("description")
@@ -251,37 +248,14 @@ def _dry_grant_lines(fields: youtube_fields.Fields) -> list[str]:
         raise ValueError(f"the channel could not be read: {exc}") from exc
     lines = []
     if fields.playlist is not None:
-        _require_playlist(creds, fields.playlist, channel_id)
+        youtube_guard.require_playlist(creds, fields.playlist, channel_id)
         lines.append(f"playlist {fields.playlist} belongs to this channel")
-    missing = _missing_grant(creds, fields)
+    missing = youtube_guard.missing_grant(creds, fields.permissions())
     if missing:
         lines.append(
             f"permission missing: {', '.join(missing)}; run facet auth login youtube to grant it"
         )
     return lines
-
-
-def _require_playlist(creds: tuple[str, str, str], playlist: str, channel_id: str) -> None:
-    try:
-        owner = youtube_client.playlist_channel_id(*creds, playlist)
-    except YouTubeError as exc:
-        raise ValueError(f"the playlist could not be read: {exc}") from exc
-    if owner is None:
-        raise ValueError(f"playlist {playlist} does not exist")
-    if owner != channel_id:
-        raise ValueError(f"playlist {playlist} does not belong to the channel")
-
-
-def _missing_grant(creds: tuple[str, str, str], fields: youtube_fields.Fields) -> list[str]:
-    """The permissions the fields need that the sign-in does not hold."""
-    perms = fields.permissions()
-    if not perms:
-        return []
-    try:
-        granted = youtube_client.granted_scopes(*creds)
-    except YouTubeError as exc:
-        raise ValueError(f"the permissions could not be read: {exc}") from exc
-    return [] if youtube_fields.FORCE_SSL in granted else perms
 
 
 def _missing(names: list[str]) -> list[str]:
@@ -374,8 +348,8 @@ def _refuse_before_upload(
     creds: tuple[str, str, str], fields: youtube_fields.Fields, channel_id: str
 ) -> None:
     if fields.playlist is not None:
-        _require_playlist(creds, fields.playlist, channel_id)
-    missing = _missing_grant(creds, fields)
+        youtube_guard.require_playlist(creds, fields.playlist, channel_id)
+    missing = youtube_guard.missing_grant(creds, fields.permissions())
     if missing:
         raise ValueError(
             f"the sign-in lacks {', '.join(missing)}; run facet auth login youtube, then run again"
@@ -412,6 +386,8 @@ def _attach(
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return {"tool": _tool(), **video_edit.run(req)}
     inputs = _inputs(req)
     _upload_checks(inputs)
     video = _resolve_path(req, inputs.get("video"), "video", required=True)
@@ -479,6 +455,8 @@ def _privacy_matches_receipt(privacy_status: str, receipt_state: str, publish_at
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return video_edit.verify(req)
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -565,6 +543,8 @@ def _check_fields(expected: dict[str, str], stored: dict[str, str | bool]) -> li
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return video_edit.preview(req)
     if not req.assets:
         raise ValueError("preview needs the receipt")
     receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))
@@ -665,11 +645,13 @@ def _doctor_permission() -> dict[str, Any]:
     except (KeyError, YouTubeError) as exc:
         return _check("permission", False, f"grant check failed: {exc}", fix)
     if youtube_fields.FORCE_SSL in granted:
-        return _check("permission", True, "youtube.force-ssl is granted for playlists and captions")
+        return _check(
+            "permission", True, "youtube.force-ssl is granted for playlists, captions and edits"
+        )
     return _check(
         "permission",
         False,
-        "youtube.force-ssl is not granted: playlists and captions need it, uploads do not",
+        "youtube.force-ssl is not granted: playlists, captions and edits need it, uploads do not",
         fix,
     )
 

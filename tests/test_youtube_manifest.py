@@ -94,7 +94,7 @@ def test_the_capability_is_the_outward_post_upload() -> None:
     assert CAPABILITY["kind"] == "post"
     assert CAPABILITY["outward"] is True
     assert CAPABILITY["preview"] == {"viewer": "post"}
-    assert set(MANIFEST["capabilities"]) == {"upload"}
+    assert set(MANIFEST["capabilities"]) == {"upload", "edit"}
     assert CAPABILITY["summary"]
     assert CAPABILITY["i18n"]["es"]["summary"]
 
