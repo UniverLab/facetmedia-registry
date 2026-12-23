@@ -20,7 +20,7 @@ INPUTS = CAPABILITY["inputs"]
 
 def test_the_package_is_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "youtube"
-    assert MANIFEST["version"] == "0.1.4"
+    assert MANIFEST["version"] == "0.1.5"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "publish"
@@ -154,3 +154,29 @@ def test_the_registry_indexes_the_package() -> None:
     assert names.index("youtube") == names.index("tiktok") - 1
     assert INDEX["facets"]["publish"]["label"] == "Publish"
     assert INDEX["facets"]["publish"]["i18n"]["es"]["label"] == "Publicación"
+
+
+def test_the_optional_fields_are_declared_with_their_types() -> None:
+    tag = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+    assert MANIFEST["version"] == "0.1.5"
+    for name in ("language", "audio-language", "captions-language"):
+        assert INPUTS[name]["type"] == "string"
+        assert INPUTS[name]["pattern"] == tag
+        assert "required" not in INPUTS[name]
+    assert INPUTS["playlist"]["type"] == "string"
+    assert INPUTS["captions"]["type"] == "path"
+    for name in ("language", "audio-language", "playlist", "captions", "captions-language"):
+        assert "default" not in INPUTS[name]
+        assert "required" not in INPUTS[name]
+
+
+def test_the_spanish_example_ships_with_its_captions() -> None:
+    example = PACKAGE / "examples" / "upload-es.toml"
+    captions = PACKAGE / "examples" / "subs.es.srt"
+    assert example.is_file()
+    assert captions.is_file()
+    data = tomllib.loads(example.read_text(encoding="utf-8"))
+    assert data["inputs"]["language"] == "es"
+    assert data["inputs"]["audio-language"] == "es"
+    assert data["inputs"]["captions"] == "subs.es.srt"
+    assert data["inputs"]["captions-language"] == "es"

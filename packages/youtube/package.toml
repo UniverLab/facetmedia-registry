@@ -1,5 +1,5 @@
 name = "youtube"
-version = "0.1.4"
+version = "0.1.5"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Google LLC · YouTube Data API v3"
@@ -114,6 +114,29 @@ description = "Whether to notify subscribers when the video is published."
 type = "boolean"
 default = false
 description = "Force the synthetic-media disclosure on; a generated source always discloses."
+
+[capabilities.upload.inputs.language]
+type = "string"
+pattern = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+description = "The language of the title and description, as a tag such as es or es-ES."
+
+[capabilities.upload.inputs.audio-language]
+type = "string"
+pattern = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+description = "The language of the spoken audio, as a tag such as es or es-ES."
+
+[capabilities.upload.inputs.playlist]
+type = "string"
+description = "The id of an existing playlist of the signed-in channel; the video is added to it. Needs the youtube.force-ssl permission."
+
+[capabilities.upload.inputs.captions]
+type = "path"
+description = "A captions file (.srt or .vtt) uploaded for the new video. Needs the youtube.force-ssl permission."
+
+[capabilities.upload.inputs.captions-language]
+type = "string"
+pattern = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+description = "The language of the captions file, required with captions."
 
 [capabilities.upload.preview]
 viewer = "post"

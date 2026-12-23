@@ -273,3 +273,155 @@ def test_dryrun_with_secrets(tmp_path: Path, video: Path, monkeypatch: pytest.Mo
     assert str(video) in post["media"]
     assert not any("is not set" in warning for warning in result["warnings"])
     assert any("no network call" in warning for warning in result["warnings"])
+
+
+def _secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN"):
+        monkeypatch.setenv(f"FACET_SECRET_{name}", "s3cr3t")
+
+
+def _srt(tmp_path: Path, name: str = "subs.es.srt") -> Path:
+    path = tmp_path / name
+    path.write_text("1\n00:00:00,000 --> 00:00:01,000\nHola\n", encoding="utf-8")
+    return path
+
+
+def test_dry_run_shows_language_captions_and_permission(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN"):
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    captions = _srt(tmp_path)
+    inputs = _inputs(
+        video,
+        language="es",
+        **{"audio-language": "es", "captions": str(captions), "captions-language": "es"},
+    )
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+    flat = "\n".join(result["warnings"])
+    assert "language: es" in flat
+    assert "audio-language: es" in flat
+    assert "captions: subs.es.srt (es)" in flat
+    assert "permission: youtube.force-ssl for playlist and captions" in flat
+    assert "checked once the secrets are stored" in flat
+
+
+def test_dry_run_without_new_fields_shows_no_permission_line(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, _inputs(video)))
+    flat = "\n".join(result["warnings"])
+    assert "permission: none" in flat
+    assert "makes no network call" in flat
+
+
+@pytest.mark.parametrize("tag", ["spanish", "es_ES", "", "e"])
+def test_dry_run_refuses_a_bad_language_tag(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch, tag: str
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    inputs = _inputs(video, language=tag)
+    with pytest.raises(ValueError, match="language"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_refuses_a_txt_captions_file(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    txt = _srt(tmp_path, "subs.txt")
+    inputs = _inputs(video, captions=str(txt), **{"captions-language": "es"})
+    with pytest.raises(ValueError, match=r"\.srt or \.vtt"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_refuses_captions_without_a_language(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    inputs = _inputs(video, captions=str(_srt(tmp_path)))
+    with pytest.raises(ValueError, match="captions-language"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_refuses_a_missing_captions_file(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    inputs = _inputs(video, captions="nope.srt", **{"captions-language": "es"})
+    with pytest.raises(ValueError, match="is not a file"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_refuses_a_playlist_of_another_channel(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    _secrets(monkeypatch)
+    monkeypatch.setattr(
+        RUNNER.youtube_client,
+        "channel",
+        lambda *args: RUNNER.youtube_client.ChannelInfo(id="UC123", title="L", handle=None),
+    )
+    monkeypatch.setattr(RUNNER.youtube_client, "playlist_channel_id", lambda *args: "UC999")
+    inputs = _inputs(video, playlist="PL9")
+    with pytest.raises(ValueError, match="does not belong to the channel"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_refuses_a_playlist_that_does_not_exist(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    _secrets(monkeypatch)
+    monkeypatch.setattr(
+        RUNNER.youtube_client,
+        "channel",
+        lambda *args: RUNNER.youtube_client.ChannelInfo(id="UC123", title="L", handle=None),
+    )
+    monkeypatch.setattr(RUNNER.youtube_client, "playlist_channel_id", lambda *args: None)
+    inputs = _inputs(video, playlist="PLnope")
+    with pytest.raises(ValueError, match="does not exist"):
+        RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+
+
+def test_dry_run_names_a_missing_permission_with_the_sign_in_command(
+    tmp_path: Path, video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
+    _secrets(monkeypatch)
+    monkeypatch.setattr(
+        RUNNER.youtube_client,
+        "channel",
+        lambda *args: RUNNER.youtube_client.ChannelInfo(id="UC123", title="L", handle=None),
+    )
+    monkeypatch.setattr(RUNNER.youtube_client, "playlist_channel_id", lambda *args: "UC123")
+    monkeypatch.setattr(RUNNER.youtube_client, "granted_scopes", lambda *args: {"youtube.upload"})
+    inputs = _inputs(video, playlist="PL1")
+    result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
+    flat = "\n".join(result["warnings"])
+    assert "permission missing: youtube.force-ssl" in flat
+    assert "facet auth login youtube" in flat
+    assert "playlist PL1 belongs to this channel" in flat
+
+
+def test_dry_run_bundled_spanish_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN"):
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    example = PACKAGE / "examples" / "upload-es.toml"
+    data = tomllib.loads(example.read_text(encoding="utf-8"))
+    req = STUB.Request(
+        {
+            "verb": "dry-run",
+            "capability": data["capability"],
+            "inputs": data["inputs"],
+            "out_dir": str(tmp_path),
+            "piece_dir": str(example.parent),
+        }
+    )
+    result = RUNNER.runner._verbs["dry-run"](req)
+    flat = "\n".join(result["warnings"])
+    assert "captions: subs.es.srt (es)" in flat
+    assert "language: es" in flat

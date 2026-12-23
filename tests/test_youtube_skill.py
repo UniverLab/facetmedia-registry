@@ -84,3 +84,19 @@ def test_the_sources_file_cites_youtube_and_oauth_docs() -> None:
         "https://developers.google.com/identity/protocols/oauth2",
     ):
         assert url in SOURCES, url
+
+
+def test_the_skill_describes_the_optional_fields_with_a_spanish_example() -> None:
+    body = _body()
+    for token in ("language", "audio-language", "playlist", "captions", "captions-language"):
+        assert f"`{token}`" in body or f'{token} = "' in body, token
+    assert 'language = "es"' in body
+    assert 'captions-language = "es"' in body
+    assert "youtube.force-ssl" in body
+
+
+def test_the_skill_says_when_the_sign_in_must_be_repeated() -> None:
+    flat = " ".join(_body().split())
+    assert "youtube.force-ssl" in flat
+    assert "facet auth login youtube" in flat
+    assert "does not hold" in flat or "does not have" in flat

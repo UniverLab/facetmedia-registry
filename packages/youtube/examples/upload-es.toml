@@ -1,0 +1,19 @@
+# Upload one video with a Spanish title, description, audio and captions.
+# Dry-run only: facet run upload-es.toml --dry-run sends nothing and writes nothing.
+# Captions and a playlist need the youtube.force-ssl permission: sign in again with
+# facet auth login youtube if the dry run says it is missing.
+capability = "youtube.upload"
+
+[inputs]
+video = "banco.mp4"
+title = "La escuadra del laboratorio"
+description = "La escuadra de aluminio recién salida del banco de trabajo."
+tags = [{ tag = "taller" }, { tag = "escuadra" }]
+category = "28"
+privacy = "private"
+made-for-kids = false
+notify-subscribers = true
+language = "es"
+audio-language = "es"
+captions = "subs.es.srt"
+captions-language = "es"

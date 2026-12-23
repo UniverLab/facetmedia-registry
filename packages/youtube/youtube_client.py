@@ -6,6 +6,9 @@ network-facing functions without the SDK installed.
 
 from __future__ import annotations
 
+import json
+import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +17,7 @@ from typing import Any
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 UPLOAD_CHUNK_SIZE = -1
 UPLOAD_RETRIES = 3
@@ -202,3 +206,143 @@ def video_state(
         item.get("processingDetails") if isinstance(item.get("processingDetails"), dict) else {}
     )
     return {"status": status, "processingDetails": processing}
+
+
+def _call(label: str, action: Callable[[], Any]) -> Any:
+    try:
+        return action()
+    except Exception as exc:
+        raise YouTubeError(f"{label}: {exc}") from exc
+
+
+def playlist_channel_id(
+    client_id: str, client_secret: str, refresh_token: str, playlist_id: str
+) -> str | None:
+    """Return the channel that owns ``playlist_id``, or None when it does not exist."""
+    service = _service(client_id, client_secret, refresh_token)
+    response = _call(
+        "playlist lookup failed",
+        lambda: service.playlists().list(part="snippet", id=playlist_id, maxResults=1).execute(),
+    )
+    items = response.get("items") or [] if isinstance(response, dict) else []
+    if not items or not isinstance(items[0], dict):
+        return None
+    snippet = items[0].get("snippet") if isinstance(items[0].get("snippet"), dict) else {}
+    owner = snippet.get("channelId")
+    return str(owner) if owner else None
+
+
+def add_to_playlist(
+    client_id: str, client_secret: str, refresh_token: str, playlist_id: str, video_id: str
+) -> None:
+    """Append ``video_id`` to the playlist ``playlist_id``."""
+    service = _service(client_id, client_secret, refresh_token)
+    body = {
+        "snippet": {
+            "playlistId": playlist_id,
+            "resourceId": {"kind": "youtube#video", "videoId": video_id},
+        }
+    }
+    _call(
+        "playlist insert failed",
+        lambda: service.playlistItems().insert(part="snippet", body=body).execute(),
+    )
+
+
+def playlist_video_ids(
+    client_id: str, client_secret: str, refresh_token: str, playlist_id: str
+) -> set[str]:
+    """Return every video id in the playlist, following the pages."""
+    service = _service(client_id, client_secret, refresh_token)
+    found: set[str] = set()
+    token: str | None = None
+    while True:
+        request = service.playlistItems().list(
+            part="contentDetails", playlistId=playlist_id, maxResults=50, pageToken=token
+        )
+        response = _call("playlist read failed", request.execute)
+        if not isinstance(response, dict):
+            break
+        for item in response.get("items") or []:
+            details = item.get("contentDetails") if isinstance(item, dict) else None
+            if isinstance(details, dict) and details.get("videoId"):
+                found.add(str(details["videoId"]))
+        token = response.get("nextPageToken")
+        if not token:
+            break
+    return found
+
+
+def upload_captions(
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+    video_id: str,
+    path: str | Path,
+    language: str,
+) -> None:
+    """Upload a captions file (.srt or .vtt) for ``video_id`` in ``language``."""
+    libs = _lazy_google()
+    service = _service(client_id, client_secret, refresh_token)
+    body = {
+        "snippet": {
+            "videoId": video_id,
+            "language": language,
+            "name": language,
+            "isDraft": False,
+        }
+    }
+    media = _call(
+        "captions file could not be read",
+        lambda: libs["MediaFileUpload"](str(path), resumable=False),
+    )
+    _call(
+        "captions upload failed",
+        lambda: service.captions().insert(part="snippet", body=body, media_body=media).execute(),
+    )
+
+
+def caption_languages(
+    client_id: str, client_secret: str, refresh_token: str, video_id: str
+) -> set[str]:
+    """Return the language of every captions track on ``video_id``."""
+    service = _service(client_id, client_secret, refresh_token)
+    response = _call(
+        "captions read failed",
+        lambda: service.captions().list(part="snippet", videoId=video_id).execute(),
+    )
+    items = response.get("items") or [] if isinstance(response, dict) else []
+    languages: set[str] = set()
+    for item in items:
+        snippet = item.get("snippet") if isinstance(item, dict) else None
+        if isinstance(snippet, dict) and snippet.get("language"):
+            languages.add(str(snippet["language"]))
+    return languages
+
+
+def video_snippet(
+    client_id: str, client_secret: str, refresh_token: str, video_id: str
+) -> dict[str, Any]:
+    """Return the video's snippet, with its title and audio languages."""
+    service = _service(client_id, client_secret, refresh_token)
+    response = _call(
+        "video snippet lookup failed",
+        lambda: service.videos().list(part="snippet", id=video_id, maxResults=1).execute(),
+    )
+    items = response.get("items") or [] if isinstance(response, dict) else []
+    if not items or not isinstance(items[0], dict):
+        raise YouTubeError("video not found")
+    snippet = items[0].get("snippet")
+    return dict(snippet) if isinstance(snippet, dict) else {}
+
+
+def granted_scopes(client_id: str, client_secret: str, refresh_token: str) -> set[str]:
+    """Return the scopes the current access token was granted."""
+    creds = _credentials(client_id, client_secret, refresh_token)
+    query = urllib.parse.urlencode({"access_token": str(creds.token)})
+    url = f"https://oauth2.googleapis.com/tokeninfo?{query}"
+    raw = _call("token check failed", lambda: urllib.request.urlopen(url, timeout=30).read())
+    info = _call("token check failed", lambda: json.loads(raw))
+    if not isinstance(info, dict):
+        raise YouTubeError("token check failed: no scope list")
+    return set(str(info.get("scope") or "").split())
