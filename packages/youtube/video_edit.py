@@ -395,13 +395,17 @@ def _write_captions(
                 lambda: youtube_client.upload_captions(*creds, video_id, path, language),
             )
     removal = edit.captions_remove_language
-    if removal is not None and removal in tracks:
+    if removal is None:
+        return
+    if removal in tracks:
         track = tracks[removal]
         _step(
             warnings,
             "captions removal",
             lambda: youtube_client.delete_caption(*creds, track),
         )
+    else:
+        warnings.append(f"captions-remove ({removal}): no uploaded track in that language")
 
 
 def _write_all(

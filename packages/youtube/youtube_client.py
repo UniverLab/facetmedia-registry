@@ -318,9 +318,16 @@ def caption_tracks(
     tracks: dict[str, str] = {}
     for item in items:
         snippet = item.get("snippet") if isinstance(item, dict) else None
-        if isinstance(snippet, dict) and snippet.get("language") and item.get("id"):
+        if not isinstance(snippet, dict) or _is_asr(snippet):
+            continue
+        if snippet.get("language") and item.get("id"):
             tracks[str(snippet["language"])] = str(item["id"])
     return tracks
+
+
+def _is_asr(snippet: dict[str, Any]) -> bool:
+    """True for YouTube's automatic speech-recognition track, which we never manage."""
+    return str(snippet.get("trackKind") or "").lower() == "asr"
 
 
 def caption_languages(
