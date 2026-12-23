@@ -22,7 +22,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-facetmedia = { git = "https://github.com/UniverLab/facetmedia", branch = "feat/review-marks-and-preview" }
+facetmedia = { git = "https://github.com/UniverLab/facetmedia", branch = "main" }
 
 [tool.uv]
 package = false
