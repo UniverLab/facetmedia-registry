@@ -54,6 +54,16 @@ def test_the_skill_names_the_piece_shapes() -> None:
     assert "inbox.toml" in SKILL
 
 
+def test_the_skill_states_what_a_draft_carries_and_drops() -> None:
+    lowered = SKILL.lower()
+    for dropped in ("caption", "cover", "ai-generated label", "comment settings"):
+        assert dropped in lowered, dropped
+    assert "do not travel in a draft" in lowered
+    assert "title" in lowered and "description" in lowered
+    assert "travel with the upload" in lowered
+    assert "5 unposted drafts" in lowered or "5 pending drafts" in lowered
+
+
 MIN_SOURCES = 4
 
 

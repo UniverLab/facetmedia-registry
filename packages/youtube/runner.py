@@ -5,14 +5,18 @@ from __future__ import annotations
 import json
 import sys
 import tomllib
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import video_edit
 import video_meta
 import youtube_client
+import youtube_fields
+import youtube_guard
 from facet_runner_sdk import Request, Runner, secret
 from video_meta import SHORTS_MAX_S
 from youtube_client import YouTubeError
@@ -61,19 +65,12 @@ def _text(title: Any, description: Any) -> str:
 
 
 def _tags(value: Any) -> list[str]:
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise ValueError("tags must be a list")
-    out: list[str] = []
-    for item in value:
-        if isinstance(item, str):
-            out.append(item)
-        elif isinstance(item, dict) and isinstance(item.get("tag"), str):
-            out.append(item["tag"])
-        else:
-            raise ValueError("each tag must be a string or an object with tag")
-    return out
+    return youtube_fields.tag_list(value) or []
+
+
+def _capability(req: Request) -> str:
+    """The bare capability name (upload, edit)."""
+    return req.capability.rsplit(".", 1)[-1]
 
 
 def _privacy(value: Any) -> str:
@@ -167,6 +164,8 @@ def _warnings(
 
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return video_edit.dry_run(req)
     inputs = _inputs(req)
     title = inputs.get("title")
     description = inputs.get("description")
@@ -188,6 +187,8 @@ def dry_run(req: Request) -> dict[str, Any]:
         media.append(str(thumb))
     privacy = _privacy(inputs.get("privacy"))
     publish_at = _publish_at(inputs, privacy)
+    fields = _fields(req, inputs)
+    checks = _dry_grant_lines(fields)
     post = {
         "text": _text(title, description),
         "account": UNREAD_ACCOUNT,
@@ -196,13 +197,65 @@ def dry_run(req: Request) -> dict[str, Any]:
         "cost": None,
         "state": _state_for_privacy(privacy, publish_at),
     }
+    note = (
+        "uses the documented upload limits; the dry run only reads the playlist and the grant"
+        if fields.playlist or fields.permissions()
+        else "uses the documented upload limits; the dry run makes no network call"
+    )
     warnings = [
         *group,
         f"publish-at: {publish_at or '(none)'}",
+        *_field_lines(fields),
+        *checks,
         *_dry_missing(),
-        "uses the documented upload limits; the dry run makes no network call",
+        note,
     ]
     return {"posts": [post], "warnings": warnings}
+
+
+def _fields(req: Request, inputs: dict[str, Any]) -> youtube_fields.Fields:
+    captions = _resolve_path(req, inputs.get("captions"), "captions", required=False)
+    return youtube_fields.parse(inputs, captions)
+
+
+def _field_lines(fields: youtube_fields.Fields) -> list[str]:
+    lines = []
+    if fields.language:
+        lines.append(f"language: {fields.language}")
+    if fields.audio_language:
+        lines.append(f"audio-language: {fields.audio_language}")
+    if fields.playlist:
+        lines.append(f"playlist: {fields.playlist}")
+    if fields.captions is not None:
+        lines.append(f"captions: {fields.captions.name} ({fields.captions_language})")
+    perms = fields.permissions()
+    needs = f"{youtube_fields.PERMISSION_NAME} for playlist and captions" if perms else "none"
+    lines.append(f"permission: {needs}")
+    return lines
+
+
+def _dry_grant_lines(fields: youtube_fields.Fields) -> list[str]:
+    """The owner and grant checks of the dry run: reads only, never writes."""
+    if fields.playlist is None and not fields.permissions():
+        return []
+    try:
+        creds = _client_secrets()
+    except KeyError:
+        return ["playlist owner and permission are checked once the secrets are stored"]
+    try:
+        channel_id = youtube_client.channel(*creds).id
+    except YouTubeError as exc:
+        raise ValueError(f"the channel could not be read: {exc}") from exc
+    lines = []
+    if fields.playlist is not None:
+        youtube_guard.require_playlist(creds, fields.playlist, channel_id)
+        lines.append(f"playlist {fields.playlist} belongs to this channel")
+    missing = youtube_guard.missing_grant(creds, fields.permissions())
+    if missing:
+        lines.append(
+            f"permission missing: {', '.join(missing)}; run facet auth login youtube to grant it"
+        )
+    return lines
 
 
 def _missing(names: list[str]) -> list[str]:
@@ -265,9 +318,7 @@ def _upload_body(
     return body
 
 
-@runner.verb("run")
-def run(req: Request) -> dict[str, Any]:
-    inputs = _inputs(req)
+def _upload_checks(inputs: dict[str, Any]) -> None:
     title = inputs.get("title")
     description = inputs.get("description")
     category = inputs.get("category")
@@ -283,6 +334,62 @@ def run(req: Request) -> dict[str, Any]:
         raise ValueError(f"title is over the {TITLE_LIMIT} limit")
     if len(description) > DESCRIPTION_LIMIT:
         raise ValueError(f"description is over the {DESCRIPTION_LIMIT} limit")
+
+
+def _languages(body: dict[str, Any], fields: youtube_fields.Fields) -> None:
+    snippet = body["snippet"]
+    if fields.language:
+        snippet["defaultLanguage"] = fields.language
+    if fields.audio_language:
+        snippet["defaultAudioLanguage"] = fields.audio_language
+
+
+def _refuse_before_upload(
+    creds: tuple[str, str, str], fields: youtube_fields.Fields, channel_id: str
+) -> None:
+    if fields.playlist is not None:
+        youtube_guard.require_playlist(creds, fields.playlist, channel_id)
+    missing = youtube_guard.missing_grant(creds, fields.permissions())
+    if missing:
+        raise ValueError(
+            f"the sign-in lacks {', '.join(missing)}; run facet auth login youtube, then run again"
+        )
+
+
+def _attach(
+    creds: tuple[str, str, str],
+    video_id: str,
+    thumb: Path | None,
+    fields: youtube_fields.Fields,
+) -> list[str]:
+    """The steps after the upload; each failure is a warning, the receipt stays."""
+    warnings: list[str] = []
+    if thumb is not None:
+        try:
+            youtube_client.set_thumbnail(*creds, video_id, thumb)
+        except YouTubeError as exc:
+            warnings.append(f"thumbnail upload failed: {exc}")
+    if fields.playlist is not None:
+        try:
+            youtube_client.add_to_playlist(*creds, fields.playlist, video_id)
+        except YouTubeError as exc:
+            warnings.append(f"playlist add failed: {exc}")
+    if fields.captions is not None and fields.captions_language:
+        try:
+            youtube_client.upload_captions(
+                *creds, video_id, fields.captions, fields.captions_language
+            )
+        except YouTubeError as exc:
+            warnings.append(f"captions upload failed: {exc}")
+    return warnings
+
+
+@runner.verb("run")
+def run(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return {"tool": _tool(), **video_edit.run(req)}
+    inputs = _inputs(req)
+    _upload_checks(inputs)
     video = _resolve_path(req, inputs.get("video"), "video", required=True)
     assert video is not None
     if not video.is_file():
@@ -295,33 +402,42 @@ def run(req: Request) -> dict[str, Any]:
     synthetic = _is_synthetic(req, inputs)
     made_for_kids = bool(inputs.get("made-for-kids"))
     notify = bool(inputs.get("notify-subscribers", True))
-    body = _upload_body(title, description, inputs, privacy, made_for_kids, synthetic, publish_at)
+    fields = _fields(req, inputs)
+    body = _upload_body(
+        inputs["title"],
+        inputs["description"],
+        inputs,
+        privacy,
+        made_for_kids,
+        synthetic,
+        publish_at,
+    )
+    _languages(body, fields)
     client_id, client_secret, refresh_token = _client_secrets()
+    creds = (client_id, client_secret, refresh_token)
     try:
         channel_info = youtube_client.channel(client_id, client_secret, refresh_token)
         account = _channel_label(channel_info)
     except YouTubeError as exc:
         raise ValueError(f"the channel could not be read: {exc}") from exc
+    _refuse_before_upload(creds, fields, channel_info.id)
     try:
         video_id = youtube_client.upload_video(
             client_id, client_secret, refresh_token, video, body, notify
         )
     except YouTubeError as exc:
         raise ValueError(f"upload failed: {exc}") from exc
-    warnings: list[str] = []
-    if thumb is not None:
-        try:
-            youtube_client.set_thumbnail(client_id, client_secret, refresh_token, video_id, thumb)
-        except YouTubeError as exc:
-            warnings.append(f"thumbnail upload failed: {exc}")
+    warnings = _attach(creds, video_id, thumb, fields)
     state = _state_for_privacy(privacy, publish_at)
-    post = {
+    post: dict[str, Any] = {
         "network": NETWORK,
         "account": account,
         "state": state,
         "posts": [{"id": video_id, "url": _public_url(video_id)}],
         "cost": None,
     }
+    if fields.expected():
+        post["expected"] = fields.expected()
     if warnings:
         post["warnings"] = warnings
     return {"tool": _tool(), "post": post}
@@ -339,6 +455,8 @@ def _privacy_matches_receipt(privacy_status: str, receipt_state: str, publish_at
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return video_edit.verify(req)
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -347,6 +465,7 @@ def verify(req: Request) -> dict[str, Any]:
         raise ValueError("the receipt names no video id")
     video_id = str(first["id"])
     client_id, client_secret, refresh_token = _client_secrets()
+    creds = (client_id, client_secret, refresh_token)
     try:
         state = youtube_client.video_state(client_id, client_secret, refresh_token, video_id)
     except YouTubeError as exc:
@@ -370,11 +489,62 @@ def verify(req: Request) -> dict[str, Any]:
         raise ValueError(f"processing did not succeed: processingStatus {processing_status}")
     sources = getattr(req, "sources", []) or []
     media = [{"file": f"{video_id}.video", "alt": None} for _ in sources]
-    return {"state": receipt_state, "media": media}
+    result: dict[str, Any] = {"state": receipt_state, "media": media}
+    expected = _expected_of(req)
+    if expected:
+        result["checks"] = _check_fields(expected, _stored(creds, video_id, expected))
+    return result
+
+
+def _expected_of(req: Request) -> dict[str, str]:
+    value = req.post.get("expected")
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("the receipt holds a bad expected block")
+    return {str(name): str(found) for name, found in value.items()}
+
+
+def _read(action: Callable[[], Any]) -> Any:
+    try:
+        return action()
+    except YouTubeError as exc:
+        raise ValueError(f"the read-back failed: {exc}") from exc
+
+
+def _stored(
+    creds: tuple[str, str, str], video_id: str, expected: dict[str, str]
+) -> dict[str, str | bool]:
+    """What the network holds for each expected field: a language, or whether it is there."""
+    stored: dict[str, str | bool] = {}
+    if "language" in expected or "audio-language" in expected:
+        snippet = _read(lambda: youtube_client.video_snippet(*creds, video_id))
+        stored["language"] = str(snippet.get("defaultLanguage") or "")
+        stored["audio-language"] = str(snippet.get("defaultAudioLanguage") or "")
+    if "playlist" in expected:
+        members = _read(lambda: youtube_client.playlist_video_ids(*creds, expected["playlist"]))
+        stored["playlist"] = video_id in members
+    if "captions-language" in expected:
+        languages = _read(lambda: youtube_client.caption_languages(*creds, video_id))
+        stored["captions-language"] = expected["captions-language"] in languages
+    return stored
+
+
+def _check_fields(expected: dict[str, str], stored: dict[str, str | bool]) -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+    for field, want in expected.items():
+        found = stored.get(field, "")
+        ok = found if isinstance(found, bool) else found.lower() == want.lower()
+        checks.append({"field": field, "expected": want, "ok": ok})
+        if not ok:
+            raise ValueError(f"the network holds a different {field}: expected {want}")
+    return checks
 
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if _capability(req) == "edit":
+        return video_edit.preview(req)
     if not req.assets:
         raise ValueError("preview needs the receipt")
     receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))
@@ -467,11 +637,31 @@ def _doctor_session() -> dict[str, Any]:
     )
 
 
+def _doctor_permission() -> dict[str, Any]:
+    fix = "facet auth login youtube"
+    try:
+        creds = _client_secrets()
+        granted = youtube_client.granted_scopes(*creds)
+    except (KeyError, YouTubeError) as exc:
+        return _check("permission", False, f"grant check failed: {exc}", fix)
+    if youtube_fields.FORCE_SSL in granted:
+        return _check(
+            "permission", True, "youtube.force-ssl is granted for playlists, captions and edits"
+        )
+    return _check(
+        "permission",
+        False,
+        "youtube.force-ssl is not granted: playlists, captions and edits need it, uploads do not",
+        fix,
+    )
+
+
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     checks = [_doctor_imports(), *_doctor_secrets()]
     if req.depth == "full":
         checks.append(_doctor_session())
+        checks.append(_doctor_permission())
     return {"checks": checks}
 
 

@@ -24,14 +24,17 @@ vendored client, no SDK — so it runs anywhere the facet lock runs.
 
 | Field | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|
-| `caption` | string | yes | — | The caption the user should paste in the TikTok app; the inbox flow takes no caption |
+| `caption` | string | yes | — | The caption the user should paste in the TikTok app; for a video draft it does not travel, and for a photo draft it is the description when none is given |
 | `video` | path | no | — | One local video file (MP4, WebM, MOV, at most 4 GiB), refused together with photos |
 | `photos` | array | no | — | The photo set, each entry a `url` on a verified domain over https, refused together with a video |
+| `title` | string | no | — | A photo draft's title, sent with the upload at most 90 UTF-16 units; ignored for a video |
+| `description` | string | no | caption | A photo draft's description, sent with the upload at most 4000 UTF-16 units; ignored for a video |
 
 Exactly one of `video` and `photos` must be set. The receipt's post
-carries state `draft`, one `{id, url}` entry with TikTok's `publish_id`,
-and the account's profile URL — a draft has no URL of its own until the
-user posts it. A draft may stay `processing` for a few minutes while
+carries state `draft`, one `{id, url, text}` entry with TikTok's `publish_id`,
+the account's profile URL and the caption to paste — a draft has no URL of
+its own until the user posts it — and `warnings` naming what the draft
+carries and what the person still sets in the app. A draft may stay `processing` for a few minutes while
 TikTok handles the upload: the run waits up to three minutes for
 `SEND_TO_USER_INBOX`, and if it is still `processing`, `facet check`
 confirms it later.

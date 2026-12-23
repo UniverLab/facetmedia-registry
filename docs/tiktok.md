@@ -8,14 +8,16 @@ User-facing notes for the `tiktok` package (`tiktok.post`), which uploads one lo
 
 | Input | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `caption` | string | yes | Text the user pastes in the TikTok app; the inbox flow takes no caption |
+| `caption` | string | yes | Text the user pastes in the TikTok app; a video draft does not carry it, and a photo draft sends it as the description when none is given |
 | `video` | path | no | One local MP4, WebM, or MOV file (up to 4 GiB), resolved relative to the piece; refused together with `photos` |
 | `photos` | array | no | Photo URLs (`{ url = "https://..." }`) on a domain the TikTok app has verified; refused together with `video` |
+| `title` | string | no | Photo draft title, sent with the upload (at most 90 UTF-16 units); ignored for a video |
+| `description` | string | no | Photo draft description, sent with the upload (at most 4000 UTF-16 units); defaults to the caption; ignored for a video |
 
 Exactly one of `video` and `photos` must be set.
 
-- `facet run <piece> --dry-run` validates inputs locally without network calls, sets `account = "@not-read"`, and warns that drafts land in the inbox and that the caption must be pasted in the TikTok app. The dry run needs no credentials: each missing secret (`client-key`, `client-secret`, `access-token`, `refresh-token`) adds a warning of the form `secret <name> is not set; run facet secret set tiktok <name>`, and the preview uses the documented video and photo limits with no network call.
-- A real run uploads video chunks (or submits photo URLs) and records a receipt with `state = "draft"` and one `{ id, url }` entry holding TikTok's `publish_id`.
+- `facet run <piece> --dry-run` validates inputs locally without network calls, sets `account = "@not-read"`, and warns that drafts land in the inbox, states what the draft carries and what the person still sets in TikTok (a video draft drops the caption, cover, AI-generated label and comment settings; a photo draft carries the title and description), names the pending-draft cap of 5 per 24 hours, and refuses a photo title or description over its limit. The dry run needs no credentials: each missing secret (`client-key`, `client-secret`, `access-token`, `refresh-token`) adds a warning of the form `secret <name> is not set; run facet secret set tiktok <name>`, and the preview uses the documented video and photo limits with no network call.
+- A real run uploads video chunks (or submits photo URLs with the title and description) and records a receipt with `state = "draft"`, one `{ id, url, text }` entry holding TikTok's `publish_id` and the caption to paste, and `warnings` inside the post naming what the draft carries and what the person still sets. When the account already has 5 unposted drafts in 24 hours, TikTok refuses the upload and the error says to finish or delete drafts in the TikTok app, then retry later.
 - `verify` reads `/v2/post/publish/status/fetch/` for the receipt's first `publish_id` and, while TikTok reports `PROCESSING_UPLOAD` or `PROCESSING_DOWNLOAD`, polls again after `2`, `4`, `8`, `16` s and then every `30` s up to `180` s total:
   - `SEND_TO_USER_INBOX` passes with `state = "draft"`.
   - If TikTok still reports `PROCESSING_UPLOAD` or `PROCESSING_DOWNLOAD` after `180` s, `verify` answers `state = "processing"` (keeping the `publish_id` in the receipt so `facet check` can re-verify later without a new upload); a draft may stay `processing` for a few minutes past that wait.

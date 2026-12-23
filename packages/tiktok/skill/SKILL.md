@@ -59,8 +59,15 @@ video = "banco.mp4"
 ```
 
 `caption` is required and holds the text the user pastes in the app.
-`video` is the file to upload, resolved relative to the piece. A photo
-set replaces the video with one table per URL:
+`video` is the file to upload, resolved relative to the piece. A video
+draft carries only the video: the caption, cover, AI-generated label and
+comment settings do not travel in a draft, so the user sets them in
+TikTok when they finish the post. A photo set replaces the video with
+one table per URL. A photo draft carries the optional `title` (at most
+90 UTF-16 units) and `description` (at most 4000) with the upload, so
+they appear in TikTok's editing flow; a missing description is the
+caption, and a missing title stays empty. The user sets the rest in the
+app:
 
 ```toml
 capability = "tiktok.post"
@@ -73,6 +80,19 @@ url = "https://fotos.univerlab.org/taller/escuadra-1.jpg"
 
 [[inputs.photos]]
 url = "https://fotos.univerlab.org/taller/escuadra-2.jpg"
+```
+
+A piece with only a caption still works: for a photo draft the caption
+is sent as the description, for a video draft it is delivered for
+copying. Add `title` and `description` to a photo piece to set them:
+
+```toml
+capability = "tiktok.post"
+
+[inputs]
+caption = "La escuadra, paso a paso."
+title = "Taller de primavera"
+description = "La escuadra del laboratorio, paso a paso."
 ```
 
 The bundled `examples/inbox.toml` is the video shape with its clip
@@ -131,7 +151,11 @@ per typed secret, in this order:
    the `video.upload` scope was granted, so a draft never lands on an
    unexpected account.
 
-Usual failures: `client-key is not stored` (or any of the five names)
+Usual failures: a pending-draft refusal (`spam_risk_too_many_pending_share`)
+means the account already has the maximum of 5 unposted drafts in a
+24-hour window: finish or delete drafts in the TikTok app, then retry
+later. A photo title or description over its limit is refused in the
+dry run. `client-key is not stored` (or any of the five names)
 means a step was skipped — store the app values and run
 `facet auth tiktok` again. A sign-in that opens the wrong account means
 the user authorized a personal account instead of the lab's: run
@@ -151,14 +175,22 @@ again.
 The dry run answers one entry with the caption as `text`, the `account`
 as `@not-read` (it sends nothing), the media paths or URLs, `warnings`
 and `cost` (null), plus group lines naming that the piece lands in the
-inbox as a draft and that the caption must be pasted in the app. Read
-the warnings before confirming: a video over the size limit, a photo set
-on an unverified domain, or a missing caption is reported here.
+inbox as a draft and that the caption must be pasted in the app. The
+entry's warnings say what travels: a video warns that the caption, cover,
+AI-generated label and comment settings do not travel in a draft; a photo
+set says which of title and description travel with the upload and that
+the rest is set in the app. Every entry also names the pending-draft cap
+of 5 per 24 hours. Read the warnings before confirming: a video over the
+size limit, a photo set on an unverified domain, a title or description
+over its limit, or a missing caption is reported here.
 
 A real run answers the receipt's `post` object — network `tiktok`, the
-account handle, state `draft`, one `{id, url}` entry with TikTok's
-`publish_id` and the account's profile URL (a draft has no URL of its
-own), and `cost` null — and facet writes the receipt. A photo URL
+account handle, state `draft`, one `{id, url, text}` entry with TikTok's
+`publish_id`, the account's profile URL (a draft has no URL of its own)
+and the caption as `text` to paste, and `cost` null — plus
+`warnings` inside the post stating what the draft carries and what the
+person still sets in the app, so the receipt keeps them, and facet writes
+the receipt. A photo URL
 TikTok refuses fails the run with TikTok's reason before anything lands.
 
 `verify` polls the publish status for up to three minutes while TikTok
@@ -178,8 +210,14 @@ inbox and the caption must be pasted in the app.
 
 - **Inbox only, never public.** Drafts wait in the app's inbox; direct
   posting to public needs an audit the lab does not have.
-- **The caption rides nowhere.** The inbox flow takes no caption: the
-  user pastes the piece's caption in the app.
+- **The caption rides nowhere on a video.** The inbox flow takes no
+  caption for a video: the user pastes the piece's caption in the app,
+  and sets the cover, AI-generated label and comment settings there too.
+- **Photo titles and descriptions travel.** They go with the photo
+  upload within TikTok's limits; the caption is the description when none
+  is given.
+- **The pending-draft cap.** An account holds at most 5 unposted drafts
+  in a 24-hour window; a full inbox refuses the upload.
 - **The receipt URL is the profile.** A draft has no URL of its own, so
   the receipt cites the account's profile URL until the user posts it.
 - **Photos need a verified domain.** TikTok downloads photo URLs only

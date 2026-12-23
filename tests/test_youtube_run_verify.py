@@ -16,6 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "youtube"
+FORCE_SSL = "https://www.googleapis.com/auth/youtube.force-ssl"
 SECRETS = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
 
 
@@ -70,7 +71,7 @@ STUB = _stub_sdk()
 
 def _load_runner() -> Any:
     sys.modules["facet_runner_sdk"] = STUB
-    for name in ("youtube_runner", "video_meta", "youtube_client"):
+    for name in ("youtube_runner", "video_meta", "youtube_client", "youtube_guard", "video_edit"):
         sys.modules.pop(name, None)
     spec = importlib.util.spec_from_file_location("youtube_runner", PACKAGE / "runner.py")
     assert spec is not None and spec.loader is not None
@@ -95,6 +96,12 @@ class FakeYouTube:
         self.counter = 0
         self.thumbnail_error: Exception | None = None
         self.channel_error: Exception | None = None
+        self.playlists: dict[str, str] = {"PL1": "UC123"}
+        self.playlist_members: dict[str, set[str]] = {"PL1": set()}
+        self.playlist_add_error: Exception | None = None
+        self.snippets: dict[str, dict[str, Any]] = {}
+        self.caption_uploads: list[dict[str, Any]] = []
+        self.scopes: set[str] = {FORCE_SSL, "https://www.googleapis.com/auth/youtube.upload"}
 
     def channel(self, client_id: str, client_secret: str, refresh_token: str) -> Any:
         if self.channel_error:
@@ -121,6 +128,7 @@ class FakeYouTube:
         )
         self.counter += 1
         vid = f"vid{self.counter}"
+        self.snippets[vid] = dict(body["snippet"])
         self.video_states.setdefault(
             vid,
             {
@@ -153,6 +161,47 @@ class FakeYouTube:
             raise YouTubeError("video not found")
         return self.video_states[video_id]
 
+    def playlist_channel_id(
+        self, client_id: str, client_secret: str, refresh_token: str, playlist_id: str
+    ) -> str | None:
+        return self.playlists.get(playlist_id)
+
+    def add_to_playlist(
+        self, client_id: str, client_secret: str, refresh_token: str, playlist_id: str, vid: str
+    ) -> None:
+        if self.playlist_add_error:
+            raise self.playlist_add_error
+        self.playlist_members.setdefault(playlist_id, set()).add(vid)
+
+    def playlist_video_ids(
+        self, client_id: str, client_secret: str, refresh_token: str, playlist_id: str
+    ) -> set[str]:
+        return set(self.playlist_members.get(playlist_id, set()))
+
+    def upload_captions(
+        self,
+        client_id: str,
+        client_secret: str,
+        refresh_token: str,
+        video_id: str,
+        path: Any,
+        language: str,
+    ) -> None:
+        self.caption_uploads.append({"video_id": video_id, "path": str(path), "lang": language})
+
+    def caption_languages(
+        self, client_id: str, client_secret: str, refresh_token: str, video_id: str
+    ) -> set[str]:
+        return {c["lang"] for c in self.caption_uploads if c["video_id"] == video_id}
+
+    def video_snippet(
+        self, client_id: str, client_secret: str, refresh_token: str, video_id: str
+    ) -> dict[str, Any]:
+        return dict(self.snippets.get(video_id, {}))
+
+    def granted_scopes(self, client_id: str, client_secret: str, refresh_token: str) -> set[str]:
+        return set(self.scopes)
+
 
 @pytest.fixture()
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeYouTube:
@@ -163,6 +212,16 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeYouTube:
     monkeypatch.setattr(RUNNER.youtube_client, "upload_video", net.upload_video)
     monkeypatch.setattr(RUNNER.youtube_client, "set_thumbnail", net.set_thumbnail)
     monkeypatch.setattr(RUNNER.youtube_client, "video_state", net.video_state)
+    for name in (
+        "playlist_channel_id",
+        "add_to_playlist",
+        "playlist_video_ids",
+        "upload_captions",
+        "caption_languages",
+        "video_snippet",
+        "granted_scopes",
+    ):
+        monkeypatch.setattr(RUNNER.youtube_client, name, getattr(net, name))
     monkeypatch.setattr(RUNNER.video_meta, "probe", lambda path: None)
     return net
 
@@ -208,7 +267,7 @@ def test_run_uploads_with_body_and_notify_and_receipt(
     files: dict[str, Path], fake: FakeYouTube
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "YouTube", "version": "0.1.4"}
+    assert result["tool"] == {"name": "YouTube", "version": "0.1.8"}
     post = result["post"]
     assert post["network"] == "youtube"
     assert post["account"] in {"@lab", "Laboratorio"}
@@ -510,3 +569,156 @@ def test_run_refuses_without_secrets(
         monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
     with pytest.raises((ValueError, KeyError)):
         RUNNER.runner._verbs["run"](_req("run", files))
+
+
+def _captions(files: dict[str, Path]) -> Path:
+    path = files["dir"] / "subs.es.srt"
+    path.write_text("1\n00:00:00,000 --> 00:00:01,000\nHola\n", encoding="utf-8")
+    return path
+
+
+def _fields_run(files: dict[str, Path], **over: Any) -> Any:
+    inputs = _inputs(files, language="es", **{"audio-language": "es"})
+    inputs.update(over)
+    return _req("run", files, {"inputs": inputs})
+
+
+def _full_run(files: dict[str, Path], fake: FakeYouTube) -> dict[str, Any]:
+    captions = _captions(files)
+    inputs = _inputs(
+        files,
+        language="es",
+        **{"audio-language": "es", "playlist": "PL1", "captions": str(captions)},
+    )
+    inputs["captions-language"] = "es"
+    return RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+
+
+def test_run_sends_language_tags_in_the_snippet(files: dict[str, Path], fake: FakeYouTube) -> None:
+    RUNNER.runner._verbs["run"](_fields_run(files))
+    snippet = fake.upload_calls[-1]["body"]["snippet"]
+    assert snippet["defaultLanguage"] == "es"
+    assert snippet["defaultAudioLanguage"] == "es"
+
+
+def test_run_without_new_fields_keeps_todays_body_and_no_expected(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    result = RUNNER.runner._verbs["run"](_req("run", files))
+    snippet = fake.upload_calls[-1]["body"]["snippet"]
+    assert "defaultLanguage" not in snippet
+    assert "defaultAudioLanguage" not in snippet
+    assert "expected" not in result["post"]
+    assert fake.playlist_members["PL1"] == set()
+    assert fake.caption_uploads == []
+
+
+def test_run_adds_playlist_and_captions_and_verify_reads_them_back(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    result = _full_run(files, fake)
+    post = result["post"]
+    assert post["expected"] == {
+        "language": "es",
+        "audio-language": "es",
+        "playlist": "PL1",
+        "captions-language": "es",
+    }
+    assert fake.playlist_members["PL1"] == {"vid1"}
+    assert fake.caption_uploads == [
+        {"video_id": "vid1", "path": str(files["dir"] / "subs.es.srt"), "lang": "es"}
+    ]
+    v_req = _req("verify", files, {"post": post, "sources": [{"path": str(files["video"])}]})
+    verified = RUNNER.runner._verbs["verify"](v_req)
+    assert verified["state"] == "private"
+    checks = {c["field"]: c for c in verified["checks"]}
+    assert set(checks) == {"language", "audio-language", "playlist", "captions-language"}
+    assert all(c["ok"] is True for c in checks.values())
+
+
+def test_verify_mismatch_on_stored_language_fails(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    post = _full_run(files, fake)["post"]
+    fake.snippets["vid1"]["defaultLanguage"] = "en"
+    v_req = _req("verify", files, {"post": post, "sources": [{"path": str(files["video"])}]})
+    with pytest.raises(ValueError, match="language"):
+        RUNNER.runner._verbs["verify"](v_req)
+
+
+def test_verify_missing_captions_track_fails(files: dict[str, Path], fake: FakeYouTube) -> None:
+    post = _full_run(files, fake)["post"]
+    fake.caption_uploads.clear()
+    v_req = _req("verify", files, {"post": post, "sources": [{"path": str(files["video"])}]})
+    with pytest.raises(ValueError, match="captions-language"):
+        RUNNER.runner._verbs["verify"](v_req)
+
+
+def test_verify_video_missing_from_playlist_fails(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    post = _full_run(files, fake)["post"]
+    fake.playlist_members["PL1"].clear()
+    v_req = _req("verify", files, {"post": post, "sources": [{"path": str(files["video"])}]})
+    with pytest.raises(ValueError, match="playlist"):
+        RUNNER.runner._verbs["verify"](v_req)
+
+
+def test_run_playlist_add_failure_warns_and_verify_then_fails(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    fake.playlist_add_error = YouTubeError("quota exceeded")
+    post = _full_run(files, fake)["post"]
+    assert post["posts"][0]["id"] == "vid1"
+    assert any("playlist add failed" in w for w in post["warnings"])
+    v_req = _req("verify", files, {"post": post, "sources": [{"path": str(files["video"])}]})
+    with pytest.raises(ValueError, match="playlist"):
+        RUNNER.runner._verbs["verify"](v_req)
+
+
+def test_run_refuses_a_playlist_of_another_channel_before_upload(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    fake.playlists["PL9"] = "UC999"
+    inputs = _inputs(files, playlist="PL9")
+    with pytest.raises(ValueError, match="does not belong to the channel"):
+        RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+    assert fake.upload_calls == []
+
+
+def test_run_refuses_a_missing_playlist_and_never_creates_one(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    inputs = _inputs(files, playlist="PLnope")
+    with pytest.raises(ValueError, match="does not exist"):
+        RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+    assert fake.upload_calls == []
+    assert "PLnope" not in fake.playlists
+
+
+def test_run_refuses_before_upload_when_the_sign_in_lacks_the_permission(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    fake.scopes = {"https://www.googleapis.com/auth/youtube.upload"}
+    inputs = _inputs(files, playlist="PL1")
+    with pytest.raises(ValueError, match="youtube.force-ssl") as caught:
+        RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+    assert "facet auth login youtube" in str(caught.value)
+    assert fake.upload_calls == []
+
+
+def test_doctor_full_names_a_missing_permission(files: dict[str, Path], fake: FakeYouTube) -> None:
+    fake.scopes = {"https://www.googleapis.com/auth/youtube.upload"}
+    req = _req("doctor", files, {"depth": "full"})
+    checks = {c["name"]: c for c in RUNNER.runner._verbs["doctor"](req)["checks"]}
+    assert checks["permission"]["ok"] is False
+    assert "youtube.force-ssl" in checks["permission"]["detail"]
+    assert checks["permission"]["fix"] == "facet auth login youtube"
+
+
+def test_doctor_full_grants_permission_when_scope_held(
+    files: dict[str, Path], fake: FakeYouTube
+) -> None:
+    req = _req("doctor", files, {"depth": "full"})
+    checks = {c["name"]: c for c in RUNNER.runner._verbs["doctor"](req)["checks"]}
+    assert checks["permission"]["ok"] is True

@@ -1,5 +1,5 @@
 name = "tiktok"
-version = "0.1.10"
+version = "0.1.11"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "TikTok Pte. Ltd. · Content Posting API"
@@ -82,6 +82,14 @@ description = "One local video file to upload in chunks, resolved relative to th
 [capabilities.post.inputs.photos]
 type = "array"
 description = "The photo set, each entry a URL on a domain the TikTok app has verified; refused together with a video."
+
+[capabilities.post.inputs.title]
+type = "string"
+description = "The photo draft's title, sent with the upload so it shows in TikTok's editing flow; at most 90 UTF-16 units; photos only, ignored for a video."
+
+[capabilities.post.inputs.description]
+type = "string"
+description = "The photo draft's description, sent with the upload; at most 4000 UTF-16 units; when absent the caption is sent in its place; photos only, ignored for a video."
 
 [capabilities.post.inputs.photos.items.url]
 type = "string"

@@ -1,0 +1,9 @@
+# Correct one published video on the lab's channel: a new title and tags.
+# Dry-run only: facet run edit.toml --dry-run reads the video and sends nothing.
+# Replace the video with the id or watch URL of your own video on the channel.
+capability = "youtube.edit"
+
+[inputs]
+video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+title = "La escuadra del laboratorio (corregido)"
+tags = [{ tag = "taller" }, { tag = "escuadra" }]

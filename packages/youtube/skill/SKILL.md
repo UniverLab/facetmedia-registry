@@ -12,6 +12,15 @@ provenance of the source video: a piece can force it on, but a generated
 source cannot turn it off. Unverified API projects can upload public or
 unlisted videos; uploads have their own quota.
 
+`youtube.edit` corrects a video already published on the channel without
+uploading it again: its title, description, tags, thumbnail, playlist
+membership and captions. Its id, watch URL or Shorts link names the video, and only the
+named fields change, so the address, views and comments stay. Use it for a
+typo or a missing tag instead of deleting the video. Its dry run shows each
+field as old to new and writes nothing; every edit needs the
+`youtube.force-ssl` permission, and the owner repeats `facet auth login
+youtube` when the dry run says it is missing.
+
 ## When to use
 
 - When the lab publishes a video or a Short to its brand channel from facet,
@@ -65,8 +74,26 @@ uploaded after the video. `notify-subscribers` defaults to `true`. `synthetic`
 defaults to `false`; facet's provenance of the source video always discloses a
 generated source even when this is `false`.
 
+`language` names the title/description language and `audio-language` the spoken
+audio, both as tags such as `es`; a bad tag is refused in the dry run. `playlist`
+is the id of an existing playlist of the signed-in channel; a missing or foreign
+one is refused, never created. `captions` is an `.srt`/`.vtt` file with its
+`captions-language` (`examples/upload-es.toml` with `examples/subs.es.srt`):
+
+```toml
+language = "es"
+audio-language = "es"
+playlist = "PLxxxxxxxxxxxxxxxx"
+captions = "subs.es.srt"
+captions-language = "es"
+```
+
+`playlist` and `captions` need `youtube.force-ssl`; when the sign-in does not hold
+it the dry run and doctor name `facet auth login youtube` for the owner to repeat. A piece naming neither keeps working with the sign-in the owner already has: uploads, verify and doctor do not need the new permission.
+
 The bundled `examples/upload.toml` is the same shape with its clip beside it;
-`examples/scheduled.toml` adds a `publish-at` time. Dry-run one with
+`examples/scheduled.toml` adds a `publish-at` time, and `examples/upload-es.toml`
+is the Spanish piece above with `examples/subs.es.srt`. Dry-run one with
 `facet run upload.toml --dry-run` from that folder; it sends nothing.
 
 ## Authentication
@@ -113,7 +140,9 @@ values and run `facet auth youtube` again. A refresh token that stops working
 after a few days means the OAuth consent screen was left in **Testing**; move
 it out of Testing and run `facet auth youtube` again. If the doctor or the
 upload shows the wrong channel, sign in again and pick the brand channel at the
-account chooser. A thumbnail upload that fails on an unverified channel keeps
+account chooser. When a playlist or captions field fails with a missing
+permission, repeat `facet auth login youtube` and pick the brand channel again.
+A thumbnail upload that fails on an unverified channel keeps
 the video and the receipt and adds a warning; verify the channel in YouTube
 Studio to enable custom thumbnails. Quota errors mean the daily upload quota is
 exhausted.
