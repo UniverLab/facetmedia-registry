@@ -21,3 +21,10 @@ ai.google.dev/gemini-api/docs/models. The price table is `prices.toml`.
 Setup: `facet auth login byok-google` stores `byok-google-api-key`.
 `facet doctor generate --full` checks the key with a free models listing
 and says whether it works, or what to fix.
+
+A failed call is never silent about cost. A timeout, a dropped connection
+or an HTTP 5xx says the generation may still have been charged, and the
+package does not retry on its own. When Google answers success but no
+image can be read, the raw answer is saved as `raw-answer.json` beside the
+piece, with the key removed, and the error says the generation was
+probably charged.

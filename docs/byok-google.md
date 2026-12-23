@@ -101,7 +101,14 @@ Every network call has a timeout: 300 seconds for a generation, 30
 seconds for the key check. A generation is attempted once. When the
 connection drops or times out after the request was sent, the error says
 the generation may still have been charged, and the package does not
-retry on its own.
+retry on its own. A Google answer with HTTP 5xx says the same. Any other
+HTTP error shows Google's own error message, cut to 200 characters with
+the key removed.
+
+When Google answers success but no image can be read from the answer, the
+package saves the raw answer as `raw-answer.json` beside the piece, with
+the key removed, and says the generation was probably charged and names
+that file. Check the file before running again.
 
 ## Outputs
 

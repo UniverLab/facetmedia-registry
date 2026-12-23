@@ -96,7 +96,7 @@ def _verify(tmp_path: Path, receipt: dict[str, Any], inputs: dict[str, Any] | No
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-google"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.1.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -365,3 +365,28 @@ def test_the_docs_page_states_the_sign_in_steps_and_the_timeout_rule() -> None:
     assert "Monthly spend cap" in body
     assert MAY_BE_CHARGED in body
     assert "does not retry" in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_names_the_saved_raw_answer_for_a_paid_unreadable_answer(text: Any) -> None:
+    body = " ".join(text().split())
+    assert "raw-answer.json" in body
+    assert "probably charged" in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_offers_generation_only_and_never_editing(text: Any) -> None:
+    body = text().lower()
+    for phrase in ("editing", "image edit", "edit an image", "edit the image", "inpaint"):
+        assert phrase not in body
+
+
+def test_the_manifest_and_the_index_never_mention_editing() -> None:
+    assert "edit" not in MANIFEST["description"].lower()
+    assert "edit" not in MANIFEST["capabilities"]["generate"]["summary"].lower()
+    index = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
+    assert all(
+        "edit" not in str(entry).lower()
+        for entry in index["packages"]
+        if entry["name"] == "byok-google"
+    )

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
@@ -219,7 +220,7 @@ def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.2.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -500,13 +501,16 @@ def test_run_refuses_an_empty_vendor_answer(
         RUNNER.run(_request(tmp_path, _inputs()))
 
 
-def test_run_refuses_a_body_that_is_not_json(
+def test_run_saves_a_body_that_is_not_json_and_says_it_was_probably_charged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = b"<html>"
-    with pytest.raises(ValueError, match="no JSON"):
+    with pytest.raises(ValueError, match="not JSON") as caught:
         RUNNER.run(_request(tmp_path, _inputs()))
+    assert "probably charged" in str(caught.value)
+    assert (tmp_path / "raw-answer.json").read_bytes() == b"<html>"
+    assert not (tmp_path / "still-1.png").exists()
 
 
 def test_run_gives_every_network_call_a_timeout(
@@ -520,7 +524,15 @@ def test_run_gives_every_network_call_a_timeout(
     assert RUNNER.GENERATE_TIMEOUT > 0
 
 
-@pytest.mark.parametrize("failure", [TimeoutError("timed out"), urllib.error.URLError("reset")])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        TimeoutError("timed out"),
+        urllib.error.URLError("reset"),
+        http.client.IncompleteRead(b"x"),
+        http.client.HTTPException("x"),
+    ],
+)
 def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire, failure: BaseException
 ) -> None:
@@ -535,15 +547,97 @@ def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
     assert len(wire.requests) == 1
 
 
-def test_run_reports_an_http_refusal_by_status_only(
+def test_run_shows_the_providers_own_message_on_a_4xx_without_the_charge_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
-    wire.reply = _http_error(400, b'{"error": "bad prompt"}')
-    with pytest.raises(ValueError, match="HTTP 400") as excinfo:
+    wire.reply = _http_error(400, b'{"error": {"message": "Prompt is empty"}}')
+    with pytest.raises(ValueError, match="HTTP 400: Prompt is empty") as excinfo:
+        RUNNER.run(_request(tmp_path, _inputs()))
+    assert MAY_BE_CHARGED not in str(excinfo.value)
+    assert len(wire.requests) == 1
+
+
+def test_run_says_a_5xx_may_have_been_charged_and_shows_the_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = _http_error(500, b'{"error": {"message": "Server had an error"}}')
+    with pytest.raises(ValueError, match="HTTP 500: Server had an error") as excinfo:
+        RUNNER.run(_request(tmp_path, _inputs()))
+    assert MAY_BE_CHARGED in str(excinfo.value)
+    assert "does not retry" in str(excinfo.value)
+    assert len(wire.requests) == 1
+
+
+def test_run_scrubs_the_key_from_a_providers_echoed_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    echo = json.dumps({"error": {"message": f"bad key {KEY} sent"}}).encode()
+    wire.reply = _http_error(400, echo)
+    with pytest.raises(ValueError) as excinfo:
         RUNNER.run(_request(tmp_path, _inputs()))
     assert KEY not in str(excinfo.value)
-    assert len(wire.requests) == 1
+    assert "[key removed]" in str(excinfo.value)
+
+
+def test_run_cuts_a_long_providers_message_to_200_characters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = _http_error(400, json.dumps({"error": {"message": "y" * 500}}).encode())
+    with pytest.raises(ValueError) as excinfo:
+        RUNNER.run(_request(tmp_path, _inputs()))
+    shown = str(excinfo.value).removeprefix("the vendor answered HTTP 400: ")
+    assert shown == "y" * 200 + "..."
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        json.dumps({"data": []}).encode(),
+        json.dumps({"data": [{"b64_json": "!!not-base64!!"}]}).encode(),
+        json.dumps({"data": [{"url": "https://example.invalid/still.png"}]}).encode(),
+    ],
+)
+def test_run_saves_a_paid_answer_with_no_readable_still_and_says_it_was_probably_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire, answer: bytes
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = answer
+    with pytest.raises(ValueError, match="probably charged") as excinfo:
+        RUNNER.run(_request(tmp_path, _inputs()))
+    assert "raw answer saved as raw-answer.json" in str(excinfo.value)
+    assert (tmp_path / "raw-answer.json").read_bytes() == answer
+    assert not (tmp_path / "still-1.png").exists()
+
+
+def test_run_keeps_the_key_out_of_the_saved_raw_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = json.dumps({"data": [], "echo": KEY}).encode()
+    with pytest.raises(ValueError, match="probably charged"):
+        RUNNER.run(_request(tmp_path, _inputs()))
+    saved = (tmp_path / "raw-answer.json").read_text(encoding="utf-8")
+    assert KEY not in saved
+    assert "[key removed]" in saved
+
+
+def test_the_sign_in_hint_reads_the_same_wherever_it_appears(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    hint = "run facet auth login byok-openai to store it"
+    dry = RUNNER.dry_run(_request(tmp_path, _inputs()))
+    assert any(hint in warning for warning in dry["warnings"])
+    with pytest.raises(ValueError, match="facet auth login byok-openai to store it"):
+        RUNNER.run(_request(tmp_path, _inputs()))
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = _http_error(401, b"{}")
+    session = _check(RUNNER.doctor(_request(tmp_path, _inputs(), depth="full")), "session")
+    assert hint in session["fix"]
+    assert "store it with" not in session["fix"]
 
 
 # Verify and preview: the receipt split, the table is never provider-reported.
@@ -564,7 +658,7 @@ def _receipt(tmp_path: Path, count: int = 2, **image: Any) -> dict[str, Any]:
         "usage": {"total_tokens": 42},
     }
     receipt_image.update(image)
-    return {"tool": {"name": "BYOK OpenAI", "version": "0.2.0"}, "image": receipt_image}
+    return {"tool": {"name": "BYOK OpenAI", "version": "0.2.1"}, "image": receipt_image}
 
 
 def _cost_block(count: int) -> dict[str, Any]:
@@ -715,11 +809,15 @@ def test_doctor_full_names_each_refusal_and_its_fix(
     assert KEY not in json.dumps(out)
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [urllib.error.URLError("no route"), http.client.IncompleteRead(b"x")],
+)
 def test_doctor_full_says_when_openai_cannot_be_reached(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire, failure: BaseException
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
-    wire.reply = urllib.error.URLError("no route")
+    wire.reply = failure
     out = RUNNER.doctor(_request(tmp_path, _inputs(), depth="full"))
     session = _check(out, "session")
     assert session["ok"] is False
@@ -794,3 +892,10 @@ def test_the_docs_page_states_the_sign_in_steps_and_the_timeout_rule() -> None:
     assert "API Organization Verification" in body
     assert "may still have been charged" in body
     assert "does not retry" in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_names_the_saved_raw_answer_for_a_paid_unreadable_answer(text: Any) -> None:
+    body = " ".join(text().split())
+    assert "raw-answer.json" in body
+    assert "probably charged" in body

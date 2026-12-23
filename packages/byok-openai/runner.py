@@ -17,6 +17,7 @@ header. It never appears in receipts, previews, logs, plans or errors.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import sys
@@ -57,6 +58,7 @@ HTTP_OK = 200
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
 HTTP_RATE_LIMITED = 429
+HTTP_SERVER_ERROR = 500
 #: Seconds one generation may take before the call gives up.
 GENERATE_TIMEOUT = 300
 #: Seconds the free key check may take.
@@ -64,9 +66,17 @@ CHECK_TIMEOUT = 30
 #: The price table, read beside this runner; the manifest names it.
 PRICES_FILE = Path(__file__).resolve().parent / "prices.toml"
 #: The command that stores the key, named in every fix.
-CONNECT_COMMAND = "run facet auth login byok-openai"
+CONNECT_COMMAND = "run facet auth login byok-openai to store it"
 #: What a timed-out or dropped generation may cost; said in every such error.
 MAY_BE_CHARGED = "the generation may still have been charged; the package does not retry on its own"
+#: What a paid answer with no readable still may cost; said with the saved file.
+PROBABLY_CHARGED = "the generation was probably charged"
+#: The file a paid answer with no readable still is saved as, beside the piece.
+RAW_FILE = "raw-answer.json"
+#: What replaces the key wherever a raw answer or a provider message is kept.
+KEY_REMOVED = "[key removed]"
+#: The longest provider error message an error may quote, in characters.
+MESSAGE_LIMIT = 200
 
 
 class _Plan(NamedTuple):
@@ -194,23 +204,61 @@ def _parse(raw: bytes) -> Any:
     try:
         return json.loads(raw.decode("utf-8"))
     except ValueError:
-        raise ValueError("the vendor answered no JSON") from None
+        raise ValueError("the answer is not JSON") from None
 
 
-def _post_json(url: str, key: str, payload: dict[str, Any]) -> Any:
-    """POST a JSON payload with the key, once, answering the parsed body."""
+def _error_bytes(exc: urllib.error.HTTPError) -> bytes:
+    """The error body the vendor sent, or nothing when it cannot be read."""
+    try:
+        return exc.read()
+    except (OSError, http.client.HTTPException):
+        return b""
+
+
+def _error_text(raw: bytes) -> str:
+    """The provider's error.message when its error body has one, else the raw text."""
+    text = raw.decode("utf-8", "replace")
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return text
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    return message if isinstance(message, str) else text
+
+
+def _provider_message(raw: bytes, key: str) -> str:
+    """The provider's message, one line, with the key removed and a fixed length cap."""
+    scrubbed = " ".join(_error_text(raw).split()).replace(key, KEY_REMOVED)
+    if len(scrubbed) > MESSAGE_LIMIT:
+        return scrubbed[:MESSAGE_LIMIT] + "..."
+    return scrubbed
+
+
+def _http_failure(exc: urllib.error.HTTPError, key: str) -> ValueError:
+    """The refusal for one HTTP error; a 5xx may still have been charged."""
+    message = _provider_message(_error_bytes(exc), key)
+    text = f"the vendor answered HTTP {exc.code}"
+    if message:
+        text += f": {message}"
+    if exc.code >= HTTP_SERVER_ERROR:
+        text += f"; {MAY_BE_CHARGED}"
+    return ValueError(text)
+
+
+def _post_json(url: str, key: str, payload: dict[str, Any]) -> bytes:
+    """POST a JSON payload with the key, once, answering the raw body."""
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url, data=body, headers=_headers(key))
     try:
         with urllib.request.urlopen(request, timeout=GENERATE_TIMEOUT) as response:
-            raw = response.read()
+            return response.read()
     except urllib.error.HTTPError as exc:
-        raise ValueError(f"the vendor answered HTTP {exc.code}") from None
-    except OSError as exc:
+        raise _http_failure(exc, key) from None
+    except (OSError, http.client.HTTPException) as exc:
         raise ValueError(
             f"the vendor call failed ({type(exc).__name__}): {MAY_BE_CHARGED}"
         ) from None
-    return _parse(raw)
 
 
 def _secret_env() -> str:
@@ -258,18 +306,32 @@ def dry_run(req: Request) -> dict[str, Any]:
 def _stills(payload: Any) -> list[bytes]:
     """The PNG bytes of every still the vendor answers, in order."""
     if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-        raise ValueError("the vendor answered no stills")
+        raise ValueError("the answer holds no stills")
     stills = []
     for position, item in enumerate(payload["data"], start=1):
         if not isinstance(item, dict) or not isinstance(item.get("b64_json"), str):
-            raise ValueError(f"still {position}: the vendor answered no image")
+            raise ValueError(f"still {position} holds no image")
         try:
-            stills.append(base64.b64decode(item["b64_json"]))
+            stills.append(base64.b64decode(item["b64_json"], validate=True))
         except ValueError:
-            raise ValueError(f"still {position}: the vendor answered no image") from None
+            raise ValueError(f"still {position} does not decode") from None
     if not stills:
-        raise ValueError("the vendor answered no stills")
+        raise ValueError("the answer holds no stills")
     return stills
+
+
+def _answer_stills(out_dir: Path, raw: bytes, key: str) -> tuple[list[bytes], Any]:
+    """The stills and the parsed answer; a paid answer with no still is saved raw."""
+    try:
+        payload = _parse(raw)
+        return _stills(payload), payload
+    except ValueError as exc:
+        reason = str(exc)
+    (out_dir / RAW_FILE).write_bytes(raw.replace(key.encode("utf-8"), KEY_REMOVED.encode()))
+    raise ValueError(
+        f"the vendor answered no image ({reason}); {PROBABLY_CHARGED}; "
+        f"raw answer saved as {RAW_FILE}"
+    )
 
 
 def _save_stills(out_dir: Path, stills: list[bytes]) -> list[str]:
@@ -292,7 +354,7 @@ def _usage(payload: Any) -> dict[str, Any] | None:
 def run(req: Request) -> dict[str, Any]:
     plan = _plan(dict(req.inputs))
     key = _stored_key()
-    payload = _post_json(
+    raw = _post_json(
         ENDPOINT,
         key,
         {
@@ -303,7 +365,8 @@ def run(req: Request) -> dict[str, Any]:
             "quality": plan.quality,
         },
     )
-    names = _save_stills(req.out_dir, _stills(payload)[: plan.count])
+    stills, payload = _answer_stills(req.out_dir, raw, key)
+    names = _save_stills(req.out_dir, stills[: plan.count])
     return {
         "tool": _tool(),
         "image": {
@@ -413,8 +476,7 @@ def _session_outcome(status: int, body: str) -> tuple[bool, str, str]:
         return (
             False,
             "the key is wrong or revoked",
-            "create a new key under API keys on the OpenAI platform and store it with "
-            + CONNECT_COMMAND,
+            "create a new key under API keys on the OpenAI platform; then " + CONNECT_COMMAND,
         )
     if status == HTTP_FORBIDDEN:
         return (
@@ -439,7 +501,7 @@ def _error_body(exc: urllib.error.HTTPError) -> str:
     """The error body the vendor sent, or nothing when it cannot be read."""
     try:
         return exc.read().decode("utf-8", "replace")
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return ""
 
 
@@ -451,7 +513,7 @@ def _probe(key: str) -> tuple[int | None, str]:
             response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, _error_body(exc)
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return None, ""
     return HTTP_OK, ""
 

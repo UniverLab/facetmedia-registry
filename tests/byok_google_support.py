@@ -139,16 +139,26 @@ def request_for(out_dir: Path, verb: str, inputs: dict[str, Any], **extra: Any) 
     return STUB.Request(data)  # type: ignore[attr-defined]
 
 
+def image_part(payload: bytes = PNG) -> dict[str, Any]:
+    """One image content item, as the Interactions REST answer documents it."""
+    return {"type": "image", "data": base64.b64encode(payload).decode()}
+
+
+def answer_with(*steps: dict[str, Any], **extra: Any) -> bytes:
+    """A generation answer in the documented Interactions shape, with the given steps."""
+    answer: dict[str, Any] = {"id": "interaction-1", "status": "completed", "steps": list(steps)}
+    answer.update(extra)
+    return json.dumps(answer).encode()
+
+
+def model_output(*content: dict[str, Any]) -> dict[str, Any]:
+    """A model_output step holding the given content items."""
+    return {"type": "model_output", "content": list(content)}
+
+
 def image_body(payload: bytes = PNG) -> bytes:
     """A generation answer in the Interactions shape, carrying one image."""
-    encoded = base64.b64encode(payload).decode()
-    answer = {
-        "id": "interaction-1",
-        "status": "completed",
-        "steps": [{"type": "model_output", "content": [{"output_image": {"data": encoded}}]}],
-        "usage": {"total_tokens": 42},
-    }
-    return json.dumps(answer).encode()
+    return answer_with(model_output(image_part(payload)), usage={"total_tokens": 42})
 
 
 def headers_of(request: Any) -> dict[str, str]:

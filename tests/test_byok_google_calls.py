@@ -7,7 +7,7 @@ needs a real key.
 
 from __future__ import annotations
 
-import base64
+import http.client
 import json
 import urllib.error
 from pathlib import Path
@@ -25,9 +25,12 @@ from byok_google_support import (
     SECRET_ENV,
     SECRET_NAME,
     Wire,
+    answer_with,
     headers_of,
     http_error,
     image_body,
+    image_part,
+    model_output,
     request_for,
 )
 
@@ -90,7 +93,7 @@ def test_run_saves_the_image_and_answers_the_receipt(
     assert image["state"] == "generated"
     assert image["files"] == [IMAGE_FILE]
     assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
-    assert out["tool"] == {"name": "BYOK Google", "version": "0.1.0"}
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.1.1"}
 
 
 def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
@@ -105,17 +108,30 @@ def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
 def test_run_records_no_usage_when_the_vendor_reports_none(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
-    wire.reply = json.dumps(
-        {"steps": [{"output_image": {"data": base64.b64encode(PNG).decode()}}]}
-    ).encode()
+    wire.reply = answer_with(model_output(image_part()))
     assert _run(tmp_path)["image"]["usage"] is None
 
 
-def test_run_finds_the_image_however_deep_the_answer_nests(
+def test_run_takes_the_last_model_image_of_the_answer(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
-    encoded = base64.b64encode(PNG).decode()
-    wire.reply = json.dumps({"a": [{"b": {"c": [{"output_image": {"data": encoded}}]}}]}).encode()
+    first, last = b"\x89PNG-first", b"\x89PNG-last"
+    wire.reply = answer_with(
+        model_output(image_part(first)),
+        model_output(image_part(last)),
+    )
+    _run(tmp_path)
+    assert (tmp_path / IMAGE_FILE).read_bytes() == last
+
+
+def test_run_never_takes_a_thought_image_as_the_result(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = answer_with(
+        {"type": "thought", "content": [image_part(b"\x89PNG-early-thought")]},
+        model_output(image_part(PNG)),
+        {"type": "thought", "content": [image_part(b"\x89PNG-late-thought")]},
+    )
     _run(tmp_path)
     assert (tmp_path / IMAGE_FILE).read_bytes() == PNG
 
@@ -208,7 +224,15 @@ def test_run_gives_the_generation_a_timeout(tmp_path: Path, wire: Wire, stored_k
     assert wire.timeouts == [GENERATE_SECONDS]
 
 
-@pytest.mark.parametrize("failure", [TimeoutError("timed out"), OSError("connection reset")])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        TimeoutError("timed out"),
+        OSError("connection reset"),
+        http.client.IncompleteRead(b"x"),
+        http.client.HTTPException("x"),
+    ],
+)
 def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
     tmp_path: Path, wire: Wire, stored_key: str, failure: BaseException
 ) -> None:
@@ -220,31 +244,93 @@ def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
     assert not (tmp_path / IMAGE_FILE).exists()
 
 
-def test_run_reports_an_http_refusal_by_status_only(
+def test_run_shows_the_providers_own_message_and_says_a_5xx_may_be_charged(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
-    wire.reply = http_error(GENERATE_URL, 500, b'{"error": "internal secret text"}')
-    with pytest.raises(ValueError, match="Google answered HTTP 500") as caught:
+    wire.reply = http_error(GENERATE_URL, 500, b'{"error": {"message": "Model overloaded"}}')
+    with pytest.raises(ValueError, match="Google answered HTTP 500: Model overloaded") as caught:
         _run(tmp_path)
-    assert "internal secret text" not in str(caught.value)
+    assert MAY_BE_CHARGED in str(caught.value)
     assert len(wire.requests) == 1
 
 
+def test_run_shows_the_providers_message_on_a_4xx_without_the_charge_warning(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = http_error(GENERATE_URL, 400, b'{"error": {"message": "Prompt is empty"}}')
+    with pytest.raises(ValueError, match="Google answered HTTP 400: Prompt is empty") as caught:
+        _run(tmp_path)
+    assert MAY_BE_CHARGED not in str(caught.value)
+
+
+def test_run_scrubs_the_key_from_a_providers_echoed_message(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    echo = json.dumps({"error": {"message": f"bad key {KEY} sent"}}).encode()
+    wire.reply = http_error(GENERATE_URL, 400, echo)
+    with pytest.raises(ValueError) as caught:
+        _run(tmp_path)
+    assert KEY not in str(caught.value)
+    assert "[key removed]" in str(caught.value)
+
+
+def test_run_cuts_a_long_providers_message_to_200_characters(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    long_message = "x" * 500
+    wire.reply = http_error(
+        GENERATE_URL, 400, json.dumps({"error": {"message": long_message}}).encode()
+    )
+    with pytest.raises(ValueError) as caught:
+        _run(tmp_path)
+    shown = str(caught.value).removeprefix("Google answered HTTP 400: ")
+    assert shown == "x" * 200 + "..."
+
+
 @pytest.mark.parametrize(
-    ("answer", "fragment"),
+    "answer",
     [
-        (b'{"steps": []}', "no image"),
-        (b"<html>not json</html>", "no JSON"),
-        (b'{"steps": [{"output_image": {"data": "!!not-base64!!"}}]}', "no image"),
+        answer_with(),
+        b"<html>not json</html>",
+        b'{"steps": [{"type": "model_output", "content": [{"output_image": {"data": "AAAA"}}]}]}',
+        answer_with(model_output({"type": "image", "data": "!!not-base64!!"})),
     ],
 )
-def test_run_refuses_an_answer_without_an_image(
-    tmp_path: Path, wire: Wire, stored_key: str, answer: bytes, fragment: str
+def test_run_saves_a_paid_answer_it_cannot_read_and_says_it_was_probably_charged(
+    tmp_path: Path, wire: Wire, stored_key: str, answer: bytes
 ) -> None:
     wire.reply = answer
-    with pytest.raises(ValueError, match=fragment):
+    with pytest.raises(ValueError, match="probably charged") as caught:
         _run(tmp_path)
+    assert "raw answer saved as raw-answer.json" in str(caught.value)
+    assert (tmp_path / "raw-answer.json").read_bytes() == answer
     assert not (tmp_path / IMAGE_FILE).exists()
+
+
+def test_run_keeps_the_key_out_of_the_saved_raw_answer(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = answer_with(model_output(), echo=KEY)
+    with pytest.raises(ValueError, match="probably charged"):
+        _run(tmp_path)
+    saved = (tmp_path / "raw-answer.json").read_text(encoding="utf-8")
+    assert KEY not in saved
+    assert "[key removed]" in saved
+
+
+def test_the_sign_in_hint_reads_the_same_wherever_it_appears(
+    tmp_path: Path, wire: Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hint = "run facet auth login byok-google to store it"
+    dry = RUNNER.dry_run(request_for(tmp_path, "dry-run", {"prompt": "A vice."}))
+    assert any(hint in warning for warning in dry["warnings"])
+    with pytest.raises(ValueError, match=hint):
+        _run(tmp_path)
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = http_error(MODELS_URL, 401, b"{}")
+    session = _check(_doctor(tmp_path, "full"), "session")
+    assert hint in session["fix"]
+    assert "store it with" not in session["fix"]
 
 
 # The doctor: quick checks the stored key without reading it; full asks Google for free.
@@ -326,10 +412,14 @@ def test_doctor_full_names_an_unexpected_status_and_never_prints_its_body(
     assert "secret server detail" not in json.dumps(session)
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [urllib.error.URLError("no route"), http.client.IncompleteRead(b"x")],
+)
 def test_doctor_full_says_when_google_cannot_be_reached(
-    tmp_path: Path, wire: Wire, stored_key: str
+    tmp_path: Path, wire: Wire, stored_key: str, failure: BaseException
 ) -> None:
-    wire.reply = urllib.error.URLError("no route")
+    wire.reply = failure
     session = _check(_doctor(tmp_path, "full"), "session")
     assert session["ok"] is False
     assert session["detail"] == "could not reach Google"

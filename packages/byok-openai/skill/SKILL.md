@@ -109,3 +109,7 @@ provider-reported is refused, since OpenAI reports tokens, not a cost.
 - **A timeout may still bill.** When a generation times out or the
   connection drops after the request was sent, the error says it may
   have been charged. The package does not retry on its own.
+- **A paid answer is never discarded.** A 5xx answer says it may have been
+  charged. A success with no readable still saves the raw answer as
+  `raw-answer.json` beside the piece (key removed) and says it was probably
+  charged.
