@@ -379,8 +379,9 @@ def test_a_missing_youtube_force_ssl_grant_is_named_in_the_dry_run(
 
 def test_run_refuses_before_writing_when_the_grant_is_missing(files: Path, net: FakeEdit) -> None:
     net.scopes = {UPLOAD}
-    with pytest.raises(ValueError, match="facet auth login youtube"):
+    with pytest.raises(ValueError, match="youtube.force-ssl") as caught:
         RUNNER.run(_req("run", files, {"title": "New"}))
+    assert "facet auth login youtube" in str(caught.value)
     assert net.writes == []
 
 

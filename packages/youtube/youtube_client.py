@@ -77,13 +77,16 @@ def authorize(client_id: str, client_secret: str) -> dict[str, str]:
 
 def _credentials(client_id: str, client_secret: str, refresh_token: str) -> Any:
     libs = _lazy_google()
+    # scopes=None: renewal asks Google for no scope list, so it keeps the
+    # scopes the refresh token was granted (sign-ins made before youtube.force-ssl
+    # was added would otherwise fail with invalid_scope).
     creds = libs["Credentials"](
         token=None,
         refresh_token=refresh_token,
         token_uri="https://oauth2.googleapis.com/token",
         client_id=client_id,
         client_secret=client_secret,
-        scopes=SCOPES,
+        scopes=None,
     )
     try:
         from google.auth.transport.requests import (  # noqa: PLC0415

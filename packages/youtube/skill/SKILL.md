@@ -89,7 +89,7 @@ captions-language = "es"
 ```
 
 `playlist` and `captions` need `youtube.force-ssl`; when the sign-in does not hold
-it the dry run and doctor name `facet auth login youtube` for the owner to repeat. A piece naming neither keeps the old permission.
+it the dry run and doctor name `facet auth login youtube` for the owner to repeat. A piece naming neither keeps working with the sign-in the owner already has: uploads, verify and doctor do not need the new permission.
 
 The bundled `examples/upload.toml` is the same shape with its clip beside it;
 `examples/scheduled.toml` adds a `publish-at` time, and `examples/upload-es.toml`

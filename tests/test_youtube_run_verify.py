@@ -267,7 +267,7 @@ def test_run_uploads_with_body_and_notify_and_receipt(
     files: dict[str, Path], fake: FakeYouTube
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "YouTube", "version": "0.1.5"}
+    assert result["tool"] == {"name": "YouTube", "version": "0.1.6"}
     post = result["post"]
     assert post["network"] == "youtube"
     assert post["account"] in {"@lab", "Laboratorio"}
@@ -701,8 +701,9 @@ def test_run_refuses_before_upload_when_the_sign_in_lacks_the_permission(
 ) -> None:
     fake.scopes = {"https://www.googleapis.com/auth/youtube.upload"}
     inputs = _inputs(files, playlist="PL1")
-    with pytest.raises(ValueError, match="facet auth login youtube"):
+    with pytest.raises(ValueError, match="youtube.force-ssl") as caught:
         RUNNER.runner._verbs["run"](_req("run", files, {"inputs": inputs}))
+    assert "facet auth login youtube" in str(caught.value)
     assert fake.upload_calls == []
 
 

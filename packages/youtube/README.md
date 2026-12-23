@@ -38,11 +38,13 @@ Credentials come from the secrets store, never the piece: `client-id`,
 runs the installed-app OAuth sign-in in the user's own terminal and stores
 the refresh token and client details.
 
-`playlist` and `captions` need the `youtube.force-ssl` permission, which
-sign-ins made before version 0.1.5 do not hold. The dry run and `facet doctor
-post --full` say so when it is missing. Repeat the sign-in with
-`facet auth login youtube` and pick the brand channel again; a piece without
-`playlist` or `captions` keeps working with the old permission.
+Renewing the access token never asks Google for `youtube.force-ssl`, so a
+sign-in made before version 0.1.5 still uploads, verifies and passes
+`facet doctor post`. `playlist`, `captions` and the edit capability need the
+`youtube.force-ssl` permission, which those older sign-ins do not hold. The dry
+run and `facet doctor post --full` say so when it is missing, and a run that
+needs it stops before it changes anything on YouTube. Repeat the sign-in with
+`facet auth login youtube` and pick the brand channel again to add it.
 
 ## Verification and preview
 
