@@ -1,0 +1,105 @@
+---
+name: byok-google
+description: Generate images with a Gemini image model on your own Google key (experimental), with the cost stated before anything is spent.
+---
+# byok-google
+
+> **Experimental.** Marked experimental until the owner has tested it
+> with a real key. The local default stays `comfy.still`.
+
+`byok-google.generate` renders images with a Gemini image model, billed to
+the person's own Google account. It is the explicit opt-in beside the
+local default: facet creation tools are local first, and this package
+never replaces `comfy.still`. An agent names this capability only when
+the piece asks for a paid model, and states the cost before spending it.
+Every image carries a SynthID watermark.
+
+## When to use
+
+- When the piece asks for a paid Gemini image model by name and the
+  local default cannot take the call.
+- When a dry run must come first: `facet run <piece> --dry-run`
+  quotes the cost from the inputs alone, names the missing secret, and
+  sends nothing. The dry run needs no credentials and reads no key.
+- When anything else is asked for (a local still, a post, a release),
+  leave this package alone: it only generates images on your key.
+
+## Pieces
+
+```toml
+capability = "byok-google.generate"
+
+[inputs]
+prompt = "A workbench vice in cast aluminium, three-quarter view, soft daylight."
+model = "gemini-nano-banana-3"
+size = "1K"
+```
+
+`prompt` holds the one scene to render. `model` is `gemini-nano-banana-3`
+(default), `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image` or
+`gemini-3.1-flash-image`. `size` is `0.5K`, `1K` (default), `2K`, `4K` or
+`8K`; each model offers only some of them, and a size the model lacks is
+refused before anything is sent.
+
+The bundled `examples/workbench.toml` is the same shape; dry-run it with
+`facet run workbench.toml --dry-run`.
+
+## Pricing and data
+
+Prices are per image in USD, from `prices.toml` (price date 2026-12-23,
+read from each model's page on ai.google.dev/gemini-api/docs/models). The
+paid tier is billed to your own Google account; facet never sees the charge.
+
+| Model | Size | USD per image |
+| --- | --- | --- |
+| `gemini-nano-banana-3` | 1K, 2K, 4K, 8K | 0.0336, 0.0504, 0.113, 0.3402 |
+| `gemini-nano-banana-2.1` | 1K, 2K, 4K | 0.0336, 0.0504, 0.113 |
+| `gemini-3.1-flash-lite-image` | 1K | 0.0336 |
+| `gemini-3.1-flash-image` | 0.5K, 1K, 2K, 4K | 0.045, 0.067, 0.101, 0.151 |
+
+The vendor receives the prompt and returns the image under its own
+retention policy (see `skill/references/sources.md`). Facet keeps the key
+out of everything it writes: receipts, previews, logs and errors carry the
+model, size and cost, never the key.
+
+## Authentication
+
+The agent never handles a secret: it never asks the user to paste one
+into the conversation, and it never runs `facet secret set` with a
+value. The guided way to connect is `facet auth login byok-google`: it
+walks the user through storing `byok-google-api-key`, a Gemini API key
+created with Create API key in Google AI Studio, with billing set up
+under Set up billing, and a Monthly spend cap under Spend, Edit spend
+cap. In a non-interactive shell, connecting is the user's own work in
+their own terminal: `facet secret set byok-google byok-google-api-key`,
+typed at a hidden prompt.
+
+The user confirms with `facet doctor generate --full`: it asks Google
+with a free models listing, generating nothing, and reports whether the
+key works, or which fix applies: a wrong or revoked key, missing billing,
+a rejected key, or a spend cap or quota reached.
+
+## Judging the result
+
+The dry run answers one entry with the rendered `prompt`, `model`,
+`size`, `images` count, `account` (`(not set)`, nothing is read),
+`warnings` and `cost` (`model`, `size`, `units`, `unit`, `amount`,
+`currency`, `basis` = `estimate`, `price_date`). Read the cost before
+confirming: each image bills.
+
+A real run answers the receipt's `image` object: provider `Google`, the
+model, size, state `generated`, the one file `image-1.png`, the same
+`cost` the dry run quoted, and `usage` as the response reports it (or
+none). `verify` checks the file exists beside the piece and that the
+model, size and cost match the inputs; a cost that claims to be
+provider-reported is refused, since the price table is an estimate.
+
+## Pitfalls
+
+- **Local first.** The local image stays the default; this package is
+  explicit per call, never a silent fallback.
+- **The key never lands in the repo.** It travels only in the runner's
+  own HTTPS `x-goog-api-key` header; anything that quotes it back is a bug.
+- **A timeout may still bill.** When a generation times out or the
+  connection drops after the request was sent, the error says it may
+  have been charged. The package does not retry on its own.

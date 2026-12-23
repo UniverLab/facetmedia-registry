@@ -208,6 +208,10 @@ name = "byok-openai"
 experimental = true
 
 [[packages]]
+name = "byok-google"
+experimental = true
+
+[[packages]]
 name = "byok-tts"
 
 [[packages]]

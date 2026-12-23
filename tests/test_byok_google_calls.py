@@ -1,0 +1,336 @@
+"""The byok-google network path: run, the key placement, timeouts and the doctor.
+
+Every call goes through the fake HTTP layer in ``byok_google_support``: the
+tests inspect the requests it recorded, and no test reaches the network or
+needs a real key.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import urllib.error
+from pathlib import Path
+from typing import Any
+
+import pytest
+from byok_google_support import (
+    CALLS,
+    GENERATE_URL,
+    KEY,
+    MAY_BE_CHARGED,
+    MODELS_URL,
+    PNG,
+    RUNNER,
+    SECRET_ENV,
+    SECRET_NAME,
+    Wire,
+    headers_of,
+    http_error,
+    image_body,
+    request_for,
+)
+
+PRICES: dict[str, dict[str, float]] = {
+    "gemini-nano-banana-3": {"1K": 0.0336, "2K": 0.0504, "4K": 0.113, "8K": 0.3402},
+    "gemini-nano-banana-2.1": {"1K": 0.0336, "2K": 0.0504, "4K": 0.113},
+    "gemini-3.1-flash-lite-image": {"1K": 0.0336},
+    "gemini-3.1-flash-image": {"0.5K": 0.045, "1K": 0.067, "2K": 0.101, "4K": 0.151},
+}
+#: The seconds a generation and the key check may take, as the runner sets them.
+GENERATE_SECONDS = 300
+CHECK_SECONDS = 30
+#: The receipt file the run saves beside the piece.
+IMAGE_FILE = "image-1.png"
+
+
+@pytest.fixture
+def wire(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    """The only network path: every test that needs HTTP asks for this."""
+    fake = Wire()
+    monkeypatch.setattr(RUNNER.urllib.request, "urlopen", fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(SECRET_ENV, raising=False)
+    CALLS.clear()
+
+
+@pytest.fixture
+def stored_key(monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    return KEY
+
+
+def _run(tmp_path: Path, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
+    given = inputs or {"prompt": "A workbench vice, three-quarter view."}
+    return RUNNER.run(request_for(tmp_path, "run", given))
+
+
+def _sent_body(wire: Wire) -> dict[str, Any]:
+    data = wire.requests[0].data
+    return json.loads(data.decode("utf-8"))
+
+
+# The success path: one call, one image, the receipt split.
+
+
+def test_run_saves_the_image_and_answers_the_receipt(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = image_body(PNG)
+    out = _run(tmp_path)
+    assert (tmp_path / IMAGE_FILE).read_bytes() == PNG
+    image = out["image"]
+    assert image["provider"] == "Google"
+    assert image["model"] == "gemini-nano-banana-3"
+    assert image["size"] == "1K"
+    assert image["state"] == "generated"
+    assert image["files"] == [IMAGE_FILE]
+    assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.1.0"}
+
+
+def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = image_body(PNG)
+    image = _run(tmp_path)["image"]
+    assert image["cost"]["basis"] == "estimate"
+    assert image["usage"] == {"total_tokens": 42}
+
+
+def test_run_records_no_usage_when_the_vendor_reports_none(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = json.dumps(
+        {"steps": [{"output_image": {"data": base64.b64encode(PNG).decode()}}]}
+    ).encode()
+    assert _run(tmp_path)["image"]["usage"] is None
+
+
+def test_run_finds_the_image_however_deep_the_answer_nests(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    encoded = base64.b64encode(PNG).decode()
+    wire.reply = json.dumps({"a": [{"b": {"c": [{"output_image": {"data": encoded}}]}}]}).encode()
+    _run(tmp_path)
+    assert (tmp_path / IMAGE_FILE).read_bytes() == PNG
+
+
+# The key: only in the x-goog-api-key header, never in the URL, body or receipt.
+
+
+def test_run_sends_the_key_in_its_own_header_only(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = image_body()
+    out = _run(tmp_path)
+    request = wire.requests[0]
+    headers = headers_of(request)
+    assert headers["x-goog-api-key"] == KEY
+    assert "authorization" not in headers
+    assert request.full_url == GENERATE_URL
+    assert KEY not in request.full_url
+    assert KEY.encode() not in request.data
+    assert KEY not in json.dumps(out)
+
+
+def test_run_sends_the_api_revision_and_the_json_type(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = image_body()
+    _run(tmp_path)
+    headers = headers_of(wire.requests[0])
+    assert headers["api-revision"] == "2026-05-20"
+    assert headers["content-type"] == "application/json"
+    assert wire.requests[0].get_method() == "POST"
+
+
+def test_run_sends_the_interactions_body_with_the_image_format(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = image_body()
+    _run(tmp_path, {"prompt": "A vice.", "model": "gemini-3.1-flash-image", "size": "2K"})
+    assert _sent_body(wire) == {
+        "model": "gemini-3.1-flash-image",
+        "input": [{"type": "text", "text": "A vice."}],
+        "response_format": {"type": "image", "mime_type": "image/png", "image_size": "2K"},
+    }
+
+
+# Quoting per model and size: the request and the receipt carry the chosen pair.
+
+
+@pytest.mark.parametrize(
+    ("model", "size", "amount"),
+    [(model, size, price) for model, sizes in PRICES.items() for size, price in sizes.items()],
+)
+def test_run_sends_and_quotes_each_model_and_size(
+    tmp_path: Path, wire: Wire, stored_key: str, model: str, size: str, amount: float
+) -> None:
+    wire.reply = image_body()
+    image = _run(tmp_path, {"prompt": "A vice.", "model": model, "size": size})["image"]
+    body = _sent_body(wire)
+    assert body["model"] == model
+    assert body["response_format"]["image_size"] == size
+    assert image["cost"]["model"] == model
+    assert image["cost"]["size"] == size
+    assert image["cost"]["amount"] == amount
+
+
+@pytest.mark.parametrize(
+    ("model", "size"),
+    [("gemini-3.1-flash-image", "8K"), ("gemini-3.1-flash-lite-image", "4K")],
+)
+def test_run_refuses_a_size_the_model_lacks_before_any_call(
+    tmp_path: Path, wire: Wire, stored_key: str, model: str, size: str
+) -> None:
+    with pytest.raises(ValueError, match="does not render"):
+        _run(tmp_path, {"prompt": "A vice.", "model": model, "size": size})
+    assert wire.requests == []
+
+
+def test_run_fails_closed_without_the_key(tmp_path: Path, wire: Wire) -> None:
+    with pytest.raises(ValueError, match="run facet auth login byok-google"):
+        _run(tmp_path)
+    assert wire.requests == []
+
+
+# Timeouts and failures: every call has a timeout, and a dropped call is never retried.
+
+
+def test_run_gives_the_generation_a_timeout(tmp_path: Path, wire: Wire, stored_key: str) -> None:
+    wire.reply = image_body()
+    _run(tmp_path)
+    assert wire.timeouts == [GENERATE_SECONDS]
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("timed out"), OSError("connection reset")])
+def test_run_says_a_dropped_call_may_have_been_charged_and_is_not_retried(
+    tmp_path: Path, wire: Wire, stored_key: str, failure: BaseException
+) -> None:
+    wire.reply = failure
+    with pytest.raises(ValueError, match=MAY_BE_CHARGED) as caught:
+        _run(tmp_path)
+    assert "does not retry" in str(caught.value)
+    assert len(wire.requests) == 1
+    assert not (tmp_path / IMAGE_FILE).exists()
+
+
+def test_run_reports_an_http_refusal_by_status_only(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = http_error(GENERATE_URL, 500, b'{"error": "internal secret text"}')
+    with pytest.raises(ValueError, match="Google answered HTTP 500") as caught:
+        _run(tmp_path)
+    assert "internal secret text" not in str(caught.value)
+    assert len(wire.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "fragment"),
+    [
+        (b'{"steps": []}', "no image"),
+        (b"<html>not json</html>", "no JSON"),
+        (b'{"steps": [{"output_image": {"data": "!!not-base64!!"}}]}', "no image"),
+    ],
+)
+def test_run_refuses_an_answer_without_an_image(
+    tmp_path: Path, wire: Wire, stored_key: str, answer: bytes, fragment: str
+) -> None:
+    wire.reply = answer
+    with pytest.raises(ValueError, match=fragment):
+        _run(tmp_path)
+    assert not (tmp_path / IMAGE_FILE).exists()
+
+
+# The doctor: quick checks the stored key without reading it; full asks Google for free.
+
+
+def _doctor(tmp_path: Path, depth: str) -> dict[str, Any]:
+    return RUNNER.doctor(request_for(tmp_path, "doctor", {}, depth=depth))
+
+
+def _check(out: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(item for item in out["checks"] if item["name"] == name)
+
+
+def test_doctor_quick_names_the_missing_key_without_reading_it(tmp_path: Path, wire: Wire) -> None:
+    out = _doctor(tmp_path, "quick")
+    secret = _check(out, SECRET_NAME)
+    assert secret["ok"] is False
+    assert "run facet auth login byok-google" in secret["fix"]
+    assert CALLS == []
+    assert wire.requests == []
+
+
+def test_doctor_full_says_the_key_works_and_sends_only_the_key_header(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = b"{}"
+    out = _doctor(tmp_path, "full")
+    session = _check(out, "session")
+    assert session["ok"] is True
+    assert "works" in session["detail"]
+    assert session["fix"] == ""
+    request = wire.requests[0]
+    assert request.full_url == MODELS_URL
+    assert request.get_method() == "GET"
+    assert headers_of(request) == {"x-goog-api-key": KEY}
+    assert KEY not in request.full_url
+    assert wire.timeouts == [CHECK_SECONDS]
+    assert KEY not in json.dumps(out)
+
+
+@pytest.mark.parametrize(
+    ("code", "body", "detail", "fix"),
+    [
+        (400, b"{}", "wrong or revoked", "Create API key"),
+        (401, b"{}", "wrong or revoked", "Create API key"),
+        (
+            403,
+            b'{"error": {"message": "Billing account not found"}}',
+            "billing is missing",
+            "Set up billing",
+        ),
+        (403, b'{"error": {"message": "API not enabled"}}', "rejected", "unrestricted standard"),
+        (429, b"{}", "spend cap or the quota", "Monthly spend cap"),
+    ],
+)
+def test_doctor_full_names_each_refusal_and_its_fix(
+    tmp_path: Path,
+    wire: Wire,
+    stored_key: str,
+    code: int,
+    body: bytes,
+    detail: str,
+    fix: str,
+) -> None:
+    wire.reply = http_error(MODELS_URL, code, body)
+    session = _check(_doctor(tmp_path, "full"), "session")
+    assert session["ok"] is False
+    assert detail in session["detail"]
+    assert fix in session["fix"]
+    assert "Billing account not found" not in json.dumps(session)
+
+
+def test_doctor_full_names_an_unexpected_status_and_never_prints_its_body(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = http_error(MODELS_URL, 500, b"secret server detail")
+    session = _check(_doctor(tmp_path, "full"), "session")
+    assert session["detail"] == "Google answered HTTP 500"
+    assert "secret server detail" not in json.dumps(session)
+
+
+def test_doctor_full_says_when_google_cannot_be_reached(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    wire.reply = urllib.error.URLError("no route")
+    session = _check(_doctor(tmp_path, "full"), "session")
+    assert session["ok"] is False
+    assert session["detail"] == "could not reach Google"
+    assert wire.timeouts == [CHECK_SECONDS]

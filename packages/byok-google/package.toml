@@ -1,0 +1,62 @@
+name = "byok-google"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Google"
+tool_name = "BYOK Google"
+description = "Paid image generation with your own Google Gemini key: experimental, explicit per call, local models stay the default."
+facet = "image"
+experimental = true
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "adapter (no vendor SDK; stdlib HTTPS only)"
+spdx = "MIT"
+
+[[secrets]]
+name = "byok-google-api-key"
+description = "Your own Google Gemini API key, billed to your Google account per image; it never lives in the repo"
+required = true
+obtain = "Open Google AI Studio and use Create API key (new keys are authorization keys; unrestricted standard ones are rejected). Set up billing under Set up billing (prepaid, 5 USD minimum; at zero all keys stop). Set Monthly spend cap under Spend, Edit spend cap (experimental; can overrun ~10 minutes)."
+link = "https://aistudio.google.com/apikey"
+
+[capabilities.generate]
+summary = "Generate still images with a paid Gemini image model on your own key, with the cost stated before anything is spent."
+kind = "image"
+
+[capabilities.generate.i18n.es]
+summary = "Genera imágenes fijas con un modelo de imagen de pago de Gemini usando tu propia clave, con el coste declarado antes de gastar nada."
+
+[capabilities.generate.inputs.prompt]
+type = "string"
+required = true
+description = "What the image shows: one concrete scene."
+
+[capabilities.generate.inputs.model]
+type = "enum"
+values = ["gemini-nano-banana-3", "gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image", "gemini-3.1-flash-image"]
+default = "gemini-nano-banana-3"
+description = "The paid model that renders the image; prices are in prices.toml."
+
+[capabilities.generate.inputs.size]
+type = "enum"
+values = ["0.5K", "1K", "2K", "4K", "8K"]
+default = "1K"
+description = "The image size; each model offers only some sizes, and the quote follows the size."
+
+[capabilities.generate.preview]
+viewer = "image"
