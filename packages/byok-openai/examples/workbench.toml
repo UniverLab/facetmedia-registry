@@ -1,9 +1,10 @@
 # A paid still: the workbench vice in soft daylight.
 # Dry-run only: facet run workbench.toml --dry-run sends nothing and quotes the cost.
-capability = "byok-image.generate"
+capability = "byok-openai.generate"
 
 [inputs]
 prompt = "A workbench vice in cast aluminium, three-quarter view, soft daylight."
-model = "gpt-image-1"
+model = "gpt-image-2.5-flare"
+quality = "medium"
 size = "1024x1024"
 n = 1

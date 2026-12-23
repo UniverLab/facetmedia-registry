@@ -1,0 +1,24 @@
+# byok-openai
+
+> **Experimental.** This package is marked experimental until its owner has
+> tested it with a real OpenAI key. Local models stay the default.
+
+Paid stills with your own OpenAI key: `facet run byok-openai.generate`
+renders one to four stills with a GPT Image model on the key you store.
+The paid tier is billed to your own OpenAI account, not to facet. The
+cost is quoted before anything is spent.
+
+| Model | Default | Quality (default `medium`) | 1024x1024 | 1024x1536 or 1536x1024 |
+| --- | --- | --- | --- | --- |
+| `gpt-image-2.5-flare` | yes | low / medium / high / xhigh / max | 0.00588 / 0.01317 / 0.05268 / 0.09366 / 0.21072 USD | 0.00474 / 0.01029 / 0.04116 / 0.07377 / 0.16464 USD |
+| `gpt-image-2.5-sunburst` | no | same as above | same as above | same as above |
+
+Prices are per image, read 2026-12-23 from the OpenAI image guide
+(Calculating costs). Token rates (text input 5, image input 8, output
+30 USD per million) are read the same day from the OpenAI pricing page
+and billed on top; the receipt reports the token usage the response
+states. The price table is `prices.toml`.
+
+Setup: `facet auth login byok-openai` stores `byok-openai-api-key`.
+`facet doctor generate --full` checks the key with a free models
+listing and says whether it works, or what to fix.
