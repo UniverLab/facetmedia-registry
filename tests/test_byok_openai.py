@@ -226,7 +226,7 @@ def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.4.0"
+    assert MANIFEST["version"] == "0.4.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -945,3 +945,48 @@ def test_each_page_names_the_saved_raw_answer_for_a_paid_unreadable_answer(text:
     body = " ".join(text().split())
     assert "raw-answer.json" in body
     assert "probably charged" in body
+
+
+UNREADABLE_RECORDS = [
+    b'{"provenance": SECRET-MARKER',
+    b"[1,2]",
+    b'"SECRET-MARKER"',
+    b'{"provenance":[]}',
+    b'{"provenance":{"params":"SECRET-MARKER"}}',
+    b'{"provenance":{"params":{"prompt":5}}}',
+    b"\xff\xfe{SECRET-MARKER",
+    b"[" * 100000,
+]
+
+
+def _assert_preview_opens_empty(tmp_path: Path, out: dict[str, Any], name: str) -> None:
+    preview_file = tmp_path / (name + ".preview.json")
+    assert preview_file.is_file()
+    assert out["assets"] == [{"file": name, "preview": name + ".preview.json", "images": []}]
+    text = preview_file.read_bytes().decode("utf-8")
+    assert json.loads(text)["prompt"] == ""
+    assert "SECRET-MARKER" not in text
+
+
+@pytest.mark.parametrize("record", UNREADABLE_RECORDS, ids=[f"case-{i}" for i in range(8)])
+def test_preview_opens_with_an_empty_prompt_when_the_record_is_unreadable(
+    tmp_path: Path, record: bytes
+) -> None:
+    (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024))
+    (tmp_path / "still-1.png.facet.json").write_bytes(record)
+    out = RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(n=1), ["still-1.png"]))
+    _assert_preview_opens_empty(tmp_path, out, "still-1.png")
+
+
+def test_preview_opens_with_an_empty_prompt_when_the_record_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "still-1.png").write_bytes(_png_header(1024, 1024))
+    _write_record(tmp_path, "still-1.png", "SECRET-MARKER a vice on the bench.")
+
+    def unreadable(self: Path, *args: Any, **kwargs: Any) -> str:
+        raise OSError("SECRET-MARKER unreadable")
+
+    monkeypatch.setattr(Path, "read_text", unreadable)
+    out = RUNNER.preview(_asset_request(tmp_path, "preview", _inputs(n=1), ["still-1.png"]))
+    _assert_preview_opens_empty(tmp_path, out, "still-1.png")
