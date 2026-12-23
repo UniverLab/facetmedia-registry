@@ -75,7 +75,7 @@ byok-google-api-key` yourself in your own terminal).
 Sign-in steps, in order: open Google AI Studio and use Create API key
 (new keys are authorization keys; an unrestricted standard key is
 rejected); set up billing under Set up billing (a prepaid balance with a
-5 USD minimum; when the balance reaches zero, all keys on the account
+minimum of about 5 USD; when the balance reaches zero, all keys on the account
 stop); set a Monthly spend cap under Spend, Edit spend cap (an
 experimental per-project cap that can overrun for about ten minutes).
 Sources: the Google Gemini API key and billing pages, read 2026-12-23.
