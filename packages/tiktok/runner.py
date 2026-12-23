@@ -59,6 +59,19 @@ DOMAIN_WARNING = (
     "photo URLs must ride a domain the TikTok app verified, "
     "over https with no redirect, or TikTok refuses the upload"
 )
+#: The photo draft's title limit, in UTF-16 code units as TikTok counts it.
+TITLE_LIMIT = 90
+#: The photo draft's description limit, in UTF-16 code units.
+DESCRIPTION_LIMIT = 4000
+#: The pending-draft cap TikTok enforces, named in the dry run's warnings.
+PENDING_LIMIT_WARNING = "TikTok allows 5 pending drafts per 24 hours"
+#: The answer TikTok gives when the account is at the pending-draft cap.
+PENDING_REFUSAL = "spam_risk_too_many_pending_share"
+#: What a video draft drops: the person sets these in the app.
+VIDEO_DROP_WARNING = (
+    "the caption, cover, AI-generated label and comment settings do not travel "
+    "in a draft: set them in TikTok when you finish the post"
+)
 #: Backoff delays (seconds) between status polls while TikTok processes a draft.
 POLL_DELAYS_S = (2, 4, 8, 16)
 #: Steady polling delay (seconds) after the initial backoff steps.
@@ -119,6 +132,64 @@ def _photo_urls(inputs: Mapping[str, Any]) -> list[str] | None:
             raise ValueError(f"photos[{position}]: the URL must use https")
         urls.append(url)
     return urls
+
+
+def _utf16_len(text: str) -> int:
+    """The length of ``text`` in UTF-16 code units, which TikTok counts."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _text_field(inputs: Mapping[str, Any], name: str) -> str:
+    """One optional text input; an absent one is empty."""
+    value = inputs.get(name)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"the piece's {name} is not text")
+    return value
+
+
+def _within(name: str, text: str, limit: int) -> None:
+    """Refuse a field that TikTok's limit would reject."""
+    length = _utf16_len(text)
+    if length > limit:
+        raise ValueError(
+            f"the piece's {name} is {length} UTF-16 units, over TikTok's {limit} limit"
+        )
+
+
+def _photo_info(inputs: Mapping[str, Any]) -> tuple[str, str]:
+    """The photo draft's title and description, each inside TikTok's limit.
+
+    The description falls back to the caption, so a piece that carries
+    only a caption still sends it with the upload.
+    """
+    title = _text_field(inputs, "title")
+    description = _text_field(inputs, "description") or _caption(inputs)
+    _within("title", title, TITLE_LIMIT)
+    _within("description", description, DESCRIPTION_LIMIT)
+    return title, description
+
+
+def _post_warnings(kind: str, inputs: Mapping[str, Any]) -> list[str]:
+    """What the draft carries and what the person still sets, plus the pending cap."""
+    if kind == "video":
+        return [VIDEO_DROP_WARNING, PENDING_LIMIT_WARNING]
+    title, description = _photo_info(inputs)
+    sent = " and ".join(
+        name for name, value in (("title", title), ("description", description)) if value
+    )
+    return [f"{sent} travel with the upload; set the rest in the app", PENDING_LIMIT_WARNING]
+
+
+def _refusal(exc: TikTokError, what: str) -> ValueError:
+    """TikTok's refusal as a plain error; the pending-draft cap names its fix."""
+    if PENDING_REFUSAL in str(exc):
+        return ValueError(
+            "TikTok refused: the account already has 5 pending drafts per 24 hours; "
+            "finish or delete drafts in the TikTok app, then retry later"
+        )
+    return ValueError(f"{what}: {exc}")
 
 
 def _kind(video: Path | None, urls: list[str] | None) -> str:
@@ -279,19 +350,18 @@ def dry_run(req: Request) -> dict[str, Any]:
     video = _resolve_video(req, inputs)
     urls = _photo_urls(inputs)
     kind = _kind(video, urls)
-    post_warnings: list[str] = []
     if kind == "video":
         assert video is not None
-        media, post_warnings = _dry_run_video(video)
+        media, media_warnings = _dry_run_video(video)
     else:
         assert urls is not None
-        media = list(urls)
-        post_warnings = [DOMAIN_WARNING]
+        _photo_info(inputs)
+        media, media_warnings = list(urls), [DOMAIN_WARNING]
     rendered = {
         "text": caption,
         "account": UNREAD_ACCOUNT,
         "media": media,
-        "warnings": post_warnings,
+        "warnings": [*media_warnings, *_post_warnings(kind, inputs)],
         "cost": None,
     }
     group = [
@@ -327,7 +397,7 @@ def _send_video(access: str, path: Path) -> str:
     try:
         publish_id, upload_url = tiktok_client.init_video_upload(access, size, chunk_size, count)
     except TikTokError as exc:
-        raise ValueError(f"the upload init failed: {exc}") from exc
+        raise _refusal(exc, "the upload init failed") from exc
     try:
         with open(path, "rb") as handle:
             for index in range(count):
@@ -345,43 +415,45 @@ def _send_video(access: str, path: Path) -> str:
     return publish_id
 
 
-def _send_photos(access: str, urls: list[str]) -> str:
-    """Start the photo upload by URL and answer its publish id.
+def _send_photos(access: str, urls: list[str], title: str, description: str) -> str:
+    """Start the photo upload by URL with its title and description; answer the publish id.
 
     TikTok downloads the photos itself, so a URL it refuses fails here,
     before anything lands in the inbox.
     """
     try:
-        return tiktok_client.init_photo_upload(access, urls)
+        return tiktok_client.init_photo_upload(access, urls, title=title, description=description)
     except TikTokError as exc:
-        raise ValueError(f"the photo upload failed: {exc}") from exc
+        raise _refusal(exc, "the photo upload failed") from exc
 
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
     inputs = _inputs(req)
-    _caption(inputs)
+    caption = _caption(inputs)
     video = _resolve_video(req, inputs)
     urls = _photo_urls(inputs)
     kind = _kind(video, urls)
     if kind == "video":
         assert video is not None
         _check_video(video)
+    title, description = _photo_info(inputs) if kind == "photos" else ("", "")
     handle, access = _account()
     if kind == "video":
         assert video is not None
         publish_id = _send_video(access, video)
     else:
         assert urls is not None
-        publish_id = _send_photos(access, urls)
+        publish_id = _send_photos(access, urls, title, description)
     return {
         "tool": _tool(),
         "post": {
             "network": NETWORK,
             "account": handle,
             "state": "draft",
-            "posts": [{"id": publish_id, "url": _profile_url(handle)}],
+            "posts": [{"id": publish_id, "url": _profile_url(handle), "text": caption}],
             "cost": None,
+            "warnings": _post_warnings(kind, inputs),
         },
     }
 

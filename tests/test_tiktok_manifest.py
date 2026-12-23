@@ -125,6 +125,17 @@ def test_the_inputs_take_a_caption_and_exactly_one_media() -> None:
     assert INPUTS["photos"]["items"]["url"]["required"] is True
 
 
+def test_the_inputs_take_an_optional_photo_title_and_description() -> None:
+    for name in ("title", "description"):
+        assert INPUTS[name]["type"] == "string"
+        assert INPUTS[name].get("required", False) is not True
+    assert (
+        "video" in INPUTS["title"]["description"].lower()
+        or "photo" in INPUTS["title"]["description"].lower()
+    )
+    assert "caption" in INPUTS["description"]["description"].lower()
+
+
 def test_the_root_readme_lists_tiktok_under_the_publish_facet() -> None:
     assert "| publish | tiktok |" in (ROOT / "README.md").read_text(encoding="utf-8")
 

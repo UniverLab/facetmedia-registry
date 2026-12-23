@@ -334,13 +334,21 @@ def upload_chunk(
     raise TikTokError(upload_url, status, "the chunk upload was refused")
 
 
-def init_photo_upload(access_token: str, photo_urls: list[str]) -> str:
-    """Start the inbox photo upload by URL; answer the publish id."""
+def _photo_post_info(title: str, description: str) -> dict[str, str]:
+    """The photo's post info: only the non-empty fields TikTok is sent."""
+    fields = {"title": title, "description": description}
+    return {key: value for key, value in fields.items() if value}
+
+
+def init_photo_upload(
+    access_token: str, photo_urls: list[str], title: str = "", description: str = ""
+) -> str:
+    """Start the inbox photo upload by URL, with title and description; answer the publish id."""
     data = _call(
         "POST",
         PHOTO_INIT,
         {
-            "post_info": {},
+            "post_info": _photo_post_info(title, description),
             "source_info": {
                 "source": "PULL_FROM_URL",
                 "photo_cover_index": 0,

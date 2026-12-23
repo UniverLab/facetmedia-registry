@@ -116,6 +116,7 @@ class FakeTikTok:
         self.inits: list[dict[str, Any]] = []
         self.chunks: list[dict[str, Any]] = []
         self.photo_inits: list[list[str]] = []
+        self.photo_info: list[dict[str, str]] = []
         self.statuses: dict[str, tuple[str, str]] = {}
         self.refreshed: list[tuple[str, str, str]] = []
         self.counter = 0
@@ -156,13 +157,16 @@ class FakeTikTok:
         )
         return last + 1 >= total
 
-    def init_photo_upload(self, token: str, urls: list[str]) -> str:
+    def init_photo_upload(
+        self, token: str, urls: list[str], title: str = "", description: str = ""
+    ) -> str:
         self._check(token)
         if self.photo_error is not None:
             raise self.photo_error
         self.counter += 1
         publish_id = f"p_inbox_url~v2.{self.counter}"
         self.photo_inits.append(list(urls))
+        self.photo_info.append({"title": title, "description": description})
         return publish_id
 
     def publish_status(self, token: str, publish_id: str) -> tuple[str, str]:
@@ -232,7 +236,13 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     assert post["network"] == "tiktok"
     assert post["account"] == "@lab"
     assert post["state"] == "draft"
-    assert post["posts"] == [{"id": "v_inbox_file~v2.1", "url": "https://www.tiktok.com/@lab"}]
+    assert post["posts"] == [
+        {
+            "id": "v_inbox_file~v2.1",
+            "url": "https://www.tiktok.com/@lab",
+            "text": "La escuadra del laboratorio. #taller",
+        }
+    ]
     assert post["cost"] is None
     assert len(fake.inits) == 1
     assert fake.inits[0] == {"size": 64, "chunk_size": 64, "chunks": 1}
@@ -252,7 +262,13 @@ def test_run_video_falls_back_to_user_info_on_scope_miss(
     assert post["network"] == "tiktok"
     assert post["account"] == "Laboratorio"
     assert post["state"] == "draft"
-    assert post["posts"] == [{"id": "v_inbox_file~v2.1", "url": "https://www.tiktok.com/"}]
+    assert post["posts"] == [
+        {
+            "id": "v_inbox_file~v2.1",
+            "url": "https://www.tiktok.com/",
+            "text": "La escuadra del laboratorio. #taller",
+        }
+    ]
     assert fake.refreshed == []
 
 
@@ -287,6 +303,79 @@ def test_run_photo_inits_by_url_and_skips_chunks(files: dict[str, Path], fake: F
     assert post["posts"][0]["url"] == "https://www.tiktok.com/@lab"
     assert fake.photo_inits == [urls]
     assert fake.inits == [] and fake.chunks == []
+    assert post["posts"][0]["text"] == "La escuadra."
+    assert fake.photo_info == [{"title": "", "description": "La escuadra."}]
+
+
+def test_run_photo_sends_title_and_description_with_the_upload(
+    files: dict[str, Path], fake: FakeTikTok
+) -> None:
+    req = _req(
+        "run",
+        files,
+        {
+            "inputs": {
+                "caption": "La escuadra.",
+                "title": "Taller de primavera",
+                "description": "La escuadra, paso a paso.",
+                "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+            }
+        },
+    )
+    result = RUNNER.runner._verbs["run"](req)
+    assert fake.photo_info == [
+        {"title": "Taller de primavera", "description": "La escuadra, paso a paso."}
+    ]
+    assert result["post"]["posts"][0]["text"] == "La escuadra."
+    assert set(result) == {"tool", "post"}
+    assert any("title and description travel" in note for note in result["post"]["warnings"])
+    assert any("5 pending drafts per 24 hours" in note for note in result["post"]["warnings"])
+
+
+def test_run_video_result_says_what_a_draft_drops(files: dict[str, Path], fake: FakeTikTok) -> None:
+    result = RUNNER.runner._verbs["run"](_req("run", files))
+    assert set(result) == {"tool", "post"}
+    notes = " ".join(result["post"]["warnings"])
+    assert "do not travel in a draft" in notes
+    for dropped in ("caption", "cover", "AI-generated label", "comment settings"):
+        assert dropped in notes
+    assert "5 pending drafts per 24 hours" in notes
+    receipt = json.loads(json.dumps(result["post"]))
+    assert " ".join(receipt["warnings"]) == notes
+    assert receipt["posts"][0]["text"] == "La escuadra del laboratorio. #taller"
+
+
+def test_run_video_refuses_the_pending_draft_cap_in_plain_words(
+    files: dict[str, Path], fake: FakeTikTok
+) -> None:
+    fake.init_error = TikTokError(
+        "inbox/video/init", 403, "spam_risk_too_many_pending_share: too many"
+    )
+    with pytest.raises(ValueError, match="5 pending drafts per 24 hours") as caught:
+        RUNNER.runner._verbs["run"](_req("run", files))
+    assert "delete drafts in the TikTok app" in str(caught.value)
+    assert "spam_risk" not in str(caught.value)
+
+
+def test_run_photo_refuses_the_pending_draft_cap_in_plain_words(
+    files: dict[str, Path], fake: FakeTikTok
+) -> None:
+    fake.photo_error = TikTokError(
+        "content/init", 403, "spam_risk_too_many_pending_share: too many"
+    )
+    req = _req(
+        "run",
+        files,
+        {
+            "inputs": {
+                "caption": "La escuadra.",
+                "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+            }
+        },
+    )
+    with pytest.raises(ValueError, match="5 pending drafts per 24 hours") as caught:
+        RUNNER.runner._verbs["run"](req)
+    assert "delete drafts in the TikTok app" in str(caught.value)
 
 
 def test_run_photo_refused_before_anything_lands(files: dict[str, Path], fake: FakeTikTok) -> None:

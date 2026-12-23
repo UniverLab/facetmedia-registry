@@ -145,8 +145,9 @@ def test_dry_run_video_names_caption_inbox_and_paste(files: dict[str, Path], off
     assert post["text"] == "La escuadra del laboratorio. #taller"
     assert post["account"] == "@not-read"
     assert post["media"] == [str(files["video"])]
-    assert post["warnings"] == []
     assert post["cost"] is None
+    assert any("do not travel in a draft" in note for note in post["warnings"])
+    assert any("5 pending drafts per 24 hours" in note for note in post["warnings"])
     group = " ".join(result["warnings"]).lower()
     assert "inbox" in group and "draft" in group
     assert "paste" in group and "caption" in group
@@ -249,3 +250,86 @@ def test_dryrun_with_secrets(
     assert post["media"] == [str(files["video"])]
     assert not any("is not set" in warning for warning in result["warnings"])
     assert any("no network call" in warning for warning in result["warnings"])
+
+
+def test_dry_run_video_names_what_a_draft_drops(files: dict[str, Path], offline: None) -> None:
+    result = RUNNER.runner._verbs["dry-run"](_req(files, _video_inputs(files)))
+    notes = " ".join(result["posts"][0]["warnings"])
+    for dropped in ("caption", "cover", "AI-generated label", "comment settings"):
+        assert dropped in notes
+    assert "set them in TikTok when you finish the post" in notes
+
+
+def test_dry_run_photo_states_title_and_description_travel(
+    files: dict[str, Path], offline: None
+) -> None:
+    inputs = {
+        "caption": "La escuadra.",
+        "title": "Taller de primavera",
+        "description": "La escuadra, paso a paso.",
+        "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+    }
+    notes = " ".join(RUNNER.runner._verbs["dry-run"](_req(files, inputs))["posts"][0]["warnings"])
+    assert "title and description travel with the upload" in notes
+    assert "set the rest in the app" in notes
+
+
+def test_dry_run_photo_description_defaults_to_the_caption(
+    files: dict[str, Path], offline: None
+) -> None:
+    inputs = {
+        "caption": "La escuadra, paso a paso.",
+        "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+    }
+    result = RUNNER.runner._verbs["dry-run"](_req(files, inputs))
+    assert RUNNER._photo_info(inputs) == ("", "La escuadra, paso a paso.")
+    notes = " ".join(result["posts"][0]["warnings"])
+    assert "description travel with the upload; set the rest in the app" in notes
+    assert "title" not in notes.split("travel")[0]
+    assert "5 pending drafts per 24 hours" in notes
+
+
+def test_dry_run_photo_refuses_a_title_over_the_limit(
+    files: dict[str, Path], offline: None
+) -> None:
+    inputs = {
+        "caption": "La escuadra.",
+        "title": "t" * (RUNNER.TITLE_LIMIT + 1),
+        "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+    }
+    with pytest.raises(ValueError, match=r"title is 91 UTF-16 units, over TikTok's 90 limit"):
+        RUNNER.runner._verbs["dry-run"](_req(files, inputs))
+
+
+def test_dry_run_photo_counts_title_in_utf16_units(files: dict[str, Path], offline: None) -> None:
+    emoji_title = "🎨" * (RUNNER.TITLE_LIMIT // 2)
+    inputs = {
+        "caption": "La escuadra.",
+        "title": emoji_title,
+        "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+    }
+    assert RUNNER._photo_info(inputs)[0] == emoji_title
+    with pytest.raises(ValueError, match="over TikTok's 90 limit"):
+        RUNNER._photo_info({**inputs, "title": emoji_title + "🎨"})
+
+
+def test_dry_run_photo_refuses_a_description_over_the_limit(
+    files: dict[str, Path], offline: None
+) -> None:
+    inputs = {
+        "caption": "La escuadra.",
+        "description": "d" * (RUNNER.DESCRIPTION_LIMIT + 1),
+        "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+    }
+    with pytest.raises(ValueError, match="description is 4001 UTF-16 units"):
+        RUNNER.runner._verbs["dry-run"](_req(files, inputs))
+
+
+def test_dry_run_refuses_a_non_text_title(files: dict[str, Path], offline: None) -> None:
+    inputs = {
+        "caption": "La escuadra.",
+        "title": 7,
+        "photos": [{"url": "https://fotos.univerlab.org/taller/e-1.jpg"}],
+    }
+    with pytest.raises(ValueError, match="title is not text"):
+        RUNNER.runner._verbs["dry-run"](_req(files, inputs))
