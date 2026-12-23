@@ -5,7 +5,7 @@
 > everywhere.
 
 User-facing notes for the `byok-openai` package (`facet = "image"`,
-provider `OpenAI`, version `0.2.0`): `byok-openai.generate` renders
+provider `OpenAI`, version `0.3.0`): `byok-openai.generate` renders
 stills with a GPT Image model on your own OpenAI key. The paid tier is
 billed to your own OpenAI account, not to facet. This package never
 replaces `comfy.still` and is explicit per call, never a silent fallback.

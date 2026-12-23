@@ -5,7 +5,7 @@
 > everywhere.
 
 User-facing notes for the `byok-google` package (`facet = "image"`,
-provider `Google`, version `0.1.0`): `byok-google.generate` renders images
+provider `Google`, version `0.2.0`): `byok-google.generate` renders images
 with a Gemini image model on your own Google key. The paid tier is billed
 to your own Google account, not to facet. This package never replaces
 `comfy.still` and is explicit per call, never a silent fallback.
