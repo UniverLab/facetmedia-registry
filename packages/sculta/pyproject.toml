@@ -1,0 +1,11 @@
+[project]
+name = "facet-sculta"
+version = "0.1.0"
+description = "Watertight 3D parts from Sculta-Pipe scripts with the pinned Sculta engine, checked by lint and STEP volume and bounding box."
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false

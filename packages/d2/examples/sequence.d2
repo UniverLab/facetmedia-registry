@@ -1,0 +1,10 @@
+layout: sequence
+
+shop: Shop
+bank: Bank
+
+shop -> bank: Authorize $40
+shop -- bank: 2 seconds
+bank -> shop: Approved {
+  style.stroke-dash: 3
+}

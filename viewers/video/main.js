@@ -4,13 +4,17 @@
    letterboxed on the slide black, a play/pause button, a scrub bar, the time
    and the frame number, with the keyboard stepping one frame and filling the
    screen. A GIF gets the animated image on the same stage, one line that says
-   what it is, and no scrub bar: it loops on its own. A file the browser cannot
-   play (a MOV with alpha, say) falls back to the preview's first image when it
-   lists one, and otherwise to the kind with a link to the file. The metrics sit
-   under the stage in Sometype Mono. */
+   what it is, and no scrub bar: it loops on its own. A «mark here» button keeps
+   the tapped second with a correction through the preview server's review
+   endpoint; the confirmed marks tick the strip under the scrub bar and list
+   their time and text, and tapping one seeks there and pauses. A file the
+   browser cannot play (a MOV with alpha, say) falls back to the preview's
+   first image when it lists one, and otherwise to the kind with a link to the
+   file. The metrics sit under the stage in Sometype Mono. */
 
 import { renderHeader } from "/kit/header.js";
 import { assetUrl, loadAsset } from "/kit/load.js";
+import { getToken, loadMarks, saveMark } from "/kit/review.js";
 
 const GIF_MIME = "image/gif";
 const FRAME_KEYS = { ",": -1, ".": 1 };
@@ -22,6 +26,7 @@ function main({ name, record, preview }) {
   const link = document.getElementById("asset-link");
   link.href = assetUrl(name);
   link.textContent = `open ${name}`;
+  getToken(record);
   if (record.mime === GIF_MIME) renderGif(name, record, preview);
   else renderClip(name, record, preview);
   fillStats(record, preview);
@@ -63,6 +68,7 @@ function renderClip(name, record, preview) {
     updateReadout(ui);
   });
   document.getElementById("play").addEventListener("click", () => togglePlay(ui));
+  wireMarks(clip, ui);
   clip.addEventListener("error", () => unplayable(name, record, preview));
   window.addEventListener("keydown", (event) => onClipKey(ui, event));
   updateReadout(ui);
@@ -146,6 +152,147 @@ function toggleFullscreen() {
   if (entered) entered.catch(() => {});
 }
 
+/* ---- the review marks ---- */
+
+/*: The confirmed marks, oldest first; one tick each on the strip under the
+   scrub bar, and one button each in the list. */
+let reviewMarks = [];
+
+/** The clip's length in seconds, live when the browser knows it. */
+function durationNow(ui) {
+  const live = ui.clip.duration;
+  if (Number.isFinite(live) && live > 0) return live;
+  return ui.duration;
+}
+
+/** One tick per confirmed mark, placed by its share of the clip. */
+function renderTicks(ui) {
+  const strip = document.getElementById("mark-ticks");
+  strip.replaceChildren();
+  const duration = durationNow(ui);
+  if (!(duration > 0)) return;
+  for (const mark of reviewMarks) {
+    const tick = document.createElement("span");
+    const share = Math.min(100, Math.max(0, (mark.t_s / duration) * 100));
+    tick.style.left = `${share}%`;
+    tick.title = `${clock(mark.t_s)} — ${mark.text}`;
+    strip.append(tick);
+  }
+}
+
+function markItem(mark, clip, ui) {
+  const item = document.createElement("li");
+  const tap = document.createElement("button");
+  tap.type = "button";
+  tap.setAttribute("data-t_s", String(mark.t_s));
+  tap.textContent = `${clock(mark.t_s)} — ${mark.text}`;
+  tap.addEventListener("click", () => {
+    clip.pause();
+    const duration = durationNow(ui);
+    clip.currentTime =
+      duration > 0 ? Math.min(Math.max(mark.t_s, 0), Math.max(0, duration - 0.05)) : Math.max(0, mark.t_s);
+  });
+  item.append(tap);
+  return item;
+}
+
+/** Show the confirmed marks under the scrub bar and in the list. */
+function renderMarks(marks, clip, ui) {
+  reviewMarks = [...marks].sort((a, b) => a.t_s - b.t_s);
+  const list = document.getElementById("mark-list");
+  list.replaceChildren(...reviewMarks.map((mark) => markItem(mark, clip, ui)));
+  list.hidden = reviewMarks.length === 0;
+  renderTicks(ui);
+}
+
+/** Say so on the note when the browser cannot seek this file, instead of
+    leaving a dead scrub bar; otherwise the note stays hidden. */
+function refreshSeekNote(ui) {
+  const note = document.getElementById("seek-note");
+  const live = ui.clip.duration;
+  const ranged = !ui.clip.seekable || ui.clip.seekable.length > 0;
+  if (Number.isFinite(live) && live > 0 && ranged) {
+    note.hidden = true;
+    note.textContent = "";
+    return;
+  }
+  note.hidden = false;
+  note.textContent =
+    "the browser cannot seek this file, so the scrub bar and the marks stay where they are.";
+}
+
+/** The tap keeps the second, the save keeps the words: a failed save says
+    why and never adds a mark the server did not confirm. */
+function wireMarks(clip, ui) {
+  const section = document.getElementById("marks");
+  const button = document.getElementById("mark-here");
+  const form = document.getElementById("mark-form");
+  const input = document.getElementById("comment");
+  const status = document.getElementById("mark-status");
+  let pending = null;
+  section.hidden = false;
+  loadMarks().then((result) => {
+    if (result.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!result.ok) {
+      status.textContent = `marks unavailable: ${result.error}`;
+      return;
+    }
+    renderMarks(result.marks, clip, ui);
+  });
+  clip.addEventListener("loadedmetadata", () => {
+    renderTicks(ui);
+    refreshSeekNote(ui);
+  });
+  button.addEventListener("click", () => {
+    clip.pause();
+    const at = Math.max(clip.currentTime ?? 0, 0);
+    const duration = durationNow(ui);
+    pending = duration > 0 ? Math.min(at, Math.max(0, duration)) : at;
+    form.hidden = false;
+    status.textContent = `mark at ${pending.toFixed(1)} s — write the correction, then save.`;
+    input.focus();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (text === "") {
+      status.textContent = "write the correction first.";
+      return;
+    }
+    if (pending === null) {
+      status.textContent = "tap mark here first.";
+      return;
+    }
+    const at = pending;
+    const result = await saveMark(at, text);
+    if (result.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!result.ok) {
+      status.textContent = `mark not saved: ${result.error}`;
+      return;
+    }
+    const fresh = await loadMarks();
+    if (fresh.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!fresh.ok) {
+      status.textContent = `marks unavailable: ${fresh.error}`;
+      return;
+    }
+    renderMarks(fresh.marks, clip, ui);
+    input.value = "";
+    form.hidden = true;
+    pending = null;
+    status.textContent = `mark saved at ${at.toFixed(1)} s.`;
+  });
+}
+
 /* ---- the file the browser cannot play ---- */
 
 function imageReference(reference) {
@@ -155,6 +302,8 @@ function imageReference(reference) {
 function unplayable(name, record, preview) {
   document.getElementById("clip").hidden = true;
   document.getElementById("clip-controls").hidden = true;
+  document.getElementById("marks").hidden = true;
+  document.getElementById("seek-note").hidden = true;
   document.getElementById("stage-caption").textContent = "the browser cannot play this file";
   const images = Array.isArray(preview.images) ? preview.images : [];
   const still = document.getElementById("still");

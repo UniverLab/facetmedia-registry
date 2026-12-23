@@ -1,0 +1,10 @@
+capability = "video-ops.highlights"
+
+[inputs]
+video = "fixture.mp4"
+transcript = "highlights.words.json"
+count = 3
+min-duration-s = 15.0
+max-duration-s = 60.0
+name = "fixture-highlights"
+crf = 23

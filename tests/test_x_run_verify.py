@@ -360,7 +360,7 @@ def test_run_sends_a_thread_of_replies_with_one_record_each(
     req = _request("run", tmp_path, {"inputs": _inputs(png), "out_dir": str(tmp_path)})
     result = RUNNER.runner._verbs["run"](req)
     post = result["post"]
-    assert result["tool"] == {"name": "X", "version": "0.2.4"}
+    assert result["tool"] == {"name": "X", "version": "0.3.0"}
     assert post["network"] == "x"
     assert post["account"] == "@lab"
     assert post["state"] == "published"
@@ -698,3 +698,13 @@ def test_doctor_full_reports_a_probe_that_fails_besides_unauthorized(
     assert checks["write"]["ok"] is False
     assert "server exploded" in checks["write"]["detail"]
     assert "facet auth login x" in checks["write"]["fix"]
+
+
+def test_run_refuses_without_secrets(
+    tmp_path: Path, png: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in SECRETS:
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    req = _request("run", tmp_path, {"inputs": _inputs(png), "out_dir": str(tmp_path)})
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](req)

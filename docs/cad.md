@@ -117,3 +117,26 @@ The bundled demo `packages/cad/examples/sheets-demo.toml` renders two sheets (`a
 - `verify` re-reads `<name>.obj` and fails naming the layer when the mesh is not closed (an edge is not shared by two faces), has a degenerate face, or — for a layer without `openings`/`window` levels — differs from area × height by more than 0.1 %; it also checks `<name>.mtl` materials against the OBJ and `<name>.json` volume totals. `<name>.json` carries `units`, `total_volume_m3`, `bbox_m`, `bounds_m`, `warnings` and per-layer polygon count, area, volume and bounds.
 
 The bundled demo `packages/cad/examples/extrude-demo.toml` extrudes the walls, door and window drawn by `packages/cad/examples/plan-layers.py`.
+
+## Sculta parts (`sculta.model`)
+
+`sculta.model` turns a Sculta-Pipe script (`script`, a `.pipe` file) into `<name>.step` (AP214 analytic B-rep, required), `<name>.glb`, `<name>.stl`, `<name>.obj` and `<name>.svg`, with `kind = "cad"` and `viewer = "cad"`. The pinned Sculta 0.4.7 engine (pure Rust, CPU only) evaluates the pipe once per artifact; every run lints first and refuses to ship lint errors or zero solids.
+
+- Inputs: `script` (path), `name` (`^[a-z0-9][a-z0-9-]*$`), optional `expect-volume-mm3` / `volume-rel-tol` (default 0.001), `expect-bbox-mm` (one `{x, y, z}` item) / `bbox-abs-tol-mm` (default 0.01), `expect-solids` (default 1). Units are millimetres.
+- `verify` re-runs lint plus the STEP scan and checks the AP214 marker with the expected solid count, volume and bounding box; the derived GLB, STL, OBJ and SVG must parse.
+- `preview` renders the quad 4-view PNG and the dimensioned SVG blueprint in milliseconds.
+- The engine resolves through `SCULTA_EXE`, then `PATH`; `facet pull sculta` installs the pinned per-platform binary, and `doctor` probes `sculta --version`.
+
+The bundled demo `packages/sculta/examples/bracket.toml` exports the bracket plate drawn by `packages/sculta/examples/bracket.pipe`.
+
+## Bob renders (`bob.render`, experimental)
+
+`bob.render` turns a Sculta-Pipe script (`script`, a `.pipe` file) into `<name>.png` (PBR path-traced still, required) and `<name>.gif` or `<name>.y4m` (light animation, required), with `kind = "cad"` and `viewer = "cad"`. The pinned Bob 0.1.0 engine (pure CPU path-tracing, no GPU) renders the pipe twice per run; every run lints first and refuses to ship lint errors or zero solids.
+
+- Bob is experimental and Linux x86_64 only: the piece must pass `experimental = true` (no default), and any other platform is refused even then. Every error names the experimental status.
+- Inputs: `script` (path), `name` (`^[a-z0-9][a-z0-9-]*$`), `experimental` (boolean, required), `frames` (default 24, 1–240), `format` (`gif` | `y4m`, default `gif`). Units are millimetres.
+- `verify` re-runs lint plus the geometric `--json` checks with no Blender import, then checks each container's magic (PNG, GIF, YUV4MPEG2).
+- `preview` shapes the still into the `cad` preview document.
+- The engine resolves through `BOB_EXE`, then `PATH`; `facet pull bob` (experimental) installs the pinned Linux x86_64 binary, and `doctor` probes the opt-in flag, the platform and `bob --version`.
+
+The bundled demo `packages/bob/examples/anim.toml` renders the bracket plate drawn by `packages/bob/examples/still.pipe`.

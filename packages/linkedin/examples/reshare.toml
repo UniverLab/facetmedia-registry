@@ -1,0 +1,8 @@
+# Reshare a post from the lab's LinkedIn organization account, with commentary.
+# Dry-run only: facet run reshare.toml --dry-run sends nothing and touches no network.
+capability = "linkedin.reshare"
+
+[inputs]
+author = "urn:li:organization:1234567"
+target = "urn:li:share:7123456789012345678"
+commentary = "Lo que sale del banco del laboratorio, compartido desde la página."

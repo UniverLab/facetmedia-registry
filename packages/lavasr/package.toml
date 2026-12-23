@@ -1,0 +1,121 @@
+name = "lavasr"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Yatharth Sharma (LavaSR v2)"
+tool_name = "LavaSR v2"
+description = "CPU-first vocal restoration and bandwidth super-resolution (8 to 48 kHz with optional denoise) via LavaSR v2"
+facet = "audio"
+uses = ["audiopreview"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[engine.source]
+repo = "https://github.com/ysharma3501/LavaSR.git"
+rev = "33ac040892519c1bb4aed7eb32e79af51cc29e2a"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 4
+disk_gb = 2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "LavaSR (repository LICENSE)"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "LavaSR (pyproject.toml classifier)"
+spdx = "MIT"
+
+[[licenses]]
+subject = "vocos"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[[licenses]]
+subject = "torch"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "torchaudio"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "librosa"
+spdx = "ISC"
+
+[[licenses]]
+subject = "FFmpeg (binary bundled in imageio-ffmpeg)"
+spdx = "GPL-3.0-or-later"
+
+[[models]]
+id = "lavasr-v2"
+hf_repo = "YatharthS/LavaSR"
+revision = "b98dc8be472da45ab7b6346ad7997e1dfeb5911d"
+bytes = 119844387
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/YatharthS/LavaSR"
+
+[capabilities.restore]
+summary = "Restore vocals and upsample 8-48 kHz audio to 48 kHz with optional denoise on CPU via LavaSR v2"
+kind = "audio"
+models = ["lavasr-v2"]
+
+[capabilities.restore.i18n.es]
+summary = "Restaura voces y escala audio de 8-48 kHz a 48 kHz con reducción de ruido opcional en CPU con LavaSR v2"
+
+[capabilities.restore.inputs.audio]
+type = "path"
+required = true
+description = "Source audio or video file; decoded with the bundled imageio-ffmpeg preserving source channels before restoration."
+
+[capabilities.restore.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.wav at 48 kHz and <name>.receipt.json."
+
+[capabilities.restore.inputs.input-sr]
+type = "integer"
+required = false
+min = 8000
+max = 48000
+description = "Assumed effective bandwidth sample rate of the source (8000-48000 Hz); defaults to the source rate clamped to 8000-48000."
+
+[capabilities.restore.inputs.denoise]
+type = "boolean"
+default = true
+description = "Run LavaSR v2's neural denoiser stage before 48 kHz bandwidth extension."
+
+[capabilities.restore.inputs.batch]
+type = "boolean"
+default = false
+description = "Process audio in 1.28 s batches via wav_to_1s_batches; trimmed back to the source duration."
+
+[capabilities.restore.preview]
+viewer = "audio"

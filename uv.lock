@@ -128,8 +128,8 @@ wheels = [
 
 [[package]]
 name = "facetmedia"
-version = "0.1.0b2"
-source = { git = "https://github.com/UniverLab/facetmedia?branch=feature%2Fpublish#159d22a3e0889d3c372b6afe0b8dd2196a1cff84" }
+version = "0.1.0b4"
+source = { git = "https://github.com/UniverLab/facetmedia?branch=main#3ebebd02cd0d4d222c02eb354cbd28901961e8fe" }
 dependencies = [
     { name = "packaging" },
     { name = "pynacl" },
@@ -163,7 +163,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "ezdxf", specifier = "==1.4.4" },
-    { name = "facetmedia", git = "https://github.com/UniverLab/facetmedia?branch=feature%2Fpublish" },
+    { name = "facetmedia", git = "https://github.com/UniverLab/facetmedia?branch=main" },
     { name = "imageio-ffmpeg", specifier = "==0.6.0" },
     { name = "numpy", specifier = "==2.5.4" },
     { name = "packaging", specifier = ">=26.3" },

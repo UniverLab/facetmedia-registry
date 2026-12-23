@@ -1,15 +1,23 @@
 name = "upscale"
-version = "0.1.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Xintao Wang · Real-ESRGAN ncnn Vulkan"
 tool_name = "Real-ESRGAN"
-description = "Deterministic 2x and 4x image super-resolution using the pinned realesrgan-ncnn-vulkan Linux release and Pillow"
+description = "Deterministic 2x and 4x image super-resolution using the pinned realesrgan-ncnn-vulkan Linux release and Pillow, plus SPAN, RealPLKSR and HAT through Spandrel when torch is installed; single-step video super-resolution with RelayVSR X2 via ComfyUI"
 facet = "image"
+uses = ["comfyclient"]
 
 [engine]
 type = "python-env"
 python = "3.12"
+
+[engine.server]
+repo = "https://github.com/comfyanonymous/ComfyUI.git"
+rev = "2f8943324e1eae89a5ee6c7db93602299246b5f1"
+requirements = "requirements.txt"
+launch = ["python", "main.py", "--listen", "127.0.0.1", "--port", "{{port}}", "--disable-pinned-memory"]
+health_url = "http://127.0.0.1:{{port}}/system_stats"
 
 [transport]
 type = "cli"
@@ -17,8 +25,8 @@ entry = "runner.py"
 
 [requirements]
 gpu = false
-ram_gb = 2
-disk_gb = 0.2
+ram_gb = 4
+disk_gb = 6
 exclusive = true
 platforms = ["linux"]
 
@@ -34,6 +42,22 @@ spdx = "BSD-3-Clause"
 subject = "pillow"
 spdx = "MIT-CMU"
 
+[[licenses]]
+subject = "spandrel"
+spdx = "MIT"
+
+[[licenses]]
+subject = "ComfyUI"
+spdx = "GPL-3.0-or-later"
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "RelayVSR"
+spdx = "Apache-2.0"
+
 [[models]]
 id = "realesrgan-ncnn-vulkan-20220424-ubuntu"
 url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
@@ -41,6 +65,26 @@ sha256 = "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
 bytes = 46931474
 path = "realesrgan-ncnn-vulkan-20220424-ubuntu/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
 spdx = "BSD-3-Clause"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "relayvsr-x2-unet"
+url = "https://huggingface.co/Comfy-Org/RelayVSR/resolve/202c35eb0a5bb64b7017d5a09ea9acea87b7a081/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors"
+sha256 = "240e75e0c17cf2845d559b25254a230ff7458f81449d7a8c5e7e3fb8275c7b3c"
+bytes = 5163295248
+path = "relayvsr-x2-unet/relayvsr_x2_lightx2v_int8_convrot.safetensors"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+
+[[models]]
+id = "relayvsr-x2-vae"
+url = "https://huggingface.co/Comfy-Org/RelayVSR/resolve/202c35eb0a5bb64b7017d5a09ea9acea87b7a081/vae/relayvsr_flash_vae_x2_fp32.safetensors"
+sha256 = "b5bb0339acb5b52545911ea29a51b4c5b805776a779222b5a14591571f42e21c"
+bytes = 127759464
+path = "relayvsr-x2-vae/relayvsr_flash_vae_x2_fp32.safetensors"
+spdx = "Apache-2.0"
 commercial_use = true
 requires_acceptance = false
 
@@ -70,9 +114,9 @@ description = "Upscale factor: 2x or 4x."
 
 [capabilities.enhance.inputs.model]
 type = "enum"
-values = ["realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3"]
+values = ["realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3", "span-x4", "realplksr-x4", "hat-x4"]
 default = "realesrgan-x4plus"
-description = "Real-ESRGAN model: realesrgan-x4plus (general photos), realesrgan-x4plus-anime (anime/illustrations), or realesr-animevideov3 (native 2x/4x)."
+description = "Model: realesrgan-x4plus (general photos), realesrgan-x4plus-anime (anime/illustrations), or realesr-animevideov3 (native 2x/4x) run on the ncnn binary; span-x4, realplksr-x4 or hat-x4 run through Spandrel (torch, CPU) and need its weights."
 
 [capabilities.enhance.inputs.format]
 type = "enum"
@@ -82,3 +126,36 @@ description = "Output image format: png, jpg, or webp."
 
 [capabilities.enhance.preview]
 viewer = "image"
+
+[capabilities.video]
+summary = "Single-step 2x video super-resolution with RelayVSR X2 (INT8) via ComfyUI"
+kind = "video"
+
+[capabilities.video.i18n.es]
+summary = "Superresolución de video 2x en un solo paso con RelayVSR X2 (INT8) vía ComfyUI"
+
+[capabilities.video.inputs.video]
+type = "path"
+required = true
+description = "Source video clip decodable by FFmpeg, resolved relative to the piece file."
+
+[capabilities.video.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Output asset base name; writes <name>.mp4."
+
+[capabilities.video.inputs.seed]
+type = "integer"
+default = 0
+description = "Sampling seed; the same seed and source clip give the same upscale."
+
+[capabilities.video.inputs.detail]
+type = "number"
+default = 1.0
+min = 0
+max = 1
+description = "Detail strength of the single-step upscale, from 0 to 1."
+
+[capabilities.video.preview]
+viewer = "video"

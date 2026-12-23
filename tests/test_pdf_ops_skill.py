@@ -1,4 +1,4 @@
-"""The pdf-ops skill teaches the four capabilities and their decided rules.
+"""The pdf-ops skill teaches the seven capabilities and their decided rules.
 
 The skill is the only place an agent learns the package, so these tests
 pin what a person reads: the front matter and the four headings the core
@@ -16,7 +16,15 @@ PACKAGE = ROOT / "packages" / "pdf-ops"
 SKILL = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
 SOURCES = (PACKAGE / "skill" / "references" / "sources.md").read_text(encoding="utf-8")
 HEADINGS = ("## When to use", "## Pieces", "## Judging the result", "## Pitfalls")
-CAPABILITIES = ("pdf-ops.merge", "pdf-ops.split", "pdf-ops.compress", "pdf-ops.rasterize")
+CAPABILITIES = (
+    "pdf-ops.merge",
+    "pdf-ops.split",
+    "pdf-ops.compress",
+    "pdf-ops.rasterize",
+    "pdf-ops.sign",
+    "pdf-ops.ocr",
+    "pdf-ops.redact",
+)
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
 
@@ -44,10 +52,18 @@ def test_the_four_headings_appear_in_order() -> None:
     assert positions == sorted(positions)
 
 
-def test_the_skill_names_all_four_capabilities() -> None:
+def test_the_skill_names_all_seven_capabilities() -> None:
     body = _body()
     for capability in CAPABILITIES:
         assert capability in body
+
+
+def test_the_skill_teaches_the_redact_piece_and_its_judging() -> None:
+    body = _body()
+    assert 'capability = "pdf-ops.redact"' in body
+    assert "texts" in body
+    assert "rects" in body
+    assert "unmatched" in body
 
 
 def test_the_skill_teaches_tables_not_strings_and_page_rules() -> None:
@@ -56,6 +72,15 @@ def test_the_skill_teaches_tables_not_strings_and_page_rules() -> None:
     assert "1-3,5" in body
     assert "150" in body
     assert "72" in body
+    assert "300" in body
+    assert "signature" in body
+    assert "scale" in body
+    assert "x" in body
+    assert "y" in body
+    assert "invalid_input" in body
+    assert "outside the page" in body.lower() or "outside page" in body.lower()
+    assert "lang" in body
+    assert "spa" in body
     assert "300" in body
 
 
@@ -66,6 +91,9 @@ def test_the_sources_table_names_each_dependency_licence() -> None:
     assert "Apache-2.0" in SOURCES
     assert "pillow" in SOURCES.lower()
     assert "MIT-CMU" in SOURCES
+    assert "rapidocr" in SOURCES.lower()
+    assert "onnxruntime" in SOURCES.lower()
+    assert "MIT" in SOURCES
 
 
 def test_the_package_readme_mirrors_the_skill() -> None:

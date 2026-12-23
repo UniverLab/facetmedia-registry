@@ -1,10 +1,10 @@
 name = "pdf-ops"
-version = "0.1.0"
+version = "0.2.0"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "pikepdf · pypdfium2"
 tool_name = "PDF Ops"
-description = "Deterministic CPU PDF manipulation with pikepdf and pypdfium2: merge PDFs in order, split page ranges, recompress and linearize, and rasterize pages to PNGs for visual inspection"
+description = "Deterministic CPU PDF manipulation with pikepdf and pypdfium2: merge PDFs in order, split page ranges, recompress and linearize, rasterize pages to PNGs for visual inspection, and stamp signature images"
 facet = "text"
 
 [engine]
@@ -33,6 +33,14 @@ spdx = "Apache-2.0"
 [[licenses]]
 subject = "pillow"
 spdx = "MIT-CMU"
+
+[[licenses]]
+subject = "rapidocr-onnxruntime"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "onnxruntime"
+spdx = "MIT"
 
 [capabilities.merge]
 summary = "Combine two or more PDFs into one PDF, in the given order"
@@ -140,3 +148,138 @@ description = "Render resolution in dots per inch."
 
 [capabilities.rasterize.preview]
 viewer = "image"
+
+[capabilities.sign]
+summary = "Stamp a signature image onto a PDF page at a given position"
+kind = "document"
+
+[capabilities.sign.i18n.es]
+summary = "Estampa una imagen de firma en una página de un PDF en una posición dada"
+
+[capabilities.sign.inputs.pdf]
+type = "path"
+required = true
+description = "Source PDF resolved relative to the piece file."
+
+[capabilities.sign.inputs.signature]
+type = "path"
+required = true
+description = "Signature image resolved relative to the piece file."
+
+[capabilities.sign.inputs.page]
+type = "integer"
+required = true
+min = 1
+description = "1-based page number to stamp."
+
+[capabilities.sign.inputs.x]
+type = "number"
+required = true
+description = "Signature bottom-left X position in PDF points."
+
+[capabilities.sign.inputs.y]
+type = "number"
+required = true
+description = "Signature bottom-left Y position in PDF points."
+
+[capabilities.sign.inputs.scale]
+type = "number"
+required = true
+description = "Scale factor applied to the signature image pixels."
+
+[capabilities.sign.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.pdf."
+
+[capabilities.sign.preview]
+viewer = "document"
+
+[capabilities.ocr]
+summary = "Overlay invisible OCR text on scanned PDF pages so they read as searchable documents"
+kind = "document"
+
+[capabilities.ocr.i18n.es]
+summary = "Superpone texto OCR invisible en páginas escaneadas para que el PDF sea legible por máquina"
+
+[capabilities.ocr.inputs.pdf]
+type = "path"
+required = true
+description = "Source PDF resolved relative to the piece file."
+
+[capabilities.ocr.inputs.lang]
+type = "enum"
+values = ["eng", "spa"]
+required = true
+description = "OCR language: eng for English, spa for Spanish."
+
+[capabilities.ocr.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.pdf."
+
+[capabilities.ocr.preview]
+viewer = "document"
+
+[capabilities.redact]
+summary = "Burn text or rectangular regions out of a PDF so the content is no longer recoverable"
+kind = "document"
+
+[capabilities.redact.i18n.es]
+summary = "Tacha textos o regiones de un PDF de forma irreversible para que el contenido no sea recuperable"
+
+[capabilities.redact.inputs.pdf]
+type = "path"
+required = true
+description = "Source PDF resolved relative to the piece file."
+
+[capabilities.redact.inputs.texts]
+type = "array"
+required = false
+description = "Text strings to burn wherever they occur (case-sensitive substring match); at least one of texts or rects is required."
+
+[capabilities.redact.inputs.texts.items]
+type = "string"
+description = "One text string to redact."
+
+[capabilities.redact.inputs.rects]
+type = "array"
+required = false
+description = "Rectangular regions to burn, in PDF points with the origin at the page bottom-left; at least one of texts or rects is required."
+
+[capabilities.redact.inputs.rects.items.page]
+type = "integer"
+required = true
+min = 1
+description = "1-based page number of the region."
+
+[capabilities.redact.inputs.rects.items.x]
+type = "number"
+required = true
+description = "Region bottom-left X position in PDF points."
+
+[capabilities.redact.inputs.rects.items.y]
+type = "number"
+required = true
+description = "Region bottom-left Y position in PDF points."
+
+[capabilities.redact.inputs.rects.items.w]
+type = "number"
+required = true
+description = "Region width in PDF points; must be greater than 0."
+
+[capabilities.redact.inputs.rects.items.h]
+type = "number"
+required = true
+description = "Region height in PDF points; must be greater than 0."
+
+[capabilities.redact.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.pdf."
+
+[capabilities.redact.preview]
+viewer = "document"

@@ -1,4 +1,6 @@
-"""The upscale package runner: 2x and 4x image super-resolution via Real-ESRGAN ncnn Vulkan.
+"""The upscale package runner: 2x/4x image super-resolution (ncnn Vulkan).
+
+Plus single-step RelayVSR X2 video super-resolution via ComfyUI.
 
 Four verbs on ``facet_runner_sdk``:
 - ``run``: extracts the pinned ``realesrgan-ncnn-vulkan`` release zip once beside
@@ -8,8 +10,15 @@ Four verbs on ``facet_runner_sdk``:
 - ``verify``: re-opens outputs with Pillow and checks exact scaled dimensions,
   valid format, and non-blank pixel extrema.
 - ``preview``: emits ``<asset>.preview.json`` matching ``schemas/preview/image.schema.json``.
-- ``doctor``: ``quick`` checks zip, extracted binary, models dir, and Pillow;
-  ``full`` upscales a synthetic 16x16 PNG to 64x64 in a temp directory.
+- ``doctor``: ``quick`` checks zip, extracted binary, models dir, Pillow and the active
+  path; ``full`` upscales a synthetic 16x16 PNG to 64x64 in a temp directory.
+
+Three paths. The realesrgan models always use the ncnn binary, with no Python ML stack.
+The SPAN, RealPLKSR and HAT models (``spandrel_backend``) need torch and spandrel; when
+those are missing, ``run`` fails with the reason and never substitutes another model.
+``upscale.video`` (``relayvsr_backend``) runs single-step 2x RelayVSR X2 INT8 video
+super-resolution through ComfyUI. Each asset's ``params.backend`` records ``ncnn``,
+``spandrel``, or ``relayvsr``.
 """
 
 from __future__ import annotations
@@ -25,11 +34,15 @@ import tomllib
 import zipfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import PIL
+import relayvsr_backend
 from facet_runner_sdk import Request, Runner
 from PIL import Image
+from spandrel_backend import BACKEND_MODELS, BACKEND_NAME
+from spandrel_backend import available as spandrel_available
+from spandrel_backend import upscale as spandrel_upscale
 
 runner = Runner()
 
@@ -44,7 +57,8 @@ RUN_TIMEOUT_S = 300
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BAD_NAME_RE = re.compile(r"[^a-z0-9-]+")
-MODELS = ("realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3")
+NCNN_MODELS = ("realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3")
+MODELS = (*NCNN_MODELS, *BACKEND_MODELS)
 NATIVE_2X_MODELS = frozenset({"realesr-animevideov3"})
 SCALES = ("2", "4")
 FORMATS: dict[str, tuple[str, str]] = {
@@ -187,8 +201,7 @@ def _invoke(
         raise RuntimeError(f"{BINARY_NAME} exited {done.returncode}: {' / '.join(detail)}")
 
 
-def _save_downscaled_2x(tmp_4x: Path, out_path: Path, src_size: tuple[int, int], fmt: str) -> None:
-    target_size = (src_size[0] * 2, src_size[1] * 2)
+def _save_resized(tmp_4x: Path, out_path: Path, target_size: tuple[int, int], fmt: str) -> None:
     pil_fmt = FORMATS[fmt][0]
     with Image.open(tmp_4x) as img:
         resized = img.resize(target_size, Image.Resampling.LANCZOS)
@@ -197,48 +210,99 @@ def _save_downscaled_2x(tmp_4x: Path, out_path: Path, src_size: tuple[int, int],
         resized.save(out_path, format=pil_fmt)
 
 
+class _Job(NamedTuple):
+    src: Path
+    out_path: Path
+    scale: str
+    model: str
+    fmt: str
+    src_size: tuple[int, int]
+
+
+def _run_ncnn(req: Request, job: _Job) -> None:
+    binary, models_dir = _ensure_binary(req.model_path(MODEL_ID))
+    if job.scale == "2" and job.model not in NATIVE_2X_MODELS:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_4x = Path(tmp_dir) / "upscale_4x.png"
+            _invoke(
+                binary,
+                job.src,
+                tmp_4x,
+                model=job.model,
+                models_dir=models_dir,
+                scale="4",
+                fmt="png",
+            )
+            _save_resized(tmp_4x, job.out_path, _scaled(job.src_size, 2), job.fmt)
+    else:
+        _invoke(
+            binary,
+            job.src,
+            job.out_path,
+            model=job.model,
+            models_dir=models_dir,
+            scale=job.scale,
+            fmt=job.fmt,
+        )
+
+
+def _run_spandrel(req: Request, job: _Job) -> None:
+    try:
+        weights = req.model_path(job.model)
+    except KeyError as exc:
+        raise RuntimeError(f"{job.model}: weights not in request; run facet pull upscale") from exc
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_4x = Path(tmp_dir) / "upscale_4x.png"
+        spandrel_upscale(weights, job.model, job.src, tmp_4x)
+        _save_resized(tmp_4x, job.out_path, _scaled(job.src_size, int(job.scale)), job.fmt)
+
+
+def _scaled(size: tuple[int, int], factor: int) -> tuple[int, int]:
+    return (size[0] * factor, size[1] * factor)
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == relayvsr_backend.VIDEO_CAPABILITY:
+        return relayvsr_backend.run_video(req)
     params = dict(req.inputs)
     name, scale, model, fmt = _validate_inputs(params)
     src = _resolve_source(params, req)
     with Image.open(src) as img:
-        src_w, src_h = img.size
+        src_size = img.size
 
-    binary, models_dir = _ensure_binary(req.model_path(MODEL_ID))
     out_dir = Path(os.path.abspath(req.out_dir))
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{name}.{fmt}"
-
-    if scale == "2" and model not in NATIVE_2X_MODELS:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_4x = Path(tmp_dir) / "upscale_4x.png"
-            _invoke(binary, src, tmp_4x, model=model, models_dir=models_dir, scale="4", fmt="png")
-            _save_downscaled_2x(tmp_4x, out_path, (src_w, src_h), fmt)
+    job = _Job(src, out_dir / f"{name}.{fmt}", scale, model, fmt, src_size)
+    if model in BACKEND_MODELS:
+        backend = BACKEND_NAME
+        _run_spandrel(req, job)
     else:
-        _invoke(binary, src, out_path, model=model, models_dir=models_dir, scale=scale, fmt=fmt)
+        backend = "ncnn"
+        _run_ncnn(req, job)
 
-    with Image.open(out_path) as out_img:
+    with Image.open(job.out_path) as out_img:
         width, height = out_img.size
 
     return {
         "tool": dict(TOOL),
         "assets": [
             {
-                "file": out_path.name,
+                "file": job.out_path.name,
                 "name": name,
                 "kind": "image",
                 "mime": FORMATS[fmt][1],
                 "properties": {
                     "width": width,
                     "height": height,
-                    "bytes": out_path.stat().st_size,
+                    "bytes": job.out_path.stat().st_size,
                 },
                 "params": {
                     "image": str(params.get("image", "")),
                     "scale": scale,
                     "model": model,
                     "format": fmt,
+                    "backend": backend,
                 },
                 "seed": SEED,
                 "inputs": [str(params.get("image", ""))],
@@ -294,6 +358,8 @@ def _verify_one(
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if req.capability == relayvsr_backend.VIDEO_CAPABILITY:
+        return relayvsr_backend.verify_video(req)
     params = dict(req.inputs)
     scale = int(str(params.get("scale", "4")))
     expected_fmt = str(params.get("format", "png"))
@@ -314,6 +380,8 @@ def _asset_name(stem: str) -> str:
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if req.capability == relayvsr_backend.VIDEO_CAPABILITY:
+        return relayvsr_backend.preview_video(req)
     params = dict(req.inputs)
     scale = str(params.get("scale", "4"))
     model = str(params.get("model", "realesrgan-x4plus"))
@@ -383,6 +451,14 @@ def _doctor_imports() -> dict[str, Any]:
     return _check("imports", True, f"pillow {version}")
 
 
+def _doctor_path() -> dict[str, Any]:
+    """Report the active path: spandrel if torch and spandrel import, else ncnn and why."""
+    ok, detail = spandrel_available()
+    if ok:
+        return _check("path", True, f"{BACKEND_NAME} ({detail})")
+    return _check("path", True, f"ncnn (spandrel unavailable: {detail})")
+
+
 def _doctor_full(req: Request) -> dict[str, Any]:
     try:
         binary, models_dir = _ensure_binary(req.model_path(MODEL_ID))
@@ -417,7 +493,13 @@ def _doctor_full(req: Request) -> dict[str, Any]:
 
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
-    checks = [_doctor_zip(req), _doctor_binary(req), _doctor_imports()]
+    checks = [_doctor_zip(req), _doctor_binary(req), _doctor_imports(), _doctor_path()]
+    try:
+        checks.extend(relayvsr_backend.doctor_checks(req))
+    except Exception as exc:
+        checks.append(
+            _check("relayvsr", False, f"RelayVSR checks unavailable: {exc}", "facet pull upscale")
+        )
     if req.depth == "full":
         checks.append(_doctor_full(req))
     return {"checks": checks}

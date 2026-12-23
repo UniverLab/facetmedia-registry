@@ -25,6 +25,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import repost
 import richtext
 import xrpc_client
 from facet_runner_sdk import Request, Runner, secret
@@ -34,6 +35,8 @@ runner = Runner()
 
 #: The network this package posts to, as receipts and previews name it.
 NETWORK = "bluesky"
+#: What the dry run names as the account: it sends nothing, so it reads none.
+UNREAD_ACCOUNT = "(not set)"
 #: At most four images ride one post; one video rides alone instead.
 MAX_IMAGES_PER_POST = 4
 #: A Bluesky image blob carries at most one megabyte.
@@ -328,11 +331,67 @@ def _record(
     return record
 
 
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set bluesky {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["handle", "app-password"])
+
+
+@dataclass(frozen=True)
+class _RepostHelp:
+    """The runner-owned helpers the repost verbs borrow: secrets stay here."""
+
+    def network(self) -> str:
+        return NETWORK
+
+    def unread_account(self) -> str:
+        return UNREAD_ACCOUNT
+
+    def account(self) -> str:
+        return _account()
+
+    def password(self) -> str:
+        return secret("app-password")
+
+    def dry_missing(self) -> list[str]:
+        return _dry_missing()
+
+    def tool(self) -> dict[str, str]:
+        return _tool()
+
+    def created_at(self) -> str:
+        return _created_at()
+
+    def public_url(self, handle: str, uri: str) -> str:
+        return _public_url(handle, uri)
+
+    def mention_resolver(self) -> Callable[[str], str | None]:
+        return _mention_resolver()
+
+    def split_uri(self, uri: str) -> tuple[str, str, str]:
+        return _split_uri(uri)
+
+
+#: The one helper object the repost verbs borrow; it holds no secrets itself.
+_REPOST_HELP = _RepostHelp()
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.dry_run(req, _REPOST_HELP)
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
-    account = _account()
     rendered = []
     for index, post in enumerate(posts, start=1):
         text = post.get("text")
@@ -343,17 +402,23 @@ def dry_run(req: Request) -> dict[str, Any]:
         rendered.append(
             {
                 "text": text,
-                "account": account,
+                "account": UNREAD_ACCOUNT,
                 "media": [str(entry.path) for entry in entries],
                 "warnings": warnings,
                 "cost": None,
             }
         )
-    return {"posts": rendered, "warnings": []}
+    group = [
+        *_dry_missing(),
+        "uses the documented grapheme and blob limits; the dry run makes no network call",
+    ]
+    return {"posts": rendered, "warnings": group}
 
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.run(req, _REPOST_HELP)
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
     account = _account()
@@ -461,6 +526,8 @@ def _read_media(embed: Any) -> list[dict[str, Any]]:
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.verify(req, _REPOST_HELP)
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -504,6 +571,8 @@ def _preview_media(
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.preview(req, _REPOST_HELP)
     if not req.assets:
         raise ValueError("preview needs the receipt")
     receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))

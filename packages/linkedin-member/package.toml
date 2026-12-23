@@ -1,5 +1,5 @@
 name = "linkedin-member"
-version = "0.2.4"
+version = "0.2.6"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "LinkedIn Corporation · Posts API"
@@ -100,4 +100,25 @@ required = false
 description = "Optional video attachment title; defaults to the video filename stem when omitted."
 
 [capabilities.post.preview]
+viewer = "post"
+
+[capabilities.reshare]
+summary = "Reshare a LinkedIn post by URN or URL with optional commentary from the owner's personal profile, then read it back when permitted."
+kind = "post"
+outward = true
+
+[capabilities.reshare.i18n.es]
+summary = "Republica una publicación de LinkedIn por URN o URL con comentario opcional desde el perfil personal, y la vuelve a leer cuando está permitido."
+
+[capabilities.reshare.inputs.target]
+type = "string"
+required = true
+description = "The target post URN (urn:li:share:<id> or urn:li:ugcPost:<id>) or a LinkedIn feed/post URL containing one."
+
+[capabilities.reshare.inputs.commentary]
+type = "string"
+required = false
+description = "Optional commentary text for the reshare, at most 3000 characters."
+
+[capabilities.reshare.preview]
 viewer = "post"

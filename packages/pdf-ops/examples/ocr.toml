@@ -1,0 +1,6 @@
+capability = "pdf-ops.ocr"
+
+[inputs]
+pdf = "ocr-2p.pdf"
+lang = "eng"
+name = "ocr-doc"

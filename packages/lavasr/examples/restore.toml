@@ -1,0 +1,7 @@
+# Restore the synthetic 8 kHz narrowband voice fixture to 48 kHz on CPU,
+# writing voice-restored.wav and voice-restored.receipt.json.
+capability = "lavasr.restore"
+
+[inputs]
+audio = "voice-low.wav"
+name = "voice-restored"

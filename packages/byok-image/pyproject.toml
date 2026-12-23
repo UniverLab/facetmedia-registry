@@ -1,0 +1,11 @@
+[project]
+name = "facet-byok-image"
+version = "0.1.0"
+description = "Paid image generation with your own key (stdlib HTTPS only)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false

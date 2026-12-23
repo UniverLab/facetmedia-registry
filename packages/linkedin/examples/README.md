@@ -6,3 +6,7 @@
 - `post.toml` is the piece: one text post with the still and its alt text,
   published to the lab's organization account as PUBLIC. Dry-run it with
   `facet run post.toml --dry-run`; it sends nothing.
+- `reshare.toml` is the reshare piece: the organization reshares a target
+  post by its URN, with commentary, as PUBLIC. Dry-run it with
+  `facet run reshare.toml --dry-run`; it sends nothing and needs no
+  credentials.

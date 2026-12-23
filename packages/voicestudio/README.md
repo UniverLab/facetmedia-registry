@@ -41,6 +41,10 @@ the record reports the final `seed` and the `attempts` count). `voicestudio.clon
 no `model` field: the piece-level `model` is the only model field anywhere in the
 format, so a mixed-engine piece is not representable by construction.
 
+## Pronunciation lexicon
+
+Each voice owns a pronunciation file under `lexicon/` (`lexicon/narradora.toml`), mapping a word as written to its spoken spelling (`"LaTeX" = "latej"`). A piece opts words in with the `lexicon-words` input (on `speak` and `clone`); the runner rewrites each clip's text with the voice's entries before synthesis, longest match first on word boundaries. Words with no entry pass through intact; a declared word the file does not name fails as `invalid_input` before any synthesis.
+
 ## One engine per piece
 
 One `.toml`, one engine. Two engines do not fit in 8 GB of VRAM, and two
@@ -164,6 +168,21 @@ the runner refuses a clone piece naming any engine but `cosyvoice`.
 Clone only with the owner's permission (`AGENTS.md:259`). The runner never uploads
 a sample anywhere: it sends text to the local backend and reads the WAV back.
 
+### Correcting a clone clip
+
+The same text gives the same take whatever is tried: to correct a word the clone mispronounces, change how it is written. The spelling that is written is what is spoken, so keep the correct spelling for anything shown on screen, such as subtitles.
+
+| As written in the script | What to write for the clone | What the clone said before |
+| --- | --- | --- |
+| `nihilismo` | `niilismo` | `nijilismo` |
+| `heurística` | `eurística` | `cauristica` |
+| `muellemente` | `muelle mente` | `mullirmente` |
+| `beatífica` | `bea-tífica` | — |
+
+They show three rules: drop a silent `h` between vowels when the clone reads it as a `j`; split an adverb or compound in two words; hyphenate a syllable the clone swallows.
+
+These spellings worked for one cloned voice: they are a starting point, not a rule for every voice.
+
 ## Making a profile (`voicestudio.profile`)
 
 **Ask the owner first, always.** A cloned voice is that person's voice: only
@@ -240,29 +259,56 @@ poll `GET /model/status` until
 
 ## The verification loop
 
-The package embeds faster-whisper-small (MIT-licensed, id
-`faster-whisper-small-verify`, fetched once by
-`facet pull voicestudio`). The `omnivoice` entry is backend-owned, carries
-no bytes and no source, and the doctor reports it as
+The package embeds two faster-whisper listeners (both MIT-licensed, fetched
+once by `facet pull voicestudio`): `small` (id
+`faster-whisper-small-verify`, ~0.5 GB) and `medium` (id
+`faster-whisper-medium-verify`, ~1.5 GB). The `omnivoice` entry is
+backend-owned, carries no bytes and no source, and the doctor reports it as
 `backend-owned: omnivoice` instead of checking a byte size. After each
 synthesis the runner transcribes the
-clip back, folds tildes (NFKD: `hipótesis` → `hipotesis`) and spells
+clip back with both listeners (small first, then medium, each on CPU with
+int8, each loaded once per run), folds tildes (NFKD: `hipótesis` →
+`hipotesis`) and spells
 numbers below a million in words (Whisper writes `2026` where the text
 says `dos mil veintiséis`), then compares word sequences and checks the
-clip's duration and silence. Over 5 % of words wrong, outside 0.5x-2.0x of
+clip's duration and silence. A word of the clip's text missed by both
+listeners is suspect: each listener's comparison folds the word further
+(accents off, sound-alike spellings equal, so `muelle mente` heard as
+`muellemente` is no miss) and aligns the text against what it heard. Over
+5 % of words wrong, outside 0.5x-2.0x of
 its expected duration, or holding a run of digital silence (all-zero
-samples) longer than 200 ms between its first and last non-silent sample →
+samples) longer than 200 ms between its first and last non-silent sample,
+or with a suspect word →
 on `voicestudio.speak`, `REGENERATE` is printed and `seed + 1` is tried, at most
 three attempts per clip; on `voicestudio.clone` (`cosyvoice`), the pinned
 backend ignores seeds, so synthesis performs a single attempt per clip without
-retrying (adjust the text or punctuation to vary pronunciation).
+retrying (adjust the text or punctuation to vary pronunciation). A clip with
+a suspect word is regenerated with `seed + 1` like any failed clip on
+`speak`; on `clone` the run fails naming every suspect word
+(`suspect word «w» (word n): small heard «a», medium heard «b»`), and the
+receipt metrics carry them as `suspect_words` (empty when there are none).
+When any clip stays suspect, every clip is still synthesized and judged:
+the clips that pass are delivered with their records, and each suspect clip
+keeps its last take beside them as `<name>.suspect.wav`, marked as not
+accepted. The run then fails with one error naming every suspect clip, each
+suspect word and what each listener heard, and the path of each kept take,
+plus a `DETAIL` JSON block with the per-clip detail and the delivered clips'
+records. A suspect word is fixed by changing how it is written (for a clone, see
+[Correcting a clone clip](#correcting-a-clone-clip)) or, once the person
+has heard it, accepted with the piece-level `accepted-words` list.
 A clip still failing after those attempts is not dropped: the runner keeps
 the last attempt's WAV, seed (`null` for `cosyvoice`) and transcript, and the
 `verify` verb reports
 that asset with `passed: false`, its metrics (including
-`digital_silence_run_ms`) and the thresholds. The core turns that verdict
-into the record's failed verification status and `facet run` exits 3
-(`verification_failed`).
+`digital_silence_run_ms` and `suspect_words`) and the thresholds. The core
+turns that verdict into the record's failed verification status and
+`facet run` exits 3 (`verification_failed`).
+
+A word that a listener repairs because it knows it, such as «nihilismo»
+said «nijilismo», passes this check, so a clip that passes is not proof of
+a correct pronunciation and a person still listens to the words that matter.
+
+The second listener adds the time of the medium model to each run.
 
 There is no piece-level skip: the piece inputs stay voice, model, language,
 clip, generation parameters and cache. The only opt-out is the core's

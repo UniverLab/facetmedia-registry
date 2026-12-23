@@ -1,0 +1,13 @@
+[project]
+name = "facet-d2"
+version = "0.1.0"
+description = "Architecture, sequence, class and ER/SQL diagrams to verified SVG and PNG with the pinned D2 binary and its bundled open ELK layout engine."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "pillow==13.0.0",
+]
+
+[tool.uv]
+package = false

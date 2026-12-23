@@ -24,6 +24,7 @@ MAX_OBTAIN_LEN = 300
 MAX_LINK_LIMIT = 200
 INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 CAPABILITY = MANIFEST["capabilities"]["post"]
+REPOST = MANIFEST["capabilities"]["repost"]
 INPUTS = CAPABILITY["inputs"]
 POSTS = INPUTS["posts"]["items"]
 IMAGES = INPUTS["images"]["items"]
@@ -31,7 +32,7 @@ IMAGES = INPUTS["images"]["items"]
 
 def test_the_package_is_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "bluesky"
-    assert MANIFEST["version"] == "0.1.3"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "publish"
@@ -96,9 +97,22 @@ def test_the_capability_is_the_outward_post() -> None:
     assert CAPABILITY["kind"] == "post"
     assert CAPABILITY["outward"] is True
     assert CAPABILITY["preview"] == {"viewer": "post"}
-    assert set(MANIFEST["capabilities"]) == {"post"}
+    assert set(MANIFEST["capabilities"]) == {"post", "repost"}
     assert "post" in CAPABILITY["summary"].lower() or "Post" in CAPABILITY["summary"]
     assert CAPABILITY["i18n"]["es"]["summary"]
+
+
+def test_the_repost_capability_is_outward_with_target_and_comment() -> None:
+    assert REPOST["kind"] == "post"
+    assert REPOST["outward"] is True
+    assert REPOST["preview"] == {"viewer": "post"}
+    assert "repost" in REPOST["summary"].lower()
+    assert REPOST["i18n"]["es"]["summary"]
+    inputs = REPOST["inputs"]
+    assert inputs["target"]["type"] == "string"
+    assert inputs["target"]["required"] is True
+    assert inputs["comment"]["type"] == "string"
+    assert inputs["comment"].get("required", False) is False
 
 
 def test_posts_is_a_required_thread_array() -> None:

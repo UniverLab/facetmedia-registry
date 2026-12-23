@@ -1,0 +1,7 @@
+# Diarize the bundled two-speaker fixture: a 440 Hz voice for 1 s, then a
+# 660 Hz voice for 1 s. Expect two segments, SPEAKER_00 then SPEAKER_01.
+capability = "pyannote.diarize"
+
+[inputs]
+audio = "two-speaker.wav"
+name = "two-speaker"

@@ -4,11 +4,11 @@ User-facing notes for the `ffmpeg` package: how `ffmpeg.convert` snaps a cut to 
 
 ## Snapping a cut to words
 
-A cut made with `start-s` and `end-s` can follow the words of a recording instead of the clock. Set `snap-words` to a `whisper.transcribe` sidecar (`<name>.json`, resolved relative to the piece) and both cut times move to word boundaries before FFmpeg runs, keeping a margin around each word so a render never clips a word in half nor leaves a sliver of silence behind it.
+A cut made with `start-s` and `end-s` can follow the words of a recording instead of the clock. Set `snap-words` to a `whisper.transcribe` or `cohere-transcribe.transcribe` sidecar (`<name>.json`, resolved relative to the piece) and both cut times move to word boundaries before FFmpeg runs, keeping a margin around each word so a render never clips a word in half nor leaves a sliver of silence behind it.
 
 | Input | Type | Bounds / values | Default when omitted |
 | --- | --- | --- | --- |
-| `snap-words` | path | a `whisper.transcribe` sidecar, `<name>.json` | — (no snapping) |
+| `snap-words` | path | a `whisper.transcribe` or `cohere-transcribe.transcribe` sidecar, `<name>.json` | — (no snapping) |
 | `snap-margin-s` | number | 0 to 0.5 | `0.08` |
 
 The sidecar keeps the timed words under `segments[*].words[*]`, each with `start_s` and `end_s`. `snap-margin-s` only takes effect when `snap-words` is set.

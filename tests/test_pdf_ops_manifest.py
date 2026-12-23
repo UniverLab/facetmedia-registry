@@ -3,11 +3,12 @@
 The registry suite runs without the core, so the input contract is
 asserted as data: ``facet run`` validates pieces against these fields
 before the runner sees them. The package is a CPU python-env with
-pinned pikepdf, pypdfium2 and Pillow; its four capabilities are
-``pdf-ops.merge``, ``pdf-ops.split``, ``pdf-ops.compress`` (document
-kind, document viewer) and ``pdf-ops.rasterize`` (image kind, image
-viewer); and ``index.toml`` is the only way a package reaches the
-registry.
+pinned pikepdf, pypdfium2, Pillow and rapidocr-onnxruntime; its seven
+capabilities are ``pdf-ops.merge``, ``pdf-ops.split``,
+``pdf-ops.compress``, ``pdf-ops.sign``, ``pdf-ops.ocr`` and
+``pdf-ops.redact`` (document kind, document viewer) plus
+``pdf-ops.rasterize`` (image kind, image viewer); and ``index.toml``
+is the only way a package reaches the registry.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ DPI_MAX = 300
 
 def test_the_package_is_a_cpu_python_env_with_pdf_tooling() -> None:
     assert MANIFEST["name"] == "pdf-ops"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.2.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "text"
@@ -55,6 +56,8 @@ def test_the_licenses_name_each_pdf_dependency() -> None:
         "pikepdf": "MPL-2.0",
         "pypdfium2": "Apache-2.0",
         "pillow": "MIT-CMU",
+        "rapidocr-onnxruntime": "Apache-2.0",
+        "onnxruntime": "MIT",
     }
 
 
@@ -64,6 +67,7 @@ def test_the_pyproject_pins_the_pdf_stack() -> None:
         "pikepdf==10.18.3",
         "pypdfium2==5.15.2",
         "pillow==13.0.0",
+        "rapidocr-onnxruntime==1.4.4",
     ]
     assert pyproject["tool"]["uv"]["package"] is False
     assert (PACKAGE / "uv.lock").is_file()
@@ -82,9 +86,17 @@ def test_the_root_readme_lists_the_package_under_text() -> None:
     assert len(rows) == 1
 
 
-def test_the_four_capabilities_have_kinds_and_viewers() -> None:
-    assert set(CAPABILITIES) == {"merge", "split", "compress", "rasterize"}
-    for name in ("merge", "split", "compress"):
+def test_the_seven_capabilities_have_kinds_and_viewers() -> None:
+    assert set(CAPABILITIES) == {
+        "merge",
+        "split",
+        "compress",
+        "rasterize",
+        "sign",
+        "ocr",
+        "redact",
+    }
+    for name in ("merge", "split", "compress", "sign", "ocr", "redact"):
         assert CAPABILITIES[name]["kind"] == "document"
         assert CAPABILITIES[name]["preview"] == {"viewer": "document"}
     assert CAPABILITIES["rasterize"]["kind"] == "image"
@@ -153,3 +165,81 @@ def test_rasterize_renders_at_a_bounded_dpi_with_optional_pages() -> None:
     assert dpi["default"] == DPI_DEFAULT
     assert dpi["min"] == DPI_MIN
     assert dpi["max"] == DPI_MAX
+
+
+def test_sign_takes_pdf_signature_page_xy_scale_name() -> None:
+    capability = CAPABILITIES["sign"]
+    assert capability["kind"] == "document"
+    assert capability["preview"] == {"viewer": "document"}
+    assert capability["summary"].strip()
+    assert capability["i18n"]["es"]["summary"].strip()
+
+    assert _field("sign", "pdf")["type"] == "path"
+    assert _field("sign", "pdf")["required"] is True
+    assert _field("sign", "signature")["type"] == "path"
+    assert _field("sign", "signature")["required"] is True
+
+    page = _field("sign", "page")
+    assert page["type"] == "integer"
+    assert page["required"] is True
+    assert page["min"] == 1
+
+    for coord in ("x", "y", "scale"):
+        field = _field("sign", coord)
+        assert field["type"] == "number"
+        assert field["required"] is True
+
+    name = _field("sign", "name")
+    assert name["type"] == "string"
+    assert name["required"] is True
+    assert name["pattern"] == NAME_PATTERN.pattern
+
+
+def test_ocr_takes_a_pdf_a_lang_and_a_name() -> None:
+    assert CAPABILITIES["ocr"]["kind"] == "document"
+    assert CAPABILITIES["ocr"]["preview"] == {"viewer": "document"}
+    assert CAPABILITIES["ocr"]["summary"].strip()
+    assert CAPABILITIES["ocr"]["i18n"]["es"]["summary"].strip()
+
+    assert set(CAPABILITIES["ocr"]["inputs"]) == {"pdf", "lang", "name"}
+    assert _field("ocr", "pdf")["type"] == "path"
+    assert _field("ocr", "pdf")["required"] is True
+
+    lang = _field("ocr", "lang")
+    assert lang["type"] == "enum"
+    assert lang["values"] == ["eng", "spa"]
+    assert lang["required"] is True
+
+    name = _field("ocr", "name")
+    assert name["type"] == "string"
+    assert name["required"] is True
+    assert name["pattern"] == NAME_PATTERN.pattern
+
+
+def test_redact_takes_pdf_texts_rects_and_a_name() -> None:
+    assert CAPABILITIES["redact"]["kind"] == "document"
+    assert CAPABILITIES["redact"]["preview"] == {"viewer": "document"}
+    assert CAPABILITIES["redact"]["summary"].strip()
+    assert CAPABILITIES["redact"]["i18n"]["es"]["summary"].strip()
+
+    assert set(CAPABILITIES["redact"]["inputs"]) == {"pdf", "texts", "rects", "name"}
+    assert _field("redact", "pdf")["type"] == "path"
+    assert _field("redact", "pdf")["required"] is True
+
+    texts = _field("redact", "texts")
+    assert texts["type"] == "array"
+    assert texts["required"] is False
+    assert _field("redact", "texts.items")["type"] == "string"
+
+    rects = _field("redact", "rects")
+    assert rects["type"] == "array"
+    assert rects["required"] is False
+    assert _field("redact", "rects.items.page")["type"] == "integer"
+    assert _field("redact", "rects.items.page")["min"] == 1
+    for coord in ("x", "y", "w", "h"):
+        assert _field("redact", f"rects.items.{coord}")["type"] == "number"
+
+    name = _field("redact", "name")
+    assert name["type"] == "string"
+    assert name["required"] is True
+    assert name["pattern"] == NAME_PATTERN.pattern

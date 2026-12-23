@@ -1,0 +1,145 @@
+name = "sculta"
+version = "0.1.0"
+requires_facet = ">=0.1.0b1,<0.2"
+protocol = 1
+provider = "wrong-nebula (Sculta)"
+tool_name = "Sculta"
+description = "Watertight 3D parts from Sculta-Pipe scripts with the pinned Sculta engine, checked by lint and STEP volume and bounding box"
+facet = "cad"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 1.0
+exclusive = false
+platforms = ["linux", "macos", "windows"]
+
+[[licenses]]
+subject = "Sculta"
+spdx = "GPL-3.0"
+
+[[models]]
+id = "sculta-linux-x86_64"
+spdx = "GPL-3.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-linux-x86_64-musl.tar.gz"
+sha256 = "6372c368ff2fd2c5525d400ef1746ea8765617c0c0f701809933027d6d107f29"
+bytes = 3865786
+path = "sculta/0.4.7/linux-x86_64/sculta"
+
+[[models]]
+id = "sculta-linux-aarch64"
+spdx = "GPL-3.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-linux-aarch64-musl.tar.gz"
+sha256 = "214a9b47ebfdcca1d7e2f16b012c8f73300663c81f85b783384d12f1ae4e532d"
+bytes = 3349907
+path = "sculta/0.4.7/linux-aarch64/sculta"
+
+[[models]]
+id = "sculta-macos-aarch64"
+spdx = "GPL-3.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-macos-aarch64.tar.gz"
+sha256 = "5dad2c36edd2341759995ee164d1462e0f54d67aeedbf73d1cc2a4467e7ae554"
+bytes = 3163296
+path = "sculta/0.4.7/macos-aarch64/sculta"
+
+[[models]]
+id = "sculta-macos-x86_64"
+spdx = "GPL-3.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-macos-x86_64.tar.gz"
+sha256 = "df10df3d161469af1540b35d14dcd3450871097845d17a4dda5904c4a93af9cc"
+bytes = 3597185
+path = "sculta/0.4.7/macos-x86_64/sculta"
+
+[[models]]
+id = "sculta-windows-x86_64"
+spdx = "GPL-3.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+url = "https://github.com/wrong-nebula/sculta/releases/download/v0.4.7/sculta-windows-x86_64.zip"
+sha256 = "e3219806d314595138a8cba5ab9cbee6c8dc3f2d212ceaa5bbff75808eb30eea"
+bytes = 4034554
+path = "sculta/0.4.7/windows-x86_64/sculta.exe"
+
+[capabilities.model]
+summary = "Watertight 3D part from a Sculta-Pipe script: STEP B-rep, GLB, STL, OBJ and an SVG blueprint, checked by lint, volume and bounding box"
+kind = "cad"
+
+[capabilities.model.i18n.es]
+summary = "Pieza 3D estanca a partir de un script Sculta-Pipe: B-rep STEP, GLB, STL, OBJ y un plano SVG, verificada por lint, volumen y caja envolvente"
+
+[capabilities.model.inputs.script]
+type = "path"
+required = true
+description = "Sculta-Pipe script (.pipe), fed to sculta eval on stdin; must describe at least one watertight solid."
+
+[capabilities.model.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.step, and <name>.glb, <name>.stl, <name>.obj and <name>.svg when exported."
+
+[capabilities.model.inputs.expect-volume-mm3]
+type = "number"
+description = "Expected solid volume in mm³; verify fails when the part is off by more than volume-rel-tol."
+
+[capabilities.model.inputs.volume-rel-tol]
+type = "number"
+default = 0.001
+min = 0
+max = 0.1
+description = "Relative tolerance on expect-volume-mm3 (0.001 = 0.1 %)."
+
+[capabilities.model.inputs.expect-bbox-mm]
+type = "array"
+description = "Expected bounding box as one {x, y, z} item, in mm; verify fails when any side is off by more than bbox-abs-tol-mm."
+
+[capabilities.model.inputs.expect-bbox-mm.items.x]
+type = "number"
+required = true
+description = "Bounding box size along X in mm."
+
+[capabilities.model.inputs.expect-bbox-mm.items.y]
+type = "number"
+required = true
+description = "Bounding box size along Y in mm."
+
+[capabilities.model.inputs.expect-bbox-mm.items.z]
+type = "number"
+required = true
+description = "Bounding box size along Z in mm."
+
+[capabilities.model.inputs.bbox-abs-tol-mm]
+type = "number"
+default = 0.01
+min = 0
+description = "Absolute tolerance on expect-bbox-mm, in mm."
+
+[capabilities.model.inputs.expect-solids]
+type = "integer"
+default = 1
+min = 1
+description = "Exact solid count the result must contain."
+
+[capabilities.model.preview]
+viewer = "cad"

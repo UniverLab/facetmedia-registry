@@ -8,8 +8,8 @@ first and a clip uploads each entry's first frame, filling ``$image`` with
 the name the server answered; ``verify`` opens every PNG with Pillow (and
 every clip with FFmpeg) and checks its pixel size (and its resolution, frame
 rate and frame count); ``preview`` writes the preview file of the asset's
-kind; ``doctor`` checks the GPU, the models and the checkout at ``quick`` and
-probes the server at ``full``.
+kind; ``doctor`` checks the GPU, the models, their license tiers and the
+checkout at ``quick`` and probes the server at ``full``.
 
 ComfyUI itself is a ``[engine.server]``: facet clones the pinned revision,
 builds its venv and starts ``main.py`` for the duration of the verb, passing
@@ -42,10 +42,10 @@ runner = Runner()
 PACKAGE_DIR = Path(__file__).parent
 
 #: The lab's flows, copied from the Grafics lab's ``tools/comfy/``.
-FLOW_NAMES = ("z-image-turbo", "flux2-klein-4b")
-DEFAULT_WORKFLOW = "z-image-turbo"
+FLOW_NAMES = ("z-image-turbo", "flux3-klein", "flux2-klein-4b")
+DEFAULT_WORKFLOW = "flux3-klein"
 #: The one flow an edit uses: reference-guided, no denoise strength.
-EDIT_FLOW = "flux2-klein-img2img"
+EDIT_FLOW = "flux3-klein-edit"
 #: The flows a clip uses: Wan 2.2 TI2V 5B animating what is inside a still.
 CLIP_FLOW_NAMES = ("wan22-i2v", "wan22-i2v-fast")
 #: The half-time flow whose output is a draft, never a final render.
@@ -72,11 +72,16 @@ MODEL_DIRS = {
     "flux2-klein-unet": "models/diffusion_models",
     "flux2-qwen-clip": "models/text_encoders",
     "flux2-klein-vae": "models/vae",
+    "flux3-klein-unet": "models/diffusion_models",
+    "flux3-klein-vae": "models/vae",
     "wan2v2-unet": "models/diffusion_models",
     "wan2v2-clip": "models/text_encoders",
     "wan2v2-vae": "models/vae",
     "wan2v2-fastwan-lora": "models/loras",
 }
+#: Extra reference images beside the piece's source: ``images`` fills the
+#: edit flow's ``image2`` to ``image10``; anything more is refused.
+MAX_EXTRA_REFERENCES = 9
 
 
 def _save(
@@ -104,15 +109,43 @@ def _save(
     return saved
 
 
+def _license(manifest: dict[str, Any], flow: dict[str, Any]) -> dict[str, Any]:
+    """The receipt's license: the flow's unet row, so the tier travels per asset.
+
+    The capped FLUX Kommunity row and the uncapped Apache-2.0 rows differ
+    only here; matching on the unet keeps the capped model capped and the
+    uncapped one uncapped, never silently swapped.
+    """
+    unet = ""
+    for body in flow["graph"].values():
+        inputs = body.get("inputs") if isinstance(body, dict) else None
+        if isinstance(body, dict) and body.get("class_type") == "UNETLoader":
+            raw = inputs.get("unet_name") if isinstance(inputs, dict) else None
+            unet = str(raw) if isinstance(raw, str) else ""
+    for model in manifest.get("models", []):
+        if isinstance(model, dict) and Path(str(model.get("path", ""))).name == unet:
+            return {
+                "model": str(model["id"]),
+                "spdx": str(model["spdx"]),
+                "commercial_use": bool(model["commercial_use"]),
+            }
+    raise ValueError(f"the flow loads {unet!r}, which the manifest does not pin")
+
+
 def _asset(
-    entry: dict[str, Any], path: Path, video: bool = False, draft: bool = False
+    entry: dict[str, Any],
+    path: Path,
+    license: dict[str, Any],
+    video: bool = False,
+    draft: bool = False,
 ) -> dict[str, Any]:
     """One record: the values actually used as its params, the seed beside them.
 
     ``entry`` is the flow params merged with the entry, so the record shows
     the defaults the flow supplied. A still is the ``image`` kind, a clip the
     ``video`` kind with the same measured width and height. A draft clip marks
-    its properties so no assembly mistakes it for a final.
+    its properties so no assembly mistakes it for a final. ``license`` is the
+    flow's unet row, so the revenue tier travels with every receipt.
     """
     seed = int(entry["seed"])
     kind, mime = ("video", "video/mp4") if video else ("image", "image/png")
@@ -132,6 +165,7 @@ def _asset(
         "params": dict(entry),
         "seed": seed,
         "inputs": [],
+        "license": dict(license),
     }
 
 
@@ -200,6 +234,53 @@ def _upload_entry(req: Request, entry: dict[str, Any]) -> str:
     return uploaded
 
 
+def _is_image_key(key: str) -> bool:
+    """A reference placeholder: ``image`` or ``image`` with a number."""
+    return key == "image" or (key.startswith("image") and key[5:].isdigit())
+
+
+def _image_order(key: str) -> tuple[int, int]:
+    """``image`` first, then ``image2`` to ``image10`` in number order."""
+    return (0, 0) if key == "image" else (1, int(key[5:]))
+
+
+def _extra_references(req: Request, inputs: dict[str, Any]) -> list[Path]:
+    """The piece's ``images`` beside its source: the edit's extra references."""
+    raw = inputs.get("images", [])
+    paths = [Path(str(item)) for item in raw] if isinstance(raw, list) else []
+    if len(paths) > MAX_EXTRA_REFERENCES:
+        raise ValueError(f"at most {MAX_EXTRA_REFERENCES} extra images, not {len(paths)}")
+    return [path if path.is_absolute() else req.piece_dir / path for path in paths]
+
+
+def _upload_references(
+    req: Request, flow: dict[str, Any], inputs: dict[str, Any], source: Path | None
+) -> dict[str, str]:
+    """The server names for the flow's ``image`` to ``image10`` placeholders.
+
+    The piece's source uploads first; ``images`` fills ``image2`` onward.
+    Placeholders with no file repeat the first name, so every LoadImage the
+    graph wires reads a file the server holds.
+    """
+    keys = sorted(
+        (key for key in comfyclient.placeholders(flow["graph"]) if _is_image_key(key)),
+        key=_image_order,
+    )
+    if not keys or source is None:
+        return {}
+    extra = _extra_references(req, inputs)
+    if extra and "image2" not in keys:
+        raise ValueError("this flow takes one reference image, not several")
+    files = [source, *extra]
+    uploaded: dict[str, str] = {}
+    for key, path in zip(keys, files, strict=False):
+        uploaded[key] = comfyclient.upload(path)
+        print(f"{path.name} uploaded as {uploaded[key]}", flush=True)
+    for key in keys:
+        uploaded.setdefault(key, uploaded[keys[0]])
+    return uploaded
+
+
 def _size_edit(
     req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
 ) -> None:
@@ -252,21 +333,20 @@ def run(req: Request) -> dict[str, Any]:
     for entry_values in planned:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
     source = None if video else _source_path(flow, inputs)
+    uploads = {} if video else _upload_references(req, flow, inputs, source)
     comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
-    uploaded = comfyclient.upload(source) if source is not None else ""
-    if source is not None:
-        print(f"{source.name} uploaded as {uploaded}", flush=True)
+    license = _license(manifest, flow)
     assets: list[dict[str, Any]] = []
     for entry, entry_values in zip(entries, planned, strict=True):
         if video:
-            uploaded = _upload_entry(req, entry)
-        if source is not None or video:
-            entry_values["image"] = uploaded
+            entry_values["image"] = _upload_entry(req, entry)
+        else:
+            entry_values.update(uploads)
         graph = comfyclient.fill(flow["graph"], entry_values)
         found = comfyclient.images(comfyclient.history(comfyclient.submit(graph)))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
-            assets.append(_asset({**entry_values, **meta}, path, video, draft))
+            assets.append(_asset({**entry_values, **meta}, path, license, video, draft))
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 
 
@@ -489,6 +569,7 @@ def doctor(req: Request) -> dict[str, Any]:
         comfyclient.doctor_gpu(),
         comfyclient.doctor_gpu_free(),
         comfyclient.doctor_models(req, manifest, PULL_FIX),
+        comfyclient.doctor_licenses(manifest),
         comfyclient.doctor_checkout(manifest, PULL_FIX),
     ]
     if req.depth == "full":

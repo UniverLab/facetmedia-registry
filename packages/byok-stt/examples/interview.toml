@@ -1,0 +1,7 @@
+# A paid transcription: one interview recording, with its second beside it.
+# Dry-run only: facet run interview.toml --dry-run sends nothing and quotes the cost.
+capability = "byok-stt.transcribe"
+
+[inputs]
+audio = "entrevista.wav"
+model = "nova-3"

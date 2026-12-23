@@ -1,4 +1,4 @@
-"""The comfy manifest: the server pin, the ten models and the prompt guard.
+"""The comfy manifest: the server pin, the twelve models and the prompt guard.
 
 The registry suite runs without the core, so the checks here read the
 manifest and the flow as data. The closed item set pins what the core turns
@@ -12,6 +12,7 @@ test.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import tomllib
@@ -31,6 +32,10 @@ FLOW_KLEIN = json.loads((PACKAGE / "flows" / "flux2-klein-4b.json").read_text(en
 FLOW_IMG2IMG = json.loads(
     (PACKAGE / "flows" / "flux2-klein-img2img.json").read_text(encoding="utf-8")
 )
+FLOW_FLUX3 = json.loads((PACKAGE / "flows" / "flux3-klein.json").read_text(encoding="utf-8"))
+FLOW_FLUX3_EDIT = json.loads(
+    (PACKAGE / "flows" / "flux3-klein-edit.json").read_text(encoding="utf-8")
+)
 FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v.json").read_text(encoding="utf-8"))
 CAPABILITY = MANIFEST["capabilities"]["still"]
 EDIT = MANIFEST["capabilities"]["edit"]
@@ -44,7 +49,7 @@ GUARD = re.compile(ITEMS["prompt"]["pattern"])
 
 #: The requirements and image defaults the manifest declares.
 RAM_GB = 16
-DISK_GB = 40
+DISK_GB = 48
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
@@ -52,9 +57,14 @@ DEFAULT_CLIP_HEIGHT = 704
 DEFAULT_CLIP_LENGTH = 49
 #: The one side a piece may give: the runner derives the other from the source.
 GIVEN_WIDTH = 1280
+#: Extra reference images beside the piece's source: ``image2`` to ``image10``.
+MAX_EXTRA_IMAGES = 9
 KLEIN_STEPS = 4
 CFG = 1
 KLEIN_CFG = 1
+FLUX3_STEPS = 16
+FLUX3_CFG = 1
+FLUX3_SAMPLER = "euler"
 SIDE_MIN = 64
 SIDE_MAX = 2048
 SIDE_MULTIPLE = 64
@@ -92,6 +102,8 @@ FLOW_KNOBS = {
     },
     "flux2-klein-4b": {"steps": 4, "cfg": 1, "sampler": "euler"},
     "flux2-klein-img2img": {"steps": 4, "cfg": 1, "sampler": "euler"},
+    "flux3-klein": {"steps": 16, "cfg": 1, "sampler": "euler"},
+    "flux3-klein-edit": {"steps": 16, "cfg": 1, "sampler": "euler"},
     "wan22-i2v": {
         "steps": 20,
         "cfg": 5,
@@ -176,8 +188,9 @@ PLATE_NEGATIVE = (
     "deformed machine, melting, morphing"
 )
 
-#: The ten models the lab's clone holds, pinned by sha256, size and path.
-#: ``flux2-qwen-clip`` shares the z-image clip's file: pull downloads it once.
+#: The twelve models the lab's clone holds, pinned by sha256, size and path.
+#: ``flux2-qwen-clip`` shares the z-image clip's file and ``flux3-klein-vae``
+#: shares the flux2 vae's file: pull downloads each once.
 LAB_MODELS = {
     "z-image-turbo-unet": (
         "be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635",
@@ -205,6 +218,16 @@ LAB_MODELS = {
         "z-image-qwen-clip/qwen_3_4b_fp8_mixed.safetensors",
     ),
     "flux2-klein-vae": (
+        "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+        336211292,
+        "flux2-klein-vae/flux2-vae.safetensors",
+    ),
+    "flux3-klein-unet": (
+        "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2",
+        5827874779,
+        "flux3-klein-unet/flux3-image-klein-int8-convrot.safetensors",
+    ),
+    "flux3-klein-vae": (
         "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
         336211292,
         "flux2-klein-vae/flux2-vae.safetensors",
@@ -240,6 +263,10 @@ FLUX2_REPO = (
     "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/"
     "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/"
 )
+FLUX3_REPO = (
+    "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/"
+    "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/"
+)
 WAN_REPO = (
     "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/"
 )
@@ -257,6 +284,8 @@ MODEL_REPOS = {
     "flux2-klein-unet": FLUX2_REPO,
     "flux2-qwen-clip": Z_IMAGE_REPO,
     "flux2-klein-vae": FLUX2_REPO,
+    "flux3-klein-unet": FLUX3_REPO,
+    "flux3-klein-vae": FLUX3_REPO,
     "wan2v2-unet": KIJAI_REPO,
     "wan2v2-vae": WAN_REPO,
     "wan2v2-clip": WAN_REPO,
@@ -311,20 +340,47 @@ def test_the_requirements_are_one_gpu_job() -> None:
     assert "platforms" not in requirements
 
 
-def test_the_ten_models_are_the_lab_files() -> None:
+#: Every model id with its license tier: the two FLUX 3 rows are the
+#: revenue-capped FLUX Kommunity rows, everything else is uncapped Apache-2.0.
+LAB_LICENSES = {
+    "z-image-turbo-unet": ("Apache-2.0", True, False),
+    "z-image-qwen-clip": ("Apache-2.0", True, False),
+    "z-image-vae": ("Apache-2.0", True, False),
+    "flux2-klein-unet": ("Apache-2.0", True, False),
+    "flux2-qwen-clip": ("Apache-2.0", True, False),
+    "flux2-klein-vae": ("Apache-2.0", True, False),
+    "wan2v2-unet": ("Apache-2.0", True, False),
+    "wan2v2-vae": ("Apache-2.0", True, False),
+    "wan2v2-clip": ("Apache-2.0", True, False),
+    "wan2v2-fastwan-lora": ("Apache-2.0", True, False),
+    "flux3-klein-unet": ("FLUX-Kommunity-NC", False, True),
+    "flux3-klein-vae": ("FLUX-Kommunity-NC", False, True),
+}
+
+
+def test_the_twelve_models_are_the_lab_files() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
-    assert set(models) == set(LAB_MODELS)
+    assert set(models) == set(LAB_MODELS) == set(LAB_LICENSES)
     for model_id, (sha256, size, path) in LAB_MODELS.items():
         model = models[model_id]
         assert model["sha256"] == sha256
         assert model["bytes"] == size
         assert model["path"] == path
-        assert model["spdx"] == "Apache-2.0"
-        assert model["commercial_use"] is True
-        assert model["requires_acceptance"] is False
+        spdx, commercial, acceptance = LAB_LICENSES[model_id]
+        assert model["spdx"] == spdx, model_id
+        assert model["commercial_use"] is commercial, model_id
+        assert model["requires_acceptance"] is acceptance, model_id
         assert model["url"].startswith(MODEL_REPOS[model_id])
         # Per-file entries: an HF entry would download the whole revision.
         assert "hf_repo" not in model
+    capped = [model_id for model_id, (_, commercial, _) in LAB_LICENSES.items() if not commercial]
+    assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
+
+
+def test_the_package_is_at_version_0_3_0() -> None:
+    assert MANIFEST["version"] == "0.3.0"
+    assert MANIFEST["name"] == "comfy"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b4,<0.2"
 
 
 def _assert_knob_fields(items: dict[str, dict[str, object]], names: tuple[str, ...]) -> None:
@@ -347,7 +403,7 @@ def test_the_image_input_is_closed_with_its_sizes_and_knobs() -> None:
     assert IMAGE["type"] == "array"
     assert IMAGE["required"] is True
     assert IMAGE["min_items"] == 1
-    assert set(ITEMS) == {"name", "prompt", "seed", "width", "height", *KNOB_FIELDS}
+    assert set(ITEMS) == {"name", "prompt", "seed", "width", "height", "bbox", *KNOB_FIELDS}
     assert ITEMS["name"]["pattern"] == "^[a-z0-9][a-z0-9-]*$"
     assert ITEMS["seed"]["required"] is True
     assert ITEMS["seed"]["type"] == "integer"
@@ -374,9 +430,22 @@ def test_every_size_field_is_a_multiple_of_64() -> None:
 def test_the_workflow_input_is_an_enum_without_a_default() -> None:
     workflow = CAPABILITY["inputs"]["workflow"]
     assert workflow["type"] == "enum"
-    assert workflow["values"] == ["z-image-turbo", "flux2-klein-4b"]
+    assert workflow["values"] == ["z-image-turbo", "flux3-klein", "flux2-klein-4b"]
     assert "default" not in workflow
-    assert "z-image-turbo" in workflow["description"]
+    assert "flux3-klein" in workflow["description"]
+    # The runner's default is the capped model; the uncapped klein stays explicit.
+    assert "flux2-klein-4b" in workflow["description"]
+    assert "uncapped" in workflow["description"]
+
+
+def test_the_still_bbox_is_an_optional_patternless_string() -> None:
+    bbox = ITEMS["bbox"]
+    assert bbox["type"] == "string"
+    assert bbox["required"] is False
+    # Boxes name what goes where and may carry any word: no guard pattern.
+    assert "pattern" not in bbox
+    assert "default" not in bbox
+    assert "0-1000" in bbox["description"] or "1000" in bbox["description"]
 
 
 def test_every_capability_takes_an_optional_flow() -> None:
@@ -394,7 +463,16 @@ def test_the_edit_capability_is_an_image_from_a_reference() -> None:
     assert EDIT["preview"]["viewer"] == "image"
     assert EDIT_SOURCE["type"] == "path"
     assert EDIT_SOURCE["required"] is True
-    assert set(EDIT["inputs"]) == {"source", "image", "flow"}
+    assert set(EDIT["inputs"]) == {"source", "images", "image", "flow"}
+
+
+def test_the_edit_images_are_an_optional_capped_array_of_paths() -> None:
+    images = EDIT["inputs"]["images"]
+    assert images["type"] == "array"
+    assert images["required"] is False
+    assert images["max_items"] == MAX_EXTRA_IMAGES
+    assert "image2" in images["description"]
+    assert "pattern" not in images
 
 
 def test_the_edit_entries_have_the_still_shape_and_defaults() -> None:
@@ -407,6 +485,7 @@ def test_the_edit_entries_have_the_still_shape_and_defaults() -> None:
         "steps",
         "cfg",
         "sampler",
+        "bbox",
     }
     # The img2img flow carries no scheduler and no shift.
     _assert_knob_fields(EDIT_ITEMS, ("steps", "cfg", "sampler"))
@@ -592,6 +671,22 @@ def test_an_edit_entry_without_a_size_reaches_the_runner(tmp_path: Path) -> None
     assert values["image"] == [{"name": "out", "prompt": "a quiet forest", "seed": 1}]
 
 
+def test_an_edit_entry_with_images_and_bbox_reaches_the_runner(tmp_path: Path) -> None:
+    """The unified edit takes extra references and boxes through validation."""
+    (tmp_path / "source.png").write_bytes(b"png")
+    (tmp_path / "second.png").write_bytes(b"png")
+    piece = {
+        "source": "source.png",
+        "images": ["second.png"],
+        "image": [
+            {"name": "out", "prompt": "a quiet forest", "seed": 1, "bbox": "[0, 0, 500, 500] pond"}
+        ],
+    }
+    values = validate(facet_capability("comfy.edit"), piece, tmp_path)
+    assert values["images"] == [str(tmp_path / "second.png")]
+    assert values["image"][0]["bbox"] == "[0, 0, 500, 500] pond"
+
+
 def test_an_edit_entry_with_one_size_keeps_only_that_one(tmp_path: Path) -> None:
     """A given width validates and the height stays omitted for the runner."""
     (tmp_path / "source.png").write_bytes(b"png")
@@ -755,6 +850,72 @@ def test_the_klein_flow_fills_the_names_of_its_three_models() -> None:
     assert placeholders == {"prompt", "seed", "width", "height", "steps", "cfg", "sampler", "name"}
 
 
+def test_the_flux3_flow_fills_the_names_of_its_three_models() -> None:
+    graph = FLOW_FLUX3["graph"]
+    assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
+    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux2-qwen-clip"][2]).name
+    assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["flux3-klein-vae"][2]).name
+    assert FLOW_FLUX3["params"] == {
+        "width": 1344,
+        "height": 768,
+        "seed": 0,
+        "steps": 16,
+        "cfg": 1,
+        "sampler": "euler",
+        "bbox": "",
+    }
+    placeholders = set(re.findall(r'"\$([a-z0-9]+)"', json.dumps(graph)))
+    assert placeholders == {
+        "prompt",
+        "bbox",
+        "seed",
+        "width",
+        "height",
+        "steps",
+        "cfg",
+        "sampler",
+        "name",
+    }
+    # The boxes join the prompt before the guider sees it.
+    assert graph["conditioning"]["inputs"]["conditioning_1"] == ["positive", 0]
+    assert graph["conditioning"]["inputs"]["conditioning_2"] == ["boxes", 0]
+    assert graph["guider"]["inputs"]["positive"] == ["conditioning", 0]
+
+
+def test_the_flux3_edit_flow_chains_ten_references() -> None:
+    graph = FLOW_FLUX3_EDIT["graph"]
+    assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
+    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux2-qwen-clip"][2]).name
+    assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["flux3-klein-vae"][2]).name
+    assert FLOW_FLUX3_EDIT["uploads"] == [f"image{n}" if n > 1 else "image" for n in range(1, 11)]
+    assert FLOW_FLUX3_EDIT["params"]["steps"] == FLUX3_STEPS
+    assert FLOW_FLUX3_EDIT["params"]["bbox"] == ""
+    placeholders = set(re.findall(r'"\$([a-z0-9]+)"', json.dumps(graph)))
+    assert placeholders == {
+        "image",
+        *(f"image{n}" for n in range(2, 11)),
+        "prompt",
+        "bbox",
+        "seed",
+        "width",
+        "height",
+        "steps",
+        "cfg",
+        "sampler",
+        "name",
+    }
+    # Every reference loads its file, encodes it, and chains after the last.
+    for n in range(1, 11):
+        key = "image" if n == 1 else f"image{n}"
+        load = "source" if n == 1 else f"ref{n}"
+        assert graph[load]["class_type"] == "LoadImage"
+        assert graph[load]["inputs"]["image"] == f"${key}"
+    assert graph["reference"]["inputs"]["conditioning"] == ["combined", 0]
+    assert graph["reference10"]["inputs"]["conditioning"] == ["reference9", 0]
+    assert graph["guider"]["inputs"]["positive"] == ["reference10", 0]
+    assert "denoise" not in json.dumps(graph)
+
+
 def test_the_wan_flow_animates_the_uploaded_still() -> None:
     graph = FLOW_WAN["graph"]
     assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["wan2v2-unet"][2]).name
@@ -862,6 +1023,8 @@ def test_the_skill_documents_the_flows_and_the_server() -> None:
     text = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
     for flow in (
         "z-image-turbo",
+        "flux3-klein",
+        "flux3-klein-edit",
         "flux2-klein-4b",
         "flux2-klein-img2img",
         "wan22-i2v",
@@ -874,6 +1037,17 @@ def test_the_skill_documents_the_flows_and_the_server() -> None:
     assert "GPL-3.0-or-later" in text
     # comfy_args is inert in this registry: runner.py never reads it.
     assert "comfy_args" not in text
+
+
+def test_the_skill_states_the_flux3_license_cap() -> None:
+    text = (PACKAGE / "skill" / "SKILL.md").read_text(encoding="utf-8")
+    assert "FLUX-Kommunity-NC" in text
+    assert "$5M" in text
+    assert "flux3-klein-unet" in text
+    assert "flux2-klein-unet" in text
+    # The uncapped klein stays explicitly selectable for commercial use.
+    assert 'workflow: "flux2-klein-4b"' in text
+    assert "uncapped" in text
 
 
 EXAMPLE_FILES = (
@@ -914,3 +1088,135 @@ def test_the_skill_references_and_examples_exist() -> None:
         path = PACKAGE / name
         assert path.is_file(), name
         assert path.stat().st_size > 0, name
+
+
+def _load_comfyclient() -> Any:
+    spec = importlib.util.spec_from_file_location("comfyclient", ROOT / "lib" / "comfyclient.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+COMFYCLIENT = _load_comfyclient()
+
+#: Each workflow enum value with the flow file that implements it.
+FLOW_FOR_WORKFLOW = {
+    ("still", "z-image-turbo"): "z-image-turbo.json",
+    ("still", "flux3-klein"): "flux3-klein.json",
+    ("still", "flux2-klein-4b"): "flux2-klein-4b.json",
+    ("clip", "wan22-i2v"): "wan22-i2v.json",
+    ("clip", "wan22-i2v-fast"): "wan22-i2v-fast.json",
+}
+
+#: The models each workflow value loads: the core gates only these, so a
+#: free flow never needs another flow's licence. The edit capability runs
+#: the fixed flux3-klein-edit flow, which has no workflow enum to map.
+FLOW_MODELS = {
+    ("still", "z-image-turbo"): [
+        "z-image-turbo-unet",
+        "z-image-qwen-clip",
+        "z-image-vae",
+    ],
+    ("still", "flux3-klein"): [
+        "flux3-klein-unet",
+        "flux3-klein-vae",
+        "flux2-qwen-clip",
+    ],
+    ("still", "flux2-klein-4b"): [
+        "flux2-klein-unet",
+        "flux2-klein-vae",
+        "flux2-qwen-clip",
+    ],
+    ("clip", "wan22-i2v"): ["wan2v2-unet", "wan2v2-clip", "wan2v2-vae"],
+    ("clip", "wan22-i2v-fast"): [
+        "wan2v2-unet",
+        "wan2v2-clip",
+        "wan2v2-vae",
+        "wan2v2-fastwan-lora",
+    ],
+}
+
+#: Workflow values whose flows load no model needing licence acceptance.
+FREE_WORKFLOWS = [
+    ("still", "z-image-turbo"),
+    ("still", "flux2-klein-4b"),
+    ("clip", "wan22-i2v"),
+    ("clip", "wan22-i2v-fast"),
+]
+
+
+def _declared_model_files(ids: list[str]) -> set[str]:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    return {Path(by_id[model_id]["path"]).name for model_id in ids}
+
+
+def _loaded_model_files(flow: dict[str, Any]) -> set[str]:
+    return {str(value) for _key, value in COMFYCLIENT.model_inputs(flow["graph"])}
+
+
+def _manifest_flow_ids(capability: str, workflow: str) -> list[str]:
+    return MANIFEST["capabilities"][capability]["flow_models"][workflow]
+
+
+def _unlisted_loads(flow: dict[str, Any], capability: str, workflow: str) -> set[str]:
+    """The model files the flow loads that its workflow value does not declare."""
+    declared = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    return _loaded_model_files(flow) - declared
+
+
+@pytest.mark.parametrize(("capability", "workflow"), sorted(FLOW_FOR_WORKFLOW))
+def test_each_workflow_value_declares_its_flow_models(capability: str, workflow: str) -> None:
+    values = MANIFEST["capabilities"][capability]["inputs"]["workflow"]["values"]
+    declared = MANIFEST["capabilities"][capability].get("flow_models", {})
+    assert set(declared) == set(values), capability
+    assert declared[workflow] == FLOW_MODELS[(capability, workflow)]
+
+
+@pytest.mark.parametrize(("capability", "workflow"), sorted(FLOW_FOR_WORKFLOW))
+def test_each_flow_loads_only_its_declared_models(capability: str, workflow: str) -> None:
+    name = FLOW_FOR_WORKFLOW[(capability, workflow)]
+    flow = json.loads((PACKAGE / "flows" / name).read_text(encoding="utf-8"))
+    declared = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    assert _unlisted_loads(flow, capability, workflow) == set()
+    assert declared <= _loaded_model_files(flow)
+
+
+@pytest.mark.parametrize("path", sorted((PACKAGE / "flows").glob("*.json")), ids=lambda p: p.name)
+def test_every_flow_file_loads_only_package_models(path: Path) -> None:
+    """Flows with no workflow mapping (edit, img2img) load only declared package files."""
+    flow = json.loads(path.read_text(encoding="utf-8"))
+    package_files = {Path(model["path"]).name for model in MANIFEST["models"]}
+    assert _loaded_model_files(flow) <= package_files, path.name
+
+
+@pytest.mark.parametrize(("capability", "workflow"), FREE_WORKFLOWS)
+def test_free_flows_declare_no_acceptance_model(capability: str, workflow: str) -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = _manifest_flow_ids(capability, workflow)
+    assert declared
+    for model_id in declared:
+        assert by_id[model_id]["requires_acceptance"] is False, model_id
+
+
+def test_the_flux3_flow_declares_its_capped_models() -> None:
+    by_id = {model["id"]: model for model in MANIFEST["models"]}
+    declared = FLOW_MODELS[("still", "flux3-klein")]
+    assert "flux3-klein-unet" in declared
+    assert "flux3-klein-vae" in declared
+    assert by_id["flux3-klein-unet"]["requires_acceptance"] is True
+    assert by_id["flux3-klein-vae"]["requires_acceptance"] is True
+
+
+def test_a_flow_loading_an_undeclared_restricted_model_is_caught() -> None:
+    flow = json.loads((PACKAGE / "flows" / "z-image-turbo.json").read_text(encoding="utf-8"))
+    assert _unlisted_loads(flow, "still", "z-image-turbo") == set()
+    graph = dict(flow["graph"])
+    graph["smuggled"] = {
+        "class_type": "UNETLoader",
+        "inputs": {"unet_name": "flux3-image-klein-int8-convrot.safetensors"},
+    }
+    smuggled = {"graph": graph}
+    assert _unlisted_loads(smuggled, "still", "z-image-turbo") == {
+        "flux3-image-klein-int8-convrot.safetensors"
+    }

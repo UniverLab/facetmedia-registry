@@ -1,0 +1,10 @@
+# Search the stock catalogues for dawn-harbour B-roll.
+# Dry-run only: facet run search.toml --dry-run sends nothing and touches no network.
+capability = "stock.search"
+
+[inputs]
+query = "harbour at dawn"
+kind = "video"
+orientation = "landscape"
+page = 1
+commercial = true

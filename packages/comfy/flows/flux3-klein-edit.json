@@ -1,0 +1,484 @@
+{
+  "about": "FLUX 3 Image Klein distilled int8 instruction edit (Black Forest Labs, FLUX-Kommunity-NC: non-commercial over US$5M/yr revenue). Up to ten reference images chain through ReferenceLatent; the bbox text joins the prompt for layout. Unlike classic img2img, no denoise-strength control.",
+  "params": {"image": "", "prompt": "", "name": "edit", "width": 1344, "height": 768, "seed": 0, "steps": 16, "cfg": 1, "sampler": "euler", "bbox": "", "image2": "", "image3": "", "image4": "", "image5": "", "image6": "", "image7": "", "image8": "", "image9": "", "image10": ""},
+  "uploads": ["image", "image2", "image3", "image4", "image5", "image6", "image7", "image8", "image9", "image10"],
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "flux3-image-klein-int8-convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "flux2",
+        "device": "default"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae.safetensors"
+      }
+    },
+    "positive_text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "$prompt",
+        "clip": [
+          "clip",
+          0
+        ]
+      }
+    },
+    "bbox_text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "$bbox",
+        "clip": [
+          "clip",
+          0
+        ]
+      }
+    },
+    "combined": {
+      "class_type": "ConditioningCombine",
+      "inputs": {
+        "conditioning_1": [
+          "positive_text",
+          0
+        ],
+        "conditioning_2": [
+          "bbox_text",
+          0
+        ]
+      }
+    },
+    "source": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image"
+      }
+    },
+    "encoded_source": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "source",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "combined",
+          0
+        ],
+        "latent": [
+          "encoded_source",
+          0
+        ]
+      }
+    },
+    "ref2": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image2"
+      }
+    },
+    "encoded2": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref2",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference2": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference",
+          0
+        ],
+        "latent": [
+          "encoded2",
+          0
+        ]
+      }
+    },
+    "ref3": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image3"
+      }
+    },
+    "encoded3": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref3",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference3": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference2",
+          0
+        ],
+        "latent": [
+          "encoded3",
+          0
+        ]
+      }
+    },
+    "ref4": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image4"
+      }
+    },
+    "encoded4": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref4",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference4": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference3",
+          0
+        ],
+        "latent": [
+          "encoded4",
+          0
+        ]
+      }
+    },
+    "ref5": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image5"
+      }
+    },
+    "encoded5": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref5",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference5": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference4",
+          0
+        ],
+        "latent": [
+          "encoded5",
+          0
+        ]
+      }
+    },
+    "ref6": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image6"
+      }
+    },
+    "encoded6": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref6",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference6": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference5",
+          0
+        ],
+        "latent": [
+          "encoded6",
+          0
+        ]
+      }
+    },
+    "ref7": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image7"
+      }
+    },
+    "encoded7": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref7",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference7": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference6",
+          0
+        ],
+        "latent": [
+          "encoded7",
+          0
+        ]
+      }
+    },
+    "ref8": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image8"
+      }
+    },
+    "encoded8": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref8",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference8": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference7",
+          0
+        ],
+        "latent": [
+          "encoded8",
+          0
+        ]
+      }
+    },
+    "ref9": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image9"
+      }
+    },
+    "encoded9": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref9",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference9": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference8",
+          0
+        ],
+        "latent": [
+          "encoded9",
+          0
+        ]
+      }
+    },
+    "ref10": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image10"
+      }
+    },
+    "encoded10": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "ref10",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "reference10": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "reference9",
+          0
+        ],
+        "latent": [
+          "encoded10",
+          0
+        ]
+      }
+    },
+    "negative": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "positive_text",
+          0
+        ]
+      }
+    },
+    "guider": {
+      "class_type": "CFGGuider",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "positive": [
+          "reference10",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "cfg": "$cfg"
+      }
+    },
+    "latent": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": {
+        "width": "$width",
+        "height": "$height",
+        "batch_size": 1
+      }
+    },
+    "sigmas": {
+      "class_type": "Flux2Scheduler",
+      "inputs": {
+        "steps": "$steps",
+        "width": "$width",
+        "height": "$height"
+      }
+    },
+    "noise": {
+      "class_type": "RandomNoise",
+      "inputs": {
+        "noise_seed": "$seed"
+      }
+    },
+    "select": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "$sampler"
+      }
+    },
+    "sampler": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "noise",
+          0
+        ],
+        "guider": [
+          "guider",
+          0
+        ],
+        "sampler": [
+          "select",
+          0
+        ],
+        "sigmas": [
+          "sigmas",
+          0
+        ],
+        "latent_image": [
+          "latent",
+          0
+        ]
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sampler",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "decode",
+          0
+        ],
+        "filename_prefix": "$name"
+      }
+    }
+  }
+}

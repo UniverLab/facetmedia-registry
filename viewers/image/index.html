@@ -18,11 +18,23 @@
           <h2>image</h2>
           <div id="stage" class="stage fit" tabindex="0">
             <img id="still" alt="" />
+            <div id="overlay"><div id="draft" hidden></div></div>
           </div>
           <div class="controls">
             <button id="bg" type="button" aria-pressed="false">checkerboard</button>
             <span id="hint" class="muted">click or Z for 1:1 pixels, drag to pan</span>
           </div>
+          <section id="marks" class="marks">
+            <h2>marks</h2>
+            <button id="mark-mode" type="button" aria-pressed="false">mark</button>
+            <form id="mark-form" hidden>
+              <label for="comment">correction</label>
+              <input id="comment" name="comment" type="text" autocomplete="off" />
+              <button id="mark-save" type="submit">save mark</button>
+            </form>
+            <p id="mark-status" role="status"></p>
+            <ul id="mark-list"></ul>
+          </section>
         </section>
         <h2>metrics</h2>
         <table id="stats">

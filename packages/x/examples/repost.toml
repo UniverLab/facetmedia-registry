@@ -1,0 +1,8 @@
+# A quote repost: the comment rides above the target post, named by URL.
+# Dry-run only: facet run repost.toml --dry-run sends nothing.
+# Connect the account first with facet auth login x in your own terminal.
+capability = "x.repost"
+
+[inputs]
+target = "https://x.com/univerlab/status/1900000000000000001"
+comment = "El banco, visto de cerca."

@@ -117,19 +117,30 @@ own viewer when its preview can be opened), `audio` (a play/pause button and spa
 silences and the played part in Hueso over the rest in Hueso tenue, scrubbable
 by click and drag, the time in Sometype Mono with ←/→ seeking a second, the
 momentary loudness against its dashed target, the integrated LUFS, true peak,
-duration, sample rate, clipped samples, silences and `peak_limited`, and the
-speech alignment), `cad` (every view the preview lists as a large panel that
+duration, sample rate, clipped samples, silences and `peak_limited`, the
+speech alignment, and review marks: a «mark here» button that keeps the tapped
+second, a correction field, and the server-confirmed marks ticked on the
+waveform's time axis through `GET /review.json` and `POST /review/add` with
+the session token the record carries as `review_token`), `cad` (every view the preview lists as a large panel that
 enlarges from a click or Enter, the solid's measures beside the volume and
 bounding box its parameters expected, the drawing's layers and audit),
 `document` (a paginated PDF page by page: thumbnails, the selected page, the
 PDF a click away), `image` (the still fitted by default, 1:1 pixels on a click
 or Z with a drag to pan, a checkerboard behind transparent PNGs, its pixels and
-file size), `post` (a receipt's thread: the network, the account and the state,
+file size, and review marks: a mark mode where a tap saves a point and a drag
+draws a box in the still's own pixels, with the server-confirmed marks boxed
+over the still through `GET /review.json` and `POST /review/add` with the
+session token the record carries as `review_token`), `post` (a receipt's thread: the network, the account and the state,
 each post's text in order with a link to its public URL, its images inline and
 its videos as players, and Señal only on a verified `published` post), `video`
 (by the record's mime: a clip letterboxed on the slide black
 with play/pause, a scrub bar, the time and the frame number, `,`/`.` stepping a
-frame while paused and F for full screen; a GIF looped on the same stage with
+frame while paused and F for full screen, and review marks: a «mark here»
+button that keeps the tapped second, a correction field, and the
+server-confirmed marks ticked on the seek bar and listed with their time and
+text through `GET /review.json` and `POST /review/add` with the session token
+the record carries as `review_token`, tapping a mark seeking there and pausing;
+a GIF looped on the same stage with
 its `GIF · loops · <frames> frames · <fps> fps` line; a file the browser cannot
 play falling back to the preview's first image or its kind, with the asset one
 click away; resolution, fps, frames, duration and any audio streams and

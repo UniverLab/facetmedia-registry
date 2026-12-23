@@ -1,0 +1,5 @@
+# A short clip cut out of its background: one transparent .webm with alpha.
+capability = "rembg.video"
+
+[inputs]
+video = "clip.mp4"

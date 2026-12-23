@@ -5,6 +5,7 @@
 
 import { renderHeader } from "/kit/header.js";
 import { assetUrl, loadAsset } from "/kit/load.js";
+import { getToken, loadImageMarks, saveImageMark } from "/kit/review.js";
 
 /*: A pointer that moved less than this is a click, not a pan. */
 const DRAG_SLOP = 3;
@@ -24,6 +25,8 @@ function main({ name, record, preview }) {
   document.getElementById("bg").addEventListener("click", () => toggleBackground(stage));
   fillStats(record, preview);
   renderDetails(preview);
+  getToken(record);
+  wireMarks(stage, image);
 }
 
 /** Fit the still to the stage, or show it at 1:1 pixels. Returns the new state. */
@@ -33,9 +36,13 @@ function toggleFit(stage) {
   return fitted;
 }
 
+/*: Mark mode owns the pointer while it is on: zoom and pan wait for it. */
+let markMode = false;
+
 function wireStage(stage) {
   let drag = null;
   stage.addEventListener("pointerdown", (event) => {
+    if (markMode) return;
     drag = {
       x: event.clientX,
       y: event.clientY,
@@ -63,6 +70,7 @@ function wireStage(stage) {
   });
   window.addEventListener("keydown", (event) => {
     if (event.key !== "z" && event.key !== "Z") return;
+    if (markMode) return;
     event.preventDefault();
     toggleFit(stage);
   });
@@ -124,6 +132,199 @@ function renderDetails(preview) {
   kvRow(list, "prompt", preview.prompt ?? "—");
   kvRow(list, "seed", String(preview.seed ?? "—"));
   kvRow(list, "size", `${preview.width ?? "—"} × ${preview.height ?? "—"} px`);
+}
+
+/* ---- the review marks ---- */
+
+/*: The confirmed marks, oldest first; one box each over the still. */
+let reviewMarks = [];
+
+/** A screen point in the still's own pixels, or null outside the still. */
+export function toImagePixels(image, clientX, clientY) {
+  const rect = image.getBoundingClientRect();
+  if (!(rect.width > 0) || !(rect.height > 0)) return null;
+  const x = Math.round(((clientX - rect.left) * image.naturalWidth) / rect.width);
+  const y = Math.round(((clientY - rect.top) * image.naturalHeight) / rect.height);
+  if (x < 0 || y < 0 || x >= image.naturalWidth || y >= image.naturalHeight) return null;
+  return { x, y };
+}
+
+/** Keep the overlay on the still's box, so %-placed boxes ride every zoom. */
+function syncOverlay(image) {
+  const overlay = document.getElementById("overlay");
+  overlay.style.left = `${image.offsetLeft}px`;
+  overlay.style.top = `${image.offsetTop}px`;
+  overlay.style.width = `${image.offsetWidth}px`;
+  overlay.style.height = `${image.offsetHeight}px`;
+}
+
+function markLabel(mark) {
+  const box = mark.w > 0 || mark.h > 0 ? ` ${mark.w}×${mark.h}` : "";
+  return `(${mark.x}, ${mark.y}${box}) — ${mark.text}`;
+}
+
+function paintMark(image, mark) {
+  const box = document.createElement("div");
+  box.className = mark.w === 0 && mark.h === 0 ? "markbox point" : "markbox";
+  box.style.left = `${(mark.x / image.naturalWidth) * 100}%`;
+  box.style.top = `${(mark.y / image.naturalHeight) * 100}%`;
+  box.style.width = `${(mark.w / image.naturalWidth) * 100}%`;
+  box.style.height = `${(mark.h / image.naturalHeight) * 100}%`;
+  box.title = markLabel(mark);
+  return box;
+}
+
+/** Show the confirmed marks over the still and in the list below it. */
+function renderMarks(image) {
+  const overlay = document.getElementById("overlay");
+  const draft = document.getElementById("draft");
+  if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+    overlay.replaceChildren(...reviewMarks.map((mark) => paintMark(image, mark)), draft);
+  }
+  const list = document.getElementById("mark-list");
+  list.replaceChildren(
+    ...reviewMarks.map((mark) => {
+      const item = document.createElement("li");
+      item.textContent = markLabel(mark);
+      return item;
+    }),
+  );
+  list.hidden = reviewMarks.length === 0;
+  syncOverlay(image);
+}
+
+/** The box two image pixels span, clamped to the still. */
+function clampBox(image, first, second) {
+  const x = Math.min(first.x, second.x);
+  const y = Math.min(first.y, second.y);
+  const w = Math.min(Math.abs(first.x - second.x), image.naturalWidth - x);
+  const h = Math.min(Math.abs(first.y - second.y), image.naturalHeight - y);
+  return { x, y, w, h };
+}
+
+/** The tap keeps its pixel, the save keeps the words: a failed save says
+    why and never adds a mark the server did not confirm. */
+function wireMarks(stage, image) {
+  const section = document.getElementById("marks");
+  const mode = document.getElementById("mark-mode");
+  const form = document.getElementById("mark-form");
+  const input = document.getElementById("comment");
+  const status = document.getElementById("mark-status");
+  const draft = document.getElementById("draft");
+  let pending = null;
+  let gesture = null;
+  loadImageMarks().then((result) => {
+    if (result.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!result.ok) {
+      status.textContent = `marks unavailable: ${result.error}`;
+      return;
+    }
+    reviewMarks = result.marks;
+    renderMarks(image);
+  });
+  image.addEventListener("load", () => renderMarks(image));
+  new ResizeObserver(() => syncOverlay(image)).observe(image);
+  mode.addEventListener("click", () => {
+    markMode = !markMode;
+    mode.setAttribute("aria-pressed", String(markMode));
+    mode.textContent = markMode ? "done marking" : "mark";
+    gesture = null;
+    draft.hidden = true;
+    status.textContent = markMode ? "mark mode: tap for a point, drag for a box." : "";
+  });
+  const showDraft = (event) => {
+    const first = toImagePixels(image, gesture.x, gesture.y);
+    const second = toImagePixels(image, event.clientX, event.clientY);
+    if (first === null || second === null) {
+      draft.hidden = true;
+      return;
+    }
+    const box = clampBox(image, first, second);
+    draft.style.left = `${(box.x / image.naturalWidth) * 100}%`;
+    draft.style.top = `${(box.y / image.naturalHeight) * 100}%`;
+    draft.style.width = `${(box.w / image.naturalWidth) * 100}%`;
+    draft.style.height = `${(box.h / image.naturalHeight) * 100}%`;
+    draft.hidden = false;
+  };
+  stage.addEventListener("pointerdown", (event) => {
+    if (!markMode) return;
+    gesture = { x: event.clientX, y: event.clientY };
+    stage.setPointerCapture?.(event.pointerId);
+  });
+  stage.addEventListener("pointermove", (event) => {
+    if (!markMode || gesture === null) return;
+    showDraft(event);
+  });
+  const cancel = () => {
+    gesture = null;
+    draft.hidden = true;
+  };
+  stage.addEventListener("pointercancel", cancel);
+  stage.addEventListener("pointerup", (event) => {
+    if (!markMode || gesture === null) return;
+    const start = gesture;
+    cancel();
+    const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (moved < DRAG_SLOP) {
+      const point = toImagePixels(image, start.x, start.y);
+      if (point === null) {
+        status.textContent = "the tap landed outside the image.";
+        return;
+      }
+      pending = { x: point.x, y: point.y, w: 0, h: 0 };
+    } else {
+      const first = toImagePixels(image, start.x, start.y);
+      const second = toImagePixels(image, event.clientX, event.clientY);
+      if (first === null || second === null) {
+        status.textContent = "the box reaches outside the image.";
+        return;
+      }
+      pending = clampBox(image, first, second);
+    }
+    form.hidden = false;
+    status.textContent = `mark at (${pending.x}, ${pending.y}) — write the correction, then save.`;
+    input.focus();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (text === "") {
+      status.textContent = "write the correction first.";
+      return;
+    }
+    if (pending === null) {
+      status.textContent = "tap the image first.";
+      return;
+    }
+    const box = pending;
+    const result = await saveImageMark(box.x, box.y, box.w, box.h, text);
+    if (result.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!result.ok) {
+      status.textContent = `mark not saved: ${result.error}`;
+      return;
+    }
+    const fresh = await loadImageMarks();
+    if (fresh.unavailable) {
+      section.hidden = true;
+      return;
+    }
+    if (!fresh.ok) {
+      status.textContent = `marks unavailable: ${fresh.error}`;
+      return;
+    }
+    reviewMarks = fresh.marks;
+    renderMarks(image);
+    input.value = "";
+    form.hidden = true;
+    pending = null;
+    status.textContent = `mark saved at (${box.x}, ${box.y}).`;
+  });
 }
 
 const loaded = await loadAsset();

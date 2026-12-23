@@ -1,0 +1,100 @@
+name = "cohere-transcribe"
+version = "0.1.0"
+requires_facet = ">=0.1.0b1,<0.2"
+protocol = 1
+provider = "Cohere (Transcribe 2 Nano model) · k2-fsa (sherpa-onnx runtime)"
+tool_name = "sherpa-onnx"
+description = "Transcripts and subtitles from audio on CPU with the Cohere Transcribe 2 Nano model, checked by the word error rate against reference text"
+facet = "voice"
+uses = ["textnorm"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 6
+disk_gb = 4
+exclusive = true
+platforms = ["linux"]
+
+[[licenses]]
+subject = "cohere-transcribe-2-nano"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "sherpa-onnx"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "onnxruntime"
+spdx = "MIT"
+
+[[licenses]]
+subject = "av"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "FFmpeg (bundled in the av wheels)"
+spdx = "LGPL-2.1-or-later"
+
+[[models]]
+id = "cohere-nano-transcribe"
+hf_repo = "CohereLabs/cohere-transcribe-2-nano-onnx"
+revision = "7c4a1d9e2f5b836047ad19ce5b6204d8f3e771aa"
+bytes = 612372480
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/CohereLabs/cohere-transcribe-2-nano-onnx"
+
+[capabilities.transcribe]
+summary = "Transcript, subtitles and timed words from an audio file on CPU with the Nano model, checked by optional reference text"
+kind = "text"
+
+[capabilities.transcribe.i18n.es]
+summary = "Transcripción, subtítulos y palabras temporizadas desde un archivo de audio en CPU con el modelo Nano, verificados por texto de referencia opcional"
+
+[capabilities.transcribe.inputs.audio]
+type = "path"
+required = true
+description = "Audio to transcribe; any format the bundled FFmpeg decodes (WAV, FLAC, MP3, OGG, M4A)."
+
+[capabilities.transcribe.inputs.language]
+type = "enum"
+values = ["auto", "es", "en"]
+default = "auto"
+description = "Spoken language; auto detects it, es and en name it."
+
+[capabilities.transcribe.inputs.model]
+type = "enum"
+values = ["nano"]
+default = "nano"
+description = "Cohere Transcribe 2 model; nano is the shipped 2B-class snapshot, reserved for the full 2B model later."
+
+[capabilities.transcribe.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name of lowercase letters, digits and hyphens, starting with a letter or a digit (s02-audio-final, not S02-audio-final); writes <name>.txt, <name>.srt and <name>.json."
+
+[capabilities.transcribe.inputs.expect-text]
+type = "string"
+description = "What was said, when known; the word error rate is measured against it."
+
+[capabilities.transcribe.inputs.mode]
+type = "enum"
+values = ["verbatim", "clean"]
+default = "clean"
+description = "Transcript surface; verbatim keeps the model's text untouched, clean drops bracketed non-speech markers and extra whitespace."
+
+[capabilities.transcribe.verify]
+thresholds = { wer_max = 0.10 }
+
+[capabilities.transcribe.preview]
+viewer = "generic"

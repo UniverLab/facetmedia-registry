@@ -10,7 +10,11 @@ write the **`image`** kind and show through the image viewer, the clip
 writes the **`video`** kind and shows through the video viewer. A GPU with
 24 GB of VRAM is required: about a minute per 1344 × 768 image on z-image,
 and about 7 minutes per two-second clip on wan22-i2v-14b, about half that
-on its `wan22-i2v-14b-fast` draft variant.
+on its `wan22-i2v-14b-fast` draft variant. The `ltx-2.5` clip flow (LTX-2.5
+22B, synchronized audio and multishot in one pass) needs 24 to 32 GB of VRAM
+(32 GB comfortable; `doctor`'s `ltx_vram` refuses below 24 GB and names
+`wan22-i2v-14b`) and is non-commercial above US$10M/yr revenue under the
+LTX-2.x Community License; Wan 2.2 stays the Apache-2.0 default.
 
 This package has not yet been run on a 24 GB GPU by the lab: the flows
 mirror the official ComfyUI templates, and they ship marked as not yet run
@@ -19,7 +23,7 @@ on such hardware. On an 8 GB card, use `comfy` instead.
 ComfyUI is the lab's own tool and facet treats it as an `[engine.server]`:
 `facet pull comfy-xl` clones the pinned revision
 `3c1b7a17fdf239d35ce98cc777756f572d089795` into the facet home, builds its
-venv from its `requirements.txt`, and downloads the twelve models next to
+venv from its `requirements.txt`, and downloads the eighteen models next to
 it. For the duration of a verb facet starts
 `main.py --listen 127.0.0.1 --port <free> --disable-pinned-memory`; the
 runner reaches it through `FACET_SERVER_URL`. Nothing is installed globally.
@@ -92,7 +96,7 @@ first for another framing.
 The entries take the same name, prompt, seed, width, height and sampling
 knobs as `still`, so `verify`
 and `preview` work unchanged; there is no `workflow` input, because an edit
-always uses `qwen-image-edit`, but it takes `flow`, an own flow file
+always uses `qwen-image-edit` (Qwen-Image-Edit-2511, Apache-2.0), but it takes `flow`, an own flow file
 beside the piece. The reference is scaled to the entry's
 `width`/`height` before it is encoded as the edit latent, uploaded once per
 run and guides every entry; a second reference image is a second piece.
@@ -140,13 +144,13 @@ first for another framing.
 | `image[].height` | integer | no | source aspect | 64 to 2048, a multiple of 64 |
 | `image[].length` | integer | no | `49` | frames at 24 fps: `49` ≈ 2 s, `121` ≈ 5 s |
 
-| `image[].steps` | integer | no | flow default | sampling steps, at least 1; the flow's own is 20 on wan22-i2v-14b and 4 on wan22-i2v-14b-fast |
-| `image[].cfg` | number | no | flow default | classifier-free guidance, at least 0; the flow's own is 5 on wan22-i2v-14b and 1 on wan22-i2v-14b-fast |
+| `image[].steps` | integer | no | flow default | sampling steps, at least 1; the flow's own is 20 on wan22-i2v-14b, 4 on wan22-i2v-14b-fast and 8 on ltx-2.5 |
+| `image[].cfg` | number | no | flow default | classifier-free guidance, at least 0; the flow's own is 5 on wan22-i2v-14b, 1 on wan22-i2v-14b-fast and 1 on ltx-2.5 |
 | `image[].sampler` | string | no | flow default | sampler name; the flow's own is `euler` |
 | `image[].scheduler` | string | no | flow default | scheduler name; the flow's own is `simple` |
-| `image[].shift` | number | no | flow default | model sampling shift, at least 0; the flow's own is 8 |
+| `image[].shift` | number | no | flow default | model sampling shift, at least 0; the flow's own is 8 on wan22-i2v-14b and 3 on ltx-2.5 |
 | `image[].negative` | string | no | flow default | what to keep out of the clip; omitting it keeps Wan's official Chinese negative, and `wan22-i2v-14b-fast` at cfg 1 ignores it |
-| `workflow` | enum | no | — | `"wan22-i2v-14b"`, or `"wan22-i2v-14b-fast"` for a draft-only clip; omitting it uses `"wan22-i2v-14b"` |
+| `workflow` | enum | no | — | `"wan22-i2v-14b"`, `"wan22-i2v-14b-fast"` for a draft-only clip, or `"ltx-2.5"` (LTX-2.5 22B, synchronized audio, non-commercial above US$10M/yr; 24 to 32 GB VRAM); omitting it uses `"wan22-i2v-14b"` |
 | `flow` | path | no | — | own flow file beside the piece; exclusive with `workflow` |
 
 The length must be `4n+1` frames — 49, 121 — because the Wan latent keeps one
@@ -194,17 +198,21 @@ lettering either. Illustrations, backgrounds and mood only.
 A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry. The still
 piece's `workflow` input picks the one still flow, the clip's picks
-`wan22-i2v-14b` or its `wan22-i2v-14b-fast` draft, and an edit always uses
-`qwen-image-edit`. The package ships four, derived from the official
-ComfyUI templates shipped with the pinned ComfyUI's
-`comfyui_workflow_templates_json` 0.11.78:
+`wan22-i2v-14b`, its `wan22-i2v-14b-fast` draft or the non-commercial
+`ltx-2.5` flow, and an edit always uses `qwen-image-edit`. The package ships
+seven, derived from the official ComfyUI templates shipped with the pinned
+ComfyUI's `comfyui_workflow_templates_json` 0.11.78 and Comfy-Org's native
+SeedVR2 templates:
 
 | Flow | Models | Capability | Pick it for |
 |------|--------|------------|-------------|
 | `z-image` | Z-Image base unet, Qwen3 clip, Z-Image VAE | `still` | photographic realism at full precision |
-| `qwen-image-edit` | Qwen-Image-Edit unet, Qwen2.5-VL clip, Qwen-Image VAE | `edit` | editing a reference image by instruction |
+| `qwen-image-edit` | Qwen-Image-Edit-2511 unet (Apache-2.0), Qwen2.5-VL clip, Qwen-Image VAE | `edit` | editing a reference image by instruction |
 | `wan22-i2v-14b` | Wan 2.2 I2V 14B high- and low-noise unets, UMT5 clip, Wan 2.1 VAE | `clip` | movement inside a still: fog, steam, a slow push in |
 | `wan22-i2v-14b-fast` | the same, plus the high- and low-noise lightx2v LoRAs | `clip` | motion drafts in half the time |
+| `ltx-2.5` | LTX-2.5 22B distilled unet, Gemma 4 12B clip, LTX video and audio VAEs (LTX-2.x Community, non-commercial above US$10M/yr) | `clip` | synchronized audio and multishot in one pass (24 to 32 GB VRAM) |
+| `seedvr2` | SeedVR2 3B int8 unet (Apache-2.0), SeedVR2 EMA VAE | `restore` | diffusion restoration of degraded images (>= 18 GB VRAM) |
+| `seedvr2-video` | SeedVR2 3B int8 unet (Apache-2.0), SeedVR2 EMA VAE | `restore-clip` | diffusion restoration of degraded videos (>= 18 GB VRAM) |
 
 - `$prompt`, `$seed`, `$width`, `$height` and `$name` come from the entry;
   the edit and clip flows add `$image`, the uploaded reference or first frame,
@@ -220,6 +228,9 @@ ComfyUI templates shipped with the pinned ComfyUI's
   | `qwen-image-edit` | 40 | 4 | `euler` | `simple` | 3.1 |
   | `wan22-i2v-14b` | 20 | 5 | `euler` | `simple` | 8 |
   | `wan22-i2v-14b-fast` | 4 | 1 | `euler` | `simple` | 8 |
+  | `ltx-2.5` | 8 | 1 | `euler` | `simple` | 3 |
+  | `seedvr2` | 1 | 1 | `euler` | `simple` | — |
+  | `seedvr2-video` | 1 | 1 | `euler` | `simple` | — |
 
   Setting a knob the selected flow does not carry fails before anything is
   submitted, with the client's unknown-key error; the run never reaches the
@@ -286,7 +297,10 @@ the negative prompt the flow supplied show too — and `properties` carrying
 MP4 per entry instead, with `kind = "video"` and `mime = "video/mp4"`. A
 `wan22-i2v-14b-fast` draft writes `<name>-borrador.mp4` and adds
 `draft = true` to its properties; every other record keeps `width`,
-`height` and `seed` alone. The runner prints one `<name>.png ok` or
+`height` and `seed` alone. Every record also carries `license` — the
+flow's unet row (or a capped row if a custom flow mixes one in): `model`,
+`spdx`, `commercial_use`, and `terms_url` when set, so the Apache-2.0 or
+LTX-2.x Community tier travels with each asset. The runner prints one `<name>.png ok` or
 `<name>.mp4 ok` line per output, with no absolute path and no timing. An
 edit or clip run uploads first, so its log starts with the
 `<file> uploaded as <name>` lines and then the `<name>.png ok` or
@@ -296,7 +310,11 @@ edit or clip run uploads first, so its log starts with the
 
 `verify` opens every PNG with Pillow and passes when its pixel size equals
 the entry's `width` and `height`, reporting both as metrics and thresholds
-(`verifier = "pillow"`). A clip's MP4 is probed with the FFmpeg binary that
+(`verifier = "pillow"`). An edit with its reference still present is held
+further: the output must keep the source's aspect (within 5 %) and score at
+least 0.6 identity against it on 64x64 thumbnails, reported as
+`aspect_error` and `identity` with `max_aspect_error` and `min_identity`
+thresholds. A clip's MP4 is probed with the FFmpeg binary that
 `imageio-ffmpeg` ships: `verify` reads its resolution and frame rate, counts
 its frames and passes when they equal the entry's `width`, `height`, 24 fps
 and `length` (`verifier = "ffmpeg"`). A wrong size, a wrong frame rate or an
@@ -313,8 +331,13 @@ as `length`, and `fps`, shown in the video viewer.
 - `gpu` (quick): `nvidia-smi -L` sees an NVIDIA GPU.
 - `gpu_free` (quick): no other process holds GPU memory, unless the server
   facet started answers `/system_stats`.
-- `models` (quick): the twelve manifest models are present with their byte
+- `models` (quick): the eighteen manifest models are present with their byte
   counts.
+- `ltx_vram` (quick): 24 GB of VRAM is the LTX-2.5 minimum and 32 GB is
+  comfortable; below 24 GB it fails and names `wan22-i2v-14b`.
+- `licenses` (quick): the fourteen Apache-2.0 rows allow commercial use; the four
+  LTX-2.5 rows do not (LTX-2.x Community, under US$10M/yr revenue), so the check
+  fails and names that cap as its fix.
 - `checkout` (quick): the pinned ComfyUI checkout exists with `main.py`.
 - `server` (full): the started ComfyUI answers `/system_stats`.
 
@@ -326,18 +349,22 @@ declares, and the licence acceptance.
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
 Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause, the FFmpeg binary `verify`
-probes clips with). The twelve manifest models — the Z-Image base unet, its
+probes clips with). The fourteen Apache-2.0 manifest models — the Z-Image base unet, its
 Qwen3 clip and VAE, the two Wan 2.2 I2V 14B unets (high and low noise), the
-UMT5 clip, the Wan 2.1 VAE, the two lightx2v LoRAs, and the Qwen-Image-Edit
-unet with its Qwen2.5-VL clip and VAE — are Apache-2.0, commercial use
-allowed, and no acceptance is needed.
+UMT5 clip, the Wan 2.1 VAE, the two lightx2v LoRAs, the Qwen-Image-Edit-2511
+edit unet with its Qwen2.5-VL clip and VAE, and the SeedVR2 3B int8 unet
+with its EMA VAE — are Apache-2.0, commercial use
+allowed, and no acceptance is needed. The four LTX-2.5 models — the 22B
+distilled unet, the Gemma 4 12B clip and the video and audio VAEs — are the
+LTX-2.x Community License (`commercial_use` false, acceptance required): they
+are non-commercial above US$10M/yr revenue and back the `ltx-2.5` flow only.
 The manifest records each model's direct URL and sha256, measured from the
 lab's clone.
 
 ## Machine cost
 
 `requirements` in the manifest: **GPU**, **24 GB VRAM**, **32 GB RAM**,
-**95 GB disk**, exclusive (the default) on Linux — one heavy job at a time.
+**170 GB disk**, exclusive (the default) on Linux — one heavy job at a time.
 The first `facet pull comfy-xl` clones ComfyUI, builds its venv and
 downloads the models; later runs are offline. On an 8 GB card, use `comfy`.
 

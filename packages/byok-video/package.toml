@@ -1,0 +1,62 @@
+name = "byok-video"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "ByteDance Seedance"
+tool_name = "BYOK Video"
+description = "Paid video clips with your own key: explicit per call, never a local default."
+facet = "video"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "adapter (no vendor SDK; stdlib HTTPS only)"
+spdx = "MIT"
+
+[[secrets]]
+name = "byok-video-api-key"
+description = "Your own Seedance API key, billed to you per second; it never lives in the repo"
+required = true
+obtain = "Create an API key in the Seedance console under API keys, with billing enabled on your account"
+link = "https://www.seedance.ai/api-keys"
+
+[capabilities.clip]
+summary = "Render a short clip with a paid model on your own key, with the cost stated before anything is spent."
+kind = "video"
+
+[capabilities.clip.i18n.es]
+summary = "Genera un clip corto con un modelo de pago usando tu propia clave, con el coste declarado antes de gastar nada."
+
+[capabilities.clip.inputs.prompt]
+type = "string"
+required = true
+description = "What the clip shows: one concrete shot."
+
+[capabilities.clip.inputs.model]
+type = "enum"
+values = ["seedance-1-0-pro"]
+default = "seedance-1-0-pro"
+description = "The paid model that renders the clip."
+
+[capabilities.clip.inputs.duration-seconds]
+type = "integer"
+default = 5
+min = 2
+max = 12
+description = "The clip's length in whole seconds, from two to twelve."
+
+[capabilities.clip.preview]
+viewer = "video"

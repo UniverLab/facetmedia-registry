@@ -1,6 +1,6 @@
 ---
 name: linkedin
-description: Post text with images to the lab's LinkedIn organization account, then read it back.
+description: Post text with images to the lab's LinkedIn organization account, or reshare a post there with optional commentary, then read it back.
 ---
 # linkedin
 
@@ -22,6 +22,7 @@ re-sent.
   LinkedIn's 3 000-character limit and every image against the
   MultiImage rules, and shows what will land on the organization's
   feed. It sends nothing and touches no network.
+  The dry run needs no credentials.
 - When the piece carries `author` (the organization URN), `text`
   (required) and `images` (0 to 20 entries, each a local `path` plus
   required `alt` text). A piece without images is a text-only post; a
@@ -30,6 +31,29 @@ re-sent.
   this package alone: v1 posts to organization feeds with images only.
   It never posts as a person, never schedules, never touches DMs or
   analytics.
+
+## Reshare
+
+`linkedin.reshare` reshares a post from the lab's organization account
+through the Posts API, with optional commentary, and reads the reshare
+back. The target is a `urn:li:share:{id}` or `urn:li:ugcPost:{id}` URN,
+or a `linkedin.com/feed/update/` URL naming one; anything else is refused
+with `invalid_input` naming the accepted forms. The dry run comes first:
+`facet run <piece> --dry-run` previews the resolved target and author with
+no credentials and no network call. A reshare is public at once, like any
+accepted post, and a receipt is never re-sent.
+
+```toml
+capability = "linkedin.reshare"
+
+[inputs]
+author = "urn:li:organization:1234567"
+target = "urn:li:share:7123456789012345678"
+commentary = "Lo que sale del banco del laboratorio."
+```
+
+Verify reads the reshare back and passes only when its `reshareContext`
+points at the target and, when commentary was given, the text matches.
 
 ## Pieces
 

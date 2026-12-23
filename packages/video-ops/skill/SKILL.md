@@ -1,6 +1,6 @@
 ---
 name: video-ops
-description: Deterministic CPU video editing with bundled FFmpeg: transcode, mux, frames, concat, subtitles, grading, overlays, speed, reframe, jumpcut, and stylized FX.
+description: Deterministic CPU video editing with bundled FFmpeg: transcode, mux, frames, concat, subtitles, grading, overlays, speed, reframe, jumpcut, highlights, and stylized FX.
 ---
 # Video Ops
 
@@ -50,6 +50,8 @@ reframes footage to vertical or square via center crop or blurred pillarbox.
 - When footage needs **stylized visual finishes** (film grain, chromatic
   aberration, halation, scanlines, vignette, or seeded glitch pulses) via
   curated presets or explicit overrides: use `video-ops.fx`.
+- When a **long recording** should yield its **best moments** as short clips
+  with titles, cited whisper timestamps, and scores: use `video-ops.highlights`.
 - It **does not generate video, transcribe audio, or clean audio**: use
   `comfy`, `hyperframes`, `demostage`, `whisper-subs`, or `ffmpeg` for those
   steps first.
@@ -202,6 +204,25 @@ width = 1080
 crf = 23
 ```
 
+Cut the top-3 scored transcript segments into cited highlight clips
+(`examples/highlights.toml`): each segment scores `words / duration_s`, the
+winners expand or shrink to 15–60 s around their centers, re-snap outward to
+word boundaries, and render as `<name>-h1.mp4` plus a
+`<name>.highlights.json` sidecar with the cited title, start, end, and score:
+
+```toml
+capability = "video-ops.highlights"
+
+[inputs]
+video = "fixture.mp4"
+transcript = "highlights.words.json"
+count = 3
+min-duration-s = 15.0
+max-duration-s = 60.0
+name = "fixture-highlights"
+crf = 23
+```
+
 Note that `max-width` in `video-ops.transcode` only downscales sources wider
 than `max-width` (`scale='min(iw,<w>)':-2`); narrower sources keep their
 original width, and `-2` keeps height divisible by 2 for `yuv420p`. `start-s`
@@ -241,6 +262,10 @@ has an audio stream.
 - `video-ops.fx`: non-zero file size, output duration within 0.25 s of the
   source duration, and output dimensions equal to the source dimensions
   (`examples/fx.toml`).
+- `video-ops.highlights`: non-zero file size per clip, each clip duration
+  within [`min-duration-s`, `max-duration-s`], start/end on transcript word
+  boundaries, and a `<name>.highlights.json` sidecar citing every clip's
+  title, start, end, and score (`examples/highlights.toml`).
 
 Previews write `<asset>.preview.json` matching the `video` schema for MP4
 outputs (`length` and `fps` derived from the probed stream) and the `image`

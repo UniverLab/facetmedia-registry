@@ -1,0 +1,11 @@
+[project]
+name = "facet-bob"
+version = "0.1.0"
+description = "PBR path-traced stills and light animations from Sculta-Pipe scripts with the pinned Bob engine, checked by lint and geometry."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false

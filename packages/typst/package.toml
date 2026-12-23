@@ -1,0 +1,160 @@
+name = "typst"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "The Typst Authors"
+tool_name = "Typst"
+description = "Deterministic documents, technical reports, Lilaq scientific plots and Touying slides rendered in milliseconds with the pinned Typst 0.15.1 engine — no Chromium"
+facet = "text"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Typst"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "Lilaq"
+spdx = "MIT"
+
+[[licenses]]
+subject = "Touying"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pypdfium2"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "pillow"
+spdx = "MIT-CMU"
+
+[[models]]
+id = "typst-0.15.1-linux-x86_64"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://www.apache.org/licenses/LICENSE-2.0"
+url = "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz"
+sha256 = "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c"
+bytes = 17462992
+path = "typst/0.15.1/linux-x86_64/typst-x86_64-unknown-linux-musl.tar.xz"
+
+[capabilities.document]
+summary = "Deterministic Typst document or technical report compiled to a verified PDF with per-page PNG previews, without Chromium"
+kind = "document"
+
+[capabilities.document.i18n.es]
+summary = "Documento o informe técnico Typst determinista compilado a un PDF verificado con vistas PNG por página, sin Chromium"
+
+[capabilities.document.inputs.main]
+type = "path"
+required = true
+description = "Main .typ file, resolved relative to the piece; sibling assets beside it are staged with it."
+
+[capabilities.document.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.pdf and its per-page preview PNGs."
+
+[capabilities.document.inputs.ppi]
+type = "integer"
+default = 144
+min = 72
+max = 600
+description = "Rasterization resolution in pixels per inch for page preview PNGs."
+
+[capabilities.document.preview]
+viewer = "document"
+
+[capabilities.plot]
+summary = "Scientific or technical plot (Lilaq or native Typst) compiled deterministically to a verified PNG or SVG without Chromium"
+kind = "image"
+
+[capabilities.plot.i18n.es]
+summary = "Gráfico científico o técnico (Lilaq o Typst nativo) compilado de forma determinista a un PNG o SVG verificado sin Chromium"
+
+[capabilities.plot.inputs.main]
+type = "path"
+required = true
+description = "Main .typ plot file, resolved relative to the piece; sibling data files beside it are staged with it."
+
+[capabilities.plot.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.png when format is png or <name>.svg when format is svg."
+
+[capabilities.plot.inputs.format]
+type = "enum"
+values = ["png", "svg"]
+default = "png"
+description = "Output format: png raster or svg vector."
+
+[capabilities.plot.inputs.ppi]
+type = "integer"
+default = 144
+min = 72
+max = 600
+description = "Rasterization resolution in pixels per inch when format is png."
+
+[capabilities.plot.preview]
+viewer = "image"
+
+[capabilities.slides]
+summary = "Deterministic slide deck (Touying or native Typst) compiled to a verified PDF with per-page PNGs and optional speaker notes, without Chromium"
+kind = "document"
+
+[capabilities.slides.i18n.es]
+summary = "Presentación de diapositivas determinista (Touying o Typst nativo) compilada a un PDF verificado con PNG por página y notas opcionales, sin Chromium"
+
+[capabilities.slides.inputs.main]
+type = "path"
+required = true
+description = "Main .typ slide file, resolved relative to the piece; sibling assets beside it are staged with it."
+
+[capabilities.slides.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.pdf and its per-page preview PNGs."
+
+[capabilities.slides.inputs.ppi]
+type = "integer"
+default = 144
+min = 72
+max = 600
+description = "Rasterization resolution in pixels per inch for slide preview PNGs."
+
+[capabilities.slides.inputs.notes]
+type = "array"
+required = false
+description = "Optional speaker notes per slide; the runner orders them by page and carries them into the slides preview."
+
+[capabilities.slides.inputs.notes.items.page]
+type = "integer"
+required = true
+min = 1
+description = "1-based slide number the note belongs to; every page must be distinct and inside the deck."
+
+[capabilities.slides.inputs.notes.items.text]
+type = "string"
+required = true
+description = "Speaker note shown for that slide in the presenter view."
+
+[capabilities.slides.preview]
+viewer = "slides"

@@ -1,0 +1,117 @@
+name = "pyannote"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "pyannoteAI (speaker-diarization-community-1) · facet high-accuracy diarization with exclusive Whisper/Cohere cross"
+tool_name = "pyannote"
+description = "High-accuracy speaker diarization on CPU with the gated pyannote speaker-diarization-community-1 model, JSON and RTTM output, and an exclusive mode that attributes Whisper or Cohere words to speakers (audio domain)"
+facet = "voice"
+uses = ["audiopreview", "snapwords"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 6
+disk_gb = 4
+exclusive = true
+platforms = ["linux"]
+
+[[licenses]]
+subject = "pyannote-audio"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pyannote/speaker-diarization-community-1"
+spdx = "CC-BY-4.0"
+
+[[licenses]]
+subject = "huggingface-hub"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[[models]]
+id = "pyannote-speaker-diarization-community-1"
+backend = true
+spdx = "CC-BY-4.0"
+commercial_use = true
+requires_acceptance = true
+terms_url = "https://huggingface.co/pyannote/speaker-diarization-community-1"
+acceptance_repos = ["pyannote/speaker-diarization-community-1"]
+
+[[secrets]]
+name = "hf-token"
+description = "Your Hugging Face read token for the gated diarization model; it never lives in the repo"
+required = false
+obtain = "Create a read token in the Hugging Face settings under Access Tokens and accept the model terms first"
+link = "https://huggingface.co/settings/tokens"
+
+[capabilities.diarize]
+summary = "Speaker segments (JSON and RTTM) from audio on CPU with the gated pyannote model; exclusive mode attributes each Whisper or Cohere word to its speaker"
+kind = "text"
+
+[capabilities.diarize.i18n.es]
+summary = "Diarización precisa por hablante en CPU con JSON y RTTM; el modo exclusivo atribuye cada palabra de Whisper o Cohere a su hablante"
+
+[capabilities.diarize.inputs.audio]
+type = "path"
+required = true
+description = "Audio to diarize; WAV is read directly, other formats are decoded with the bundled FFmpeg. Neural speaker embeddings suit noisy recordings with similar voices."
+
+[capabilities.diarize.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.json and <name>.rttm."
+
+[capabilities.diarize.inputs.transcript]
+type = "path"
+required = false
+description = "Whisper or Cohere Transcribe JSON sidecar with timed words; required in exclusive mode, refused in standard mode."
+
+[capabilities.diarize.inputs.mode]
+type = "enum"
+values = ["standard", "exclusive"]
+default = "standard"
+description = "Diarization mode; standard writes speaker segments, exclusive also attributes each transcript word to its speaker."
+
+[capabilities.diarize.inputs.min-speakers]
+type = "integer"
+required = false
+min = 1
+max = 20
+description = "Known minimum speaker count, from 1 to 20; passed to the model when both bounds are set."
+
+[capabilities.diarize.inputs.max-speakers]
+type = "integer"
+required = false
+min = 1
+max = 20
+description = "Known maximum speaker count, from 1 to 20; passed to the model when both bounds are set."
+
+[capabilities.diarize.verify]
+thresholds = { boundary_tol_s = 0.15, min_word_attribution = 1.0 }
+
+[capabilities.diarize.preview]
+viewer = "generic"

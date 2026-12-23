@@ -41,6 +41,21 @@ the member's display name as the account.
 The bundled `examples/post.toml` is the single-image shape with its
 still beside it; dry-run it with `facet run post.toml --dry-run`.
 
+`linkedin-member.reshare` — post kind, outward:
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `target` | string | yes | — | `urn:li:share:<id>`, `urn:li:ugcPost:<id>`, or a `linkedin.com` feed/post URL embedding one; activity URNs and bare URLs are refused |
+| `commentary` | string | no | — | Optional commentary text, at most 3000 characters |
+
+Dry run resolves `target` without credentials or network calls. A real
+run creates the reshare with `reshareContext.parent`, reads it back and
+fails on a parent mismatch; the receipt holds the single reshare post
+URN and feed URL with `cost` null. `verify` requires the run inputs for
+`target`, checks `reshareContext.parent` and optional `commentary`, and
+skips the media count. The bundled `examples/reshare.toml` shows this
+shape; dry-run it with `facet run reshare.toml --dry-run`.
+
 ## What v1 leaves out
 
 v1 posts to the signed-in member's personal profile with text, images,

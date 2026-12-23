@@ -1,0 +1,68 @@
+name = "senko"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Senko project (MIT) · facet offline energy and spectral-centroid implementation"
+tool_name = "senko"
+description = "Ultrafast offline speaker diarization on CPU with JSON and RTTM output; mixed speech is one flagged segment, never split"
+facet = "voice"
+uses = ["audiopreview"]
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 4
+disk_gb = 2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "senko"
+spdx = "MIT"
+
+[[licenses]]
+subject = "imageio-ffmpeg"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "numpy"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "soundfile"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pyloudnorm"
+spdx = "MIT"
+
+[capabilities.diarize]
+summary = "Speaker segments (JSON and RTTM) from audio on CPU, offline; mixed speech is one segment flagged overlap, never split"
+kind = "text"
+
+[capabilities.diarize.i18n.es]
+summary = "Segmentos por hablante (JSON y RTTM) desde audio en CPU, sin conexión; el habla mezclada es un solo segmento marcado como solapado, nunca dividido"
+
+[capabilities.diarize.inputs.audio]
+type = "path"
+required = true
+description = "Audio to diarize; WAV is read directly, other formats are decoded with the bundled FFmpeg. Speakers are told apart by pitch, so it suits clean, distinct voices."
+
+[capabilities.diarize.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name; writes <name>.json and <name>.rttm."
+
+[capabilities.diarize.verify]
+thresholds = { boundary_tol_s = 0.15 }
+
+[capabilities.diarize.preview]
+viewer = "generic"

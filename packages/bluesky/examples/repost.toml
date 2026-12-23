@@ -1,0 +1,8 @@
+# A quote repost: the comment rides above the target post, named by URL.
+# Dry-run only: facet run repost.toml --dry-run sends nothing.
+# Omit comment for a plain repost; connect first with facet auth login bluesky.
+capability = "bluesky.repost"
+
+[inputs]
+target = "https://bsky.app/profile/lab.univerlab.org/post/3khilo01"
+comment = "El banco, visto de cerca."

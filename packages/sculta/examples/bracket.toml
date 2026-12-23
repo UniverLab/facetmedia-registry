@@ -1,0 +1,5 @@
+capability = "sculta.model"
+
+[inputs]
+script = "bracket.pipe"
+name = "bracket"

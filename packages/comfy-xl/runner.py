@@ -46,8 +46,13 @@ FLOW_NAMES = ("z-image",)
 DEFAULT_WORKFLOW = "z-image"
 #: The one flow an edit uses: reference-guided, no denoise strength.
 EDIT_FLOW = "qwen-image-edit"
-#: The flows a clip uses: Wan 2.2 I2V 14B animating what is inside a still.
-CLIP_FLOW_NAMES = ("wan22-i2v-14b", "wan22-i2v-14b-fast")
+#: The flows a clip uses: Wan 2.2 I2V 14B animating what is inside a still
+#: (the default), its draft variant, and LTX-2.5 22B with synchronized audio
+#: (non-commercial above US$10M/yr revenue; never picked by default).
+CLIP_FLOW_NAMES = ("wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5")
+#: The flows for SeedVR2 diffusion restoration of stills and videos.
+RESTORE_FLOW_NAMES = ("seedvr2",)
+RESTORE_CLIP_FLOW_NAMES = ("seedvr2-video",)
 #: The half-time flow whose output is a draft, never a final render.
 DRAFT_FLOW = "wan22-i2v-14b-fast"
 #: What a draft asset's name carries before its suffix: ``<name>-borrador.mp4``.
@@ -55,6 +60,36 @@ DRAFT_SUFFIX = "borrador"
 STILL_CAPABILITY = "comfy-xl.still"
 EDIT_CAPABILITY = "comfy-xl.edit"
 CLIP_CAPABILITY = "comfy-xl.clip"
+RESTORE_CAPABILITY = "comfy-xl.restore"
+RESTORE_CLIP_CAPABILITY = "comfy-xl.restore-clip"
+CAPABILITIES = (
+    STILL_CAPABILITY,
+    EDIT_CAPABILITY,
+    CLIP_CAPABILITY,
+    RESTORE_CAPABILITY,
+    RESTORE_CLIP_CAPABILITY,
+)
+VIDEO_CAPABILITIES = (CLIP_CAPABILITY, RESTORE_CLIP_CAPABILITY)
+CAPABILITY_FLOWS: dict[str, tuple[tuple[str, ...], str]] = {
+    STILL_CAPABILITY: (FLOW_NAMES, DEFAULT_WORKFLOW),
+    CLIP_CAPABILITY: (CLIP_FLOW_NAMES, CLIP_FLOW_NAMES[0]),
+    RESTORE_CAPABILITY: (RESTORE_FLOW_NAMES, RESTORE_FLOW_NAMES[0]),
+    RESTORE_CLIP_CAPABILITY: (RESTORE_CLIP_FLOW_NAMES, RESTORE_CLIP_FLOW_NAMES[0]),
+}
+#: SeedVR2 requires at least 18 GB VRAM; doctor names RelayVSR X2 below that.
+SEEDVR2_MIN_VRAM_GB = 18
+MIB_PER_GIB = 1024.0
+RELAYVSR_FALLBACK = "RelayVSR X2"
+#: LTX-2.5 needs 24 to 32 GB VRAM; below 24 doctor names the Wan 2.2 fallback.
+LTX25_MIN_VRAM_GB = 24
+LTX25_RECOMMENDED_VRAM_GB = 32
+WAN_FALLBACK = "wan22-i2v-14b"
+#: The fix doctor names for the LTX-2.x Community License's capped weights.
+LTX25_CAPPED_FIX = (
+    "commercial use of the capped LTX-2.x Community models needs under US$10M/yr "
+    "revenue (LTX-2.x Community License); for uncapped commercial use pick workflow "
+    f'"{WAN_FALLBACK}"'
+)
 DEFAULT_WIDTH = 1344
 DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
@@ -63,6 +98,14 @@ DEFAULT_CLIP_LENGTH = 49
 #: Wan 2.2 I2V 14B renders 24 fps; verify holds the clip to it.
 VIDEO_FPS = 24
 VIDEO_FPS_TOLERANCE = 0.01
+#: Edit verify compares thumbnails of this size for identity.
+EDIT_COMPARE_SIZE = (64, 64)
+#: The minimum identity score for an edit to pass.
+EDIT_MIN_IDENTITY = 0.6
+#: The maximum pixel value, for normalising the identity score.
+PIXEL_MAX = 255.0
+#: Decimals in the reported aspect error and identity score.
+METRIC_DIGITS = 4
 PULL_FIX = "facet pull comfy-xl"
 #: Model id -> the directory of the checkout ComfyUI loads that kind from.
 MODEL_DIRS = {
@@ -78,6 +121,12 @@ MODEL_DIRS = {
     "qwen-edit-unet": "models/diffusion_models",
     "qwen-edit-clip": "models/text_encoders",
     "qwen-edit-vae": "models/vae",
+    "seedvr2-unet": "models/diffusion_models",
+    "seedvr2-vae": "models/vae",
+    "ltx25-unet": "models/diffusion_models",
+    "ltx25-clip": "models/text_encoders",
+    "ltx25-video-vae": "models/vae",
+    "ltx25-audio-vae": "models/vae",
 }
 
 
@@ -106,8 +155,56 @@ def _save(
     return saved
 
 
+def _license_record(model: dict[str, Any]) -> dict[str, Any]:
+    """One manifest model row as an asset's ``license`` record."""
+    license_info: dict[str, Any] = {
+        "model": str(model["id"]),
+        "spdx": str(model["spdx"]),
+        "commercial_use": bool(model["commercial_use"]),
+    }
+    if model.get("terms_url"):
+        license_info["terms_url"] = str(model["terms_url"])
+    return license_info
+
+
+def _license(manifest: dict[str, Any], flow: dict[str, Any]) -> dict[str, Any]:
+    """The asset's license: a capped model anywhere in the graph wins over the unet.
+
+    Matching on the first ``UNETLoader`` keeps the flow's own model pinned
+    to the manifest row that carries its license; if a custom flow pairs an
+    uncapped unet with a non-commercial weight elsewhere in the graph, the
+    capped row travels with the receipt instead.
+    """
+    by_name = {
+        Path(str(model.get("path", ""))).name: model
+        for model in manifest.get("models", [])
+        if isinstance(model, dict) and model.get("path")
+    }
+    unet = ""
+    for body in flow["graph"].values():
+        if isinstance(body, dict) and body.get("class_type") == "UNETLoader":
+            inputs = body.get("inputs")
+            raw = inputs.get("unet_name") if isinstance(inputs, dict) else None
+            unet = str(raw) if isinstance(raw, str) else ""
+            break
+    primary = by_name.get(unet)
+    if primary is None:
+        raise ValueError(f"the flow loads {unet!r}, which the manifest does not pin")
+    if not primary.get("commercial_use", True):
+        return _license_record(primary)
+    for _key, raw in comfyclient.model_inputs(flow["graph"]):
+        other = by_name.get(raw) if isinstance(raw, str) else None
+        if other is not None and not other.get("commercial_use", True):
+            return _license_record(other)
+    return _license_record(primary)
+
+
 def _asset(
-    entry: dict[str, Any], path: Path, video: bool = False, draft: bool = False
+    entry: dict[str, Any],
+    path: Path,
+    license_info: dict[str, Any],
+    video: bool = False,
+    draft: bool = False,
 ) -> dict[str, Any]:
     """One record: the values actually used as its params, the seed beside them.
 
@@ -134,6 +231,7 @@ def _asset(
         "params": dict(entry),
         "seed": seed,
         "inputs": [],
+        "license": dict(license_info),
     }
 
 
@@ -141,10 +239,7 @@ def _flow_name(capability: str, inputs: dict[str, Any]) -> str:
     """The flow the request asks for: an edit is always the img2img one."""
     if capability == EDIT_CAPABILITY:
         return EDIT_FLOW
-    if capability == CLIP_CAPABILITY:
-        names, fallback = CLIP_FLOW_NAMES, CLIP_FLOW_NAMES[0]
-    else:
-        names, fallback = FLOW_NAMES, DEFAULT_WORKFLOW
+    names, fallback = CAPABILITY_FLOWS.get(capability, (FLOW_NAMES, DEFAULT_WORKFLOW))
     workflow = str(inputs.get("workflow", fallback))
     if workflow not in names:
         raise ValueError(f"unknown workflow: {workflow}")
@@ -234,26 +329,64 @@ def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]
         entry["width"], entry["height"] = w, h
 
 
+def _size_restore(
+    req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
+) -> None:
+    """Size restoration entries from the degraded image or video source."""
+    if req.capability == RESTORE_CAPABILITY:
+        _size_edit(req, flow, entries, inputs)
+        return
+    fw, fh = flow["params"]["width"], flow["params"]["height"]
+    for entry in entries:
+        probe = comfyclient.probe_video(_entry_image(req, entry))
+        sw, sh = int(probe["width"]), int(probe["height"])
+        try:
+            w, h = size_helper.compute_size(
+                (sw, sh), (fw, fh), (entry.get("width"), entry.get("height"))
+            )
+        except ValueError as exc:
+            raise RuntimeError(f"runner_failed: {exc}") from exc
+        entry["width"], entry["height"] = w, h
+
+
+def _size_entries(
+    req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
+) -> None:
+    """Populate width/height for capabilities that derive size from their source."""
+    if req.capability == EDIT_CAPABILITY:
+        _size_edit(req, flow, entries, inputs)
+    elif req.capability == CLIP_CAPABILITY:
+        _size_clip(req, flow, entries)
+    elif req.capability in (RESTORE_CAPABILITY, RESTORE_CLIP_CAPABILITY):
+        _size_restore(req, flow, entries, inputs)
+
+
+def _resolve_source(req: Request, flow: dict[str, Any], inputs: dict[str, Any]) -> Path | None:
+    """Piece-level source image resolved against ``piece_dir`` when relative."""
+    source = _source_path(flow, inputs)
+    if source is None:
+        return None
+    return source if source.is_absolute() else req.piece_dir / source
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
-    if req.capability not in (STILL_CAPABILITY, EDIT_CAPABILITY, CLIP_CAPABILITY):
+    if req.capability not in CAPABILITIES:
         raise ValueError(f"unknown capability: {req.capability}")
     inputs = dict(req.inputs)
     entries = _entry_list(inputs)
     if not entries:
         raise ValueError("the piece has no image entries")
-    video = req.capability == CLIP_CAPABILITY
+    video = req.capability in VIDEO_CAPABILITIES
     manifest = comfyclient.manifest(PACKAGE_DIR)
     flow, draft, meta = _load_flow(req, inputs)
-    if req.capability == EDIT_CAPABILITY:
-        _size_edit(req, flow, entries, inputs)
-    elif req.capability == CLIP_CAPABILITY:
-        _size_clip(req, flow, entries)
+    _size_entries(req, flow, entries, inputs)
     planned = [comfyclient.values(flow, entry) for entry in entries]
     allowed = comfyclient.model_files(manifest)
     for entry_values in planned:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
-    source = None if video else _source_path(flow, inputs)
+    license_info = _license(manifest, flow)
+    source = None if video else _resolve_source(req, flow, inputs)
     comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
     uploaded = comfyclient.upload(source) if source is not None else ""
     if source is not None:
@@ -268,7 +401,7 @@ def run(req: Request) -> dict[str, Any]:
         found = comfyclient.images(comfyclient.history(comfyclient.submit(graph)))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
-            assets.append(_asset({**entry_values, **meta}, path, video, draft))
+            assets.append(_asset({**entry_values, **meta}, path, license_info, video, draft))
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 
 
@@ -299,11 +432,15 @@ def _size(path: Path) -> tuple[int, int]:
 
 
 def _expected_from_source(
-    flow: dict[str, Any], source: Path, entry: dict[str, Any]
+    flow: dict[str, Any], source: Path, entry: dict[str, Any], video_source: bool = False
 ) -> tuple[int, int] | None:
     """The size the helper picks for this entry, or None when it cannot be read."""
     try:
-        width, height = _size(source)
+        if video_source:
+            probe = comfyclient.probe_video(source)
+            width, height = int(probe["width"]), int(probe["height"])
+        else:
+            width, height = _size(source)
         frame = (int(flow["params"]["width"]), int(flow["params"]["height"]))
         return size_helper.compute_size(
             (width, height), frame, (entry.get("width"), entry.get("height"))
@@ -322,7 +459,7 @@ def _verify_source(
     """
     if flow is None:
         return None
-    if req.capability == CLIP_CAPABILITY:
+    if req.capability in VIDEO_CAPABILITIES:
         return _entry_image(req, entry)
     try:
         source = _source_path(flow, inputs)
@@ -347,7 +484,9 @@ def _expected_size(
     """
     source = _verify_source(req, inputs, flow, entry)
     if flow is not None and source is not None:
-        computed = _expected_from_source(flow, source, entry)
+        computed = _expected_from_source(
+            flow, source, entry, req.capability == RESTORE_CLIP_CAPABILITY
+        )
         if computed is not None:
             return computed
     width, height = entry.get("width"), entry.get("height")
@@ -373,6 +512,64 @@ def _verify_video(
     return comfyclient.verify_video(path, thresholds, VIDEO_FPS_TOLERANCE)
 
 
+def _identity_score(src: Path, path: Path) -> float:
+    """How alike two images look: one minus the mean thumbnail difference."""
+    with PIL.Image.open(src) as first:
+        small_src = first.convert("L").resize(EDIT_COMPARE_SIZE, PIL.Image.BILINEAR)
+    with PIL.Image.open(path) as second:
+        small_dst = second.convert("L").resize(EDIT_COMPARE_SIZE, PIL.Image.BILINEAR)
+    raw_src, raw_dst = small_src.tobytes(), small_dst.tobytes()
+    total = sum(abs(a - b) for a, b in zip(raw_src, raw_dst, strict=True))
+    return round(1 - total / (PIXEL_MAX * len(raw_src)), METRIC_DIGITS)
+
+
+def _verify_edit(src: Path, path: Path, expected: tuple[int, int]) -> dict[str, Any]:
+    """An edit keeps its geometry and identity: size, aspect and likeness."""
+    expected_width, expected_height = expected
+    thresholds: dict[str, Any] = {
+        "width": expected_width,
+        "height": expected_height,
+        "max_aspect_error": size_helper.ASPECT_TOLERANCE,
+        "min_identity": EDIT_MIN_IDENTITY,
+    }
+    try:
+        with PIL.Image.open(src) as image:
+            source_width, source_height = image.size
+        with PIL.Image.open(path) as image:
+            width, height = image.size
+        identity = _identity_score(src, path)
+    except OSError as exc:
+        return {
+            "file": path.name,
+            "passed": False,
+            "metrics": {"error": str(exc)},
+            "thresholds": thresholds,
+            "verifier": "pillow",
+        }
+    aspect_error = round(
+        abs(width / height - source_width / source_height) / (source_width / source_height),
+        METRIC_DIGITS,
+    )
+    passed = (
+        width == expected_width
+        and height == expected_height
+        and aspect_error <= size_helper.ASPECT_TOLERANCE
+        and identity >= EDIT_MIN_IDENTITY
+    )
+    return {
+        "file": path.name,
+        "passed": passed,
+        "metrics": {
+            "width": width,
+            "height": height,
+            "aspect_error": aspect_error,
+            "identity": identity,
+        },
+        "thresholds": thresholds,
+        "verifier": "pillow",
+    }
+
+
 def _verify_asset(
     req: Request,
     inputs: dict[str, Any],
@@ -381,9 +578,14 @@ def _verify_asset(
     path: Path,
 ) -> dict[str, Any]:
     """A clip's MP4 is probed with FFmpeg; a still's PNG with Pillow."""
-    if req.capability == CLIP_CAPABILITY:
+    if req.capability in VIDEO_CAPABILITIES:
         return _verify_video(req, inputs, flow, entries, path)
     entry = _entry_for(entries, path)
+    if req.capability == EDIT_CAPABILITY:
+        source = _verify_source(req, inputs, flow, entry)
+        if source is not None and source.is_file():
+            expected = _expected_size(req, inputs, flow, entry, (DEFAULT_WIDTH, DEFAULT_HEIGHT))
+            return _verify_edit(source, path, expected)
     expected_width, expected_height = _expected_size(
         req, inputs, flow, entry, (DEFAULT_WIDTH, DEFAULT_HEIGHT)
     )
@@ -409,8 +611,13 @@ def _verify_asset(
 
 
 def _verify_flow(req: Request, inputs: dict[str, Any]) -> dict[str, Any] | None:
-    """The flow a verify sizes against: only an edit or a clip has one."""
-    if req.capability not in (EDIT_CAPABILITY, CLIP_CAPABILITY):
+    """The flow a verify sizes against: edit, clip and restore capabilities."""
+    if req.capability not in (
+        EDIT_CAPABILITY,
+        CLIP_CAPABILITY,
+        RESTORE_CAPABILITY,
+        RESTORE_CLIP_CAPABILITY,
+    ):
         return None
     try:
         flow, _draft, _meta = _load_flow(req, inputs)
@@ -471,7 +678,7 @@ def _preview_video(entry: dict[str, Any], path: Path) -> dict[str, Any]:
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
     entries = _entries(req)
-    video = req.capability == CLIP_CAPABILITY
+    video = req.capability in VIDEO_CAPABILITIES
     results: list[dict[str, Any]] = []
     for path in req.assets:
         entry = _entry_for(entries, path)
@@ -484,13 +691,109 @@ def preview(req: Request) -> dict[str, Any]:
     return {"assets": results}
 
 
+def _read_gpu_vram_gb() -> tuple[float | None, str | None]:
+    """The first GPU's total VRAM in GB, and its raw nvidia-smi line.
+
+    The line is ``None`` when nvidia-smi fails, and the GB figure is ``None``
+    when the line does not parse.
+    """
+    done = comfyclient.nvidia_smi("--query-gpu=memory.total", "--format=csv,noheader,nounits")
+    if done is None or done.returncode != 0:
+        return None, None
+    first = next((line.strip() for line in done.stdout.splitlines() if line.strip()), "")
+    try:
+        total_mib = float(first.split(",")[0].strip())
+    except (ValueError, IndexError):
+        return None, first
+    return total_mib / MIB_PER_GIB, first
+
+
+def _doctor_restore_vram() -> dict[str, Any]:
+    """SeedVR2 requires at least 18 GB VRAM; below that doctor names RelayVSR X2."""
+    total_gb, first = _read_gpu_vram_gb()
+    if first is None:
+        return comfyclient.check(
+            "restore_vram",
+            False,
+            f"cannot read GPU VRAM; SeedVR2 requires at least {SEEDVR2_MIN_VRAM_GB} GB VRAM "
+            f"(fallback: {RELAYVSR_FALLBACK})",
+            f"use {RELAYVSR_FALLBACK} below {SEEDVR2_MIN_VRAM_GB} GB VRAM or fix nvidia-smi",
+        )
+    if total_gb is None:
+        return comfyclient.check(
+            "restore_vram",
+            False,
+            f"unreadable GPU VRAM {first!r}; SeedVR2 requires at least {SEEDVR2_MIN_VRAM_GB} GB "
+            f"VRAM (fallback: {RELAYVSR_FALLBACK})",
+            f"use {RELAYVSR_FALLBACK} below {SEEDVR2_MIN_VRAM_GB} GB VRAM or check nvidia-smi",
+        )
+    ok = total_gb >= SEEDVR2_MIN_VRAM_GB
+    if ok:
+        return comfyclient.check(
+            "restore_vram",
+            True,
+            f"{total_gb:.1f} GB VRAM meets SeedVR2 minimum ({SEEDVR2_MIN_VRAM_GB} GB)",
+        )
+    return comfyclient.check(
+        "restore_vram",
+        False,
+        f"{total_gb:.1f} GB VRAM is below SeedVR2 minimum ({SEEDVR2_MIN_VRAM_GB} GB); "
+        f"fall back to {RELAYVSR_FALLBACK}",
+        f"SeedVR2 requires at least {SEEDVR2_MIN_VRAM_GB} GB VRAM (no silent OOM); "
+        f"use {RELAYVSR_FALLBACK} instead",
+    )
+
+
+def _doctor_ltx_vram() -> dict[str, Any]:
+    """LTX-2.5 needs 24 to 32 GB VRAM; below 24 doctor refuses and names Wan 2.2."""
+    total_gb, first = _read_gpu_vram_gb()
+    need = f"LTX-2.5 needs {LTX25_MIN_VRAM_GB} to {LTX25_RECOMMENDED_VRAM_GB} GB VRAM"
+    if first is None:
+        return comfyclient.check(
+            "ltx_vram",
+            False,
+            f"cannot read GPU VRAM; {need} (fallback: {WAN_FALLBACK})",
+            f"use {WAN_FALLBACK} below {LTX25_MIN_VRAM_GB} GB VRAM or fix nvidia-smi",
+        )
+    if total_gb is None:
+        return comfyclient.check(
+            "ltx_vram",
+            False,
+            f"unreadable GPU VRAM {first!r}; {need} (fallback: {WAN_FALLBACK})",
+            f"use {WAN_FALLBACK} below {LTX25_MIN_VRAM_GB} GB VRAM or check nvidia-smi",
+        )
+    if total_gb < LTX25_MIN_VRAM_GB:
+        return comfyclient.check(
+            "ltx_vram",
+            False,
+            f"{total_gb:.1f} GB VRAM is below the LTX-2.5 minimum ({LTX25_MIN_VRAM_GB} GB); "
+            f"fall back to {WAN_FALLBACK}",
+            f"{need} (no silent OOM); use {WAN_FALLBACK} instead",
+        )
+    if total_gb < LTX25_RECOMMENDED_VRAM_GB:
+        return comfyclient.check(
+            "ltx_vram",
+            True,
+            f"{total_gb:.1f} GB VRAM meets the LTX-2.5 minimum ({LTX25_MIN_VRAM_GB} GB); "
+            f"{LTX25_RECOMMENDED_VRAM_GB} GB is comfortable",
+        )
+    return comfyclient.check(
+        "ltx_vram",
+        True,
+        f"{total_gb:.1f} GB VRAM is comfortable for LTX-2.5 ({LTX25_RECOMMENDED_VRAM_GB} GB)",
+    )
+
+
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
     manifest = comfyclient.manifest(PACKAGE_DIR)
     checks = [
         comfyclient.doctor_gpu(),
         comfyclient.doctor_gpu_free(),
+        _doctor_restore_vram(),
+        _doctor_ltx_vram(),
         comfyclient.doctor_models(req, manifest, PULL_FIX),
+        comfyclient.doctor_licenses(manifest, capped_fix=LTX25_CAPPED_FIX),
         comfyclient.doctor_checkout(manifest, PULL_FIX),
     ]
     if req.depth == "full":

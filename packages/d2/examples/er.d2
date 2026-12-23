@@ -1,0 +1,14 @@
+users: {
+  shape: sql-table
+  id: int { constraint: primary-key }
+  name: varchar
+}
+
+orders: {
+  shape: sql-table
+  id: int { constraint: primary-key }
+  user_id: int { constraint: foreign-key }
+  total: decimal
+}
+
+users.id <-> orders.user_id: places

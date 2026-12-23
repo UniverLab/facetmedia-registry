@@ -146,18 +146,20 @@ def _check_video(path: Path) -> int:
 
 
 def _chunk_plan(size: int) -> tuple[int, int]:
-    """The chunk size and count inside TikTok's chunk rule.
+    """Even chunk spread inside TikTok's init rule.
 
-    Every chunk but the last rides at ``CHUNK_SIZE``; a trailing fragment
-    below the minimum merges into the previous chunk instead of riding
-    alone, which TikTok would refuse.
+    TikTok's init validates ``count == ceil(size / CHUNK_SIZE)`` with
+    ``chunk == size // count``, ``chunk >= MIN_CHUNK`` and
+    ``chunk * count <= size``. Spreading the bytes evenly keeps every
+    plan inside that rule: a naive ceil overshoots (``3 * 10MiB``
+    over a 30.9MB video fails init), while merging the trailing
+    fragment breaks the count the other way.
     """
     if size < MIN_CHUNK:
         return size, 1
     count = (size + CHUNK_SIZE - 1) // CHUNK_SIZE
-    if count > 1 and size % CHUNK_SIZE != 0 and size % CHUNK_SIZE < MIN_CHUNK:
-        count -= 1
-    return CHUNK_SIZE, count
+    chunk = size // count
+    return chunk, count
 
 
 def _expired(exc: TikTokError) -> bool:
@@ -295,8 +297,26 @@ def dry_run(req: Request) -> dict[str, Any]:
     group = [
         f"this {kind} {INBOX_WARNING}",
         PASTE_WARNING,
+        *_dry_missing(),
+        "uses the documented video and photo limits; the dry run makes no network call",
     ]
     return {"posts": [rendered], "warnings": group}
+
+
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set tiktok {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-key", "client-secret", "access-token", "refresh-token"])
 
 
 def _send_video(access: str, path: Path) -> str:

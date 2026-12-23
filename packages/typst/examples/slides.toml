@@ -1,0 +1,10 @@
+capability = "typst.slides"
+
+[inputs]
+main = "slides.typ"
+name = "slides"
+ppi = 144
+notes = [
+  { page = 1, text = "Introduce deterministic slide compilation with Typst." },
+  { page = 2, text = "Highlight offline reliability without Chromium." },
+]

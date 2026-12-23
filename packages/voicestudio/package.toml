@@ -1,5 +1,5 @@
 name = "voicestudio"
-version = "0.2.2"
+version = "0.4.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "debpalash (VoiceStudio)"
@@ -57,6 +57,16 @@ spdx = "MIT"
 commercial_use = true
 requires_acceptance = false
 terms_url = "https://huggingface.co/Systran/faster-whisper-small"
+
+[[models]]
+id = "faster-whisper-medium-verify"
+hf_repo = "Systran/faster-whisper-medium"
+revision = "08e178d48790749d25932bbc082711ddcfdfbc4f"
+bytes = 1527906378
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/Systran/faster-whisper-medium"
 
 [[models]]
 id = "omnivoice"
@@ -140,6 +150,18 @@ type = "boolean"
 default = true
 description = "reuse verified clip; false bypasses"
 
+[capabilities.speak.inputs.accepted-words]
+type = "array"
+required = false
+description = "Words the person already heard and accepted: a word both listeners miss is suspect unless its folded form is in this list."
+items = { type = "string" }
+
+[capabilities.speak.inputs.lexicon-words]
+type = "array"
+required = false
+description = "Words spelled as spoken: each must name an entry of the voice's lexicon file (lexicon/<voice>.toml), whose phonetic spelling rewrites the clip text before synthesis; a word with no entry fails as invalid_input."
+items = { type = "string" }
+
 [capabilities.speak.verify]
 # cps_es copies the pinned backend's services/speech_rate.py per-language table (es 15.5).
 thresholds = { wer_max = 0.05, cps_es = 15.5, duration_min_ratio = 0.5, duration_max_ratio = 2.0 }
@@ -176,6 +198,18 @@ description = "Narration language of the piece."
 type = "boolean"
 default = true
 description = "reuse verified clip; false bypasses"
+
+[capabilities.clone.inputs.accepted-words]
+type = "array"
+required = false
+description = "Words the person already heard and accepted: a word both listeners miss is suspect unless its folded form is in this list."
+items = { type = "string" }
+
+[capabilities.clone.inputs.lexicon-words]
+type = "array"
+required = false
+description = "Words spelled as spoken: each must name an entry of the voice's lexicon file (lexicon/<voice>.toml), whose phonetic spelling rewrites the clip text before synthesis; a word with no entry fails as invalid_input."
+items = { type = "string" }
 
 [capabilities.clone.inputs.clip]
 type = "array"

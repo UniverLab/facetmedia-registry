@@ -83,6 +83,13 @@ name the engine reads letter by letter fails the word error rate, as
 Normalise numbers, units and symbols the same way before synthesis — spell
 them out as spoken — so verification stays the backstop, not the first fix.
 
+For recurring hard words, use the pronunciation lexicon instead of respelling
+every piece: each voice owns a file under the package's `lexicon/` directory
+(`lexicon/narradora.toml`, `"LaTeX" = "latej"`), and a piece opts words in
+with the `lexicon-words` input (on `speak` and `clone`). The runner rewrites
+each clip's text with the voice's entries before synthesis; a declared word
+with no entry fails as `invalid_input` naming the word and the voice.
+
 The first clip on an engine installs it (about 8 GB for `voxcpm2`, 13 GB for
 `cosyvoice`); `cosyvoice` needs `g++` on the machine to build.
 
@@ -133,6 +140,21 @@ only — no `seed`, since `cosyvoice` ignores seeds in the pinned backend
 text or punctuation). No sample bytes and no
 profile id enter this package.
 
+### Correcting a clone clip
+
+The same text gives the same take whatever is tried: to correct a word the clone mispronounces, change how it is written. The spelling that is written is what is spoken, so keep the correct spelling for anything shown on screen, such as subtitles.
+
+| As written in the script | What to write for the clone | What the clone said before |
+| --- | --- | --- |
+| `nihilismo` | `niilismo` | `nijilismo` |
+| `heurística` | `eurística` | `cauristica` |
+| `muellemente` | `muelle mente` | `mullirmente` |
+| `beatífica` | `bea-tífica` | — |
+
+They show three rules: drop a silent `h` between vowels when the clone reads it as a `j`; split an adverb or compound in two words; hyphenate a syllable the clone swallows.
+
+These spellings worked for one cloned voice: they are a starting point, not a rule for every voice.
+
 ## The `omnivoice` licence
 
 The OmniVoice weights are **CC-BY-NC** and **commercial use is forbidden**.
@@ -156,20 +178,42 @@ accepting `higgs-audio-v2-tokenizer` alone never unlocks the engine.
 ## Judging the result
 
 The runner itself verifies: after synthesis it transcribes each clip with
-faster-whisper `small` and measures the word error rate against the text,
-the clip length, and dropouts. A clip over `wer_max = 0.05`, outside
-0.5x-2.0x of its expected duration, or with a run of digital silence
+two faster-whisper listeners, `small` then `medium` (each on CPU with int8,
+each loaded once per run: `faster-whisper-small-verify`, ~0.5 GB, and
+`faster-whisper-medium-verify`, ~1.5 GB), and measures the word error
+rate against the text, the clip length, and dropouts. A word of the clip's
+text missed by both listeners is suspect: each comparison folds the word
+(accents off, sound-alike spellings equal) and aligns the text against what
+that listener heard. A clip over `wer_max = 0.05`, outside
+0.5x-2.0x of its expected duration, with a run of digital silence
 (all-zero samples) longer than 200 ms between its first and last non-silent
-sample prints `REGENERATE` and is rewritten with `seed + 1` (three tries per
-clip, the last attempt kept) on `voicestudio.speak`. On `voicestudio.clone`
+sample, or with a suspect word prints `REGENERATE` and is rewritten with
+`seed + 1` (three tries per clip, the last attempt kept) on
+`voicestudio.speak`. On `voicestudio.clone`
 (`cosyvoice`), `cosyvoice` ignores seeds in the pinned backend (`c2ef998`), so
 the runner performs a single synthesis attempt per clip instead of retrying
-(adjust the text or punctuation to vary pronunciation). The run record reports
+(adjust the text or punctuation to vary pronunciation), and a suspect word
+fails the run naming every one
+(`suspect word «w» (word n): small heard «a», medium heard «b»`). Fix a
+suspect word by changing how it is written (for a clone, see the
+correcting table) or, once the person has heard it, accept it with the
+piece-level `accepted-words` list. When any clip stays suspect, every clip
+is still synthesized and judged: the clips that pass are delivered with
+their records, each suspect clip keeps its last take beside them as
+`<name>.suspect.wav` marked as not accepted, and the run fails with one
+error naming every suspect clip plus a `DETAIL` JSON block with the
+per-clip detail and the delivered clips' records. The run record reports
 the final `seed` (`null` on `cosyvoice`), the
-number of attempts, and `properties.cached`, so a clip that kept its first
-seed passed on first hearing. `verify` reports the longest interior
-digital-silence run as `digital_silence_run_ms` and reports a failing
-duration, word error, or dropout with `passed` false.
+number of attempts, `properties.cached`, and `suspect_words`, so a clip that
+kept its first seed passed on first hearing. `verify` reports the longest
+interior digital-silence run as `digital_silence_run_ms` and reports a
+failing duration, word error, dropout, or suspect word with `passed` false.
+
+A word that a listener repairs because it knows it, such as «nihilismo»
+said «nijilismo», passes this check, so a clip that passes is not proof of
+a correct pronunciation and a person still listens to the words that matter.
+
+The second listener adds the time of the medium model to each run.
 
 Two `voicestudio.speak` inputs tune generation: `num-step` (1 to 128) sets
 the diffusion steps, `guidance-scale` (above 0, up to 20) the guidance.

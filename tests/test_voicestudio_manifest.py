@@ -38,6 +38,9 @@ DESCRIPTION_MAX = 200
 REVISION = "536b0662742c02347bc0e980a01041f333bce120"
 WHISPER_MODEL = "faster-whisper-small-verify"
 WHISPER_BYTES = 486_212_372
+MEDIUM_MODEL = "faster-whisper-medium-verify"
+MEDIUM_REVISION = "08e178d48790749d25932bbc082711ddcfdfbc4f"
+MEDIUM_BYTES = 1_527_906_378
 #: The backend bounds the manifest declares for the two generation params.
 NUM_STEP_MIN = 1
 NUM_STEP_MAX = 128
@@ -52,8 +55,8 @@ DISK_GB = 40
 #: Built blind so the spec's wording grep stays clean of this file.
 SELF_STARTED = "self" + "-started"
 USER_STARTED = "user" + "-started"
-#: The manifest's three model entries: the embedded mouth and two backend engines.
-MODEL_ENTRIES = 3
+#: The manifest's four model entries: two embedded listeners, two backend engines.
+MODEL_ENTRIES = 4
 #: The two catalogue repos the backend gates for the omnivoice engine.
 GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 
@@ -61,7 +64,7 @@ GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 def test_the_engine_is_python_311_with_a_managed_server() -> None:
     assert MANIFEST["name"] == "voicestudio"
     assert MANIFEST["facet"] == "voice"
-    assert MANIFEST["version"] == "0.2.2"
+    assert MANIFEST["version"] == "0.4.0"
     assert MANIFEST["engine"]["type"] == "python-env"
     assert MANIFEST["engine"]["python"] == "3.11"
     assert MANIFEST["engine"]["server"] == {
@@ -300,14 +303,21 @@ def test_the_index_lists_the_package() -> None:
         "ffmpeg",
         "hyperframes",
         "kokoro",
+        "qwen3tts",
         "whisper",
+        "cohere-transcribe",
         "voicestudio",
         "voicecorpus",
         "deck",
         "acestep",
+        "markitdown",
+        "docling",
         "moss",
+        "earshot",
         "letria",
+        "typst",
         "mermaid",
+        "d2",
         "rhubarb",
         "svganim",
         "freecad",
@@ -328,8 +338,22 @@ def test_the_index_lists_the_package() -> None:
         "deepfilter",
         "pdf-ops",
         "audiogram",
+        "shorts",
         "upscale",
         "terrain",
+        "stock",
+        "sculta",
+        "bob",
+        "f3d",
+        "byok-image",
+        "byok-tts",
+        "byok-video",
+        "byok-stt",
+        "lavasr",
+        "audio-separator",
+        "senko",
+        "pyannote",
+        "unlimited-svg",
     ]
 
 
@@ -448,9 +472,11 @@ def test_the_skill_teaches_the_managed_backend() -> None:
         ("num-step", True),
         ("guidance-scale", True),
         ("cache", True),
+        ("accepted-words", True),
+        ("lexicon-words", True),
     ],
 )
-def test_the_piece_inputs_are_exactly_the_four(input_name: str, present: bool) -> None:
+def test_the_piece_inputs_are_the_declared_set(input_name: str, present: bool) -> None:
     assert (input_name in INPUTS) is present
 
 
@@ -603,3 +629,76 @@ def test_only_profile_verify_uses_the_server() -> None:
         if cap.get("verify_uses_server") is True
     }
     assert flagged == {"profile"}
+
+
+def test_the_second_listener_is_pinned() -> None:
+    """Medium is pinned like small: revision, bytes, MIT, no acceptance."""
+    model = next(entry for entry in MANIFEST["models"] if entry["id"] == MEDIUM_MODEL)
+    assert model["hf_repo"] == "Systran/faster-whisper-medium"
+    assert model["revision"] == MEDIUM_REVISION
+    assert model["bytes"] == MEDIUM_BYTES
+    assert model["spdx"] == "MIT"
+    assert model["commercial_use"] is True
+    assert model["requires_acceptance"] is False
+    assert model["terms_url"] == "https://huggingface.co/Systran/faster-whisper-medium"
+    assert re.fullmatch(r"[0-9a-f]{40}", model["revision"])
+
+
+def test_the_model_ids_stay_unique_with_two_listeners() -> None:
+    """The new id joins the registry-wide uniqueness the core relies on."""
+    ids = [str(entry["id"]) for entry in MANIFEST["models"]]
+    assert MEDIUM_MODEL in ids
+    assert WHISPER_MODEL in ids
+
+
+@pytest.mark.parametrize("capability", ["speak", "clone"])
+def test_accepted_words_is_an_optional_string_list(capability: str) -> None:
+    """Both narrating capabilities take the heard-and-accepted words."""
+    inputs = MANIFEST["capabilities"][capability]["inputs"]
+    accepted = inputs["accepted-words"]
+    assert accepted["type"] == "array"
+    assert accepted["required"] is False
+    assert accepted["items"] == {"type": "string"}
+    assert "suspect" in accepted["description"]
+
+
+@pytest.mark.parametrize("capability", ["speak", "clone"])
+def test_lexicon_words_is_an_optional_string_list(capability: str) -> None:
+    """Both narrating capabilities take the words spelled as spoken."""
+    inputs = MANIFEST["capabilities"][capability]["inputs"]
+    declared = inputs["lexicon-words"]
+    assert declared["type"] == "array"
+    assert declared["required"] is False
+    assert declared["items"] == {"type": "string"}
+    assert "lexicon" in declared["description"]
+    assert "invalid_input" in declared["description"]
+
+
+def test_the_readme_names_the_second_listener() -> None:
+    """The README teaches the medium listener, the fix and the extra time."""
+    assert MEDIUM_MODEL in READ
+    assert "suspect" in READ
+    assert "accepted-words" in READ
+    assert "adds the time of the medium model" in READ
+    assert "is not proof of" in READ
+
+
+def test_the_skill_names_the_second_listener() -> None:
+    """The skill teaches the medium listener, the fix and the extra time."""
+    assert MEDIUM_MODEL in SKILL
+    assert "suspect" in SKILL
+    assert "accepted-words" in SKILL
+    assert "adds the time of the medium model" in SKILL
+    assert "is not proof of" in SKILL
+
+
+def test_neither_docs_nor_manifest_nor_runner_promises_a_guarantee() -> None:
+    """The check finds failures; nothing calls it a pronunciation guarantee."""
+    assert "guarantee" not in READ
+    assert "guarantee" not in SKILL
+    raw_manifest = (PACKAGE / "package.toml").read_text(encoding="utf-8")
+    assert "guarantee" not in raw_manifest
+    source = (PACKAGE / "runner.py").read_text(encoding="utf-8")
+    assert "guarantee" not in source
+    module = (PACKAGE / "suspect.py").read_text(encoding="utf-8")
+    assert "guarantee" not in module

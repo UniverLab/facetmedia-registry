@@ -8,7 +8,7 @@ the runner never starts or configures it by hand.
 `facet pull comfy-xl` clones `https://github.com/comfyanonymous/ComfyUI.git`
 at the pinned revision `3c1b7a17fdf239d35ce98cc777756f572d089795` into the
 facet home, builds its venv from the checkout's `requirements.txt`, and
-downloads the twelve manifest models next to it. Later runs are offline.
+downloads the eighteen manifest models next to it. Later runs are offline.
 
 ## Launch
 

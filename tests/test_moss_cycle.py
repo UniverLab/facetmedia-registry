@@ -334,6 +334,24 @@ case "$*" in
 esac
 """
 
+#: Default MemAvailable reported to doctor (16.0 GiB).
+FAKE_MEM_AVAILABLE_KIB = str(16 * 1024 * 1024)
+#: Low MemAvailable reported to doctor (8.0 GiB), below the CPU stage threshold.
+FAKE_LOW_MEM_AVAILABLE_KIB = str(8 * 1024 * 1024)
+#: Inline runner patching Path.read_text so /proc/meminfo reads FAKE_MEM_AVAILABLE_KIB.
+FAKE_MEMINFO_RUNNER = """
+import os, pathlib, runpy, sys
+_orig = pathlib.Path.read_text
+_kib = os.environ["FAKE_MEM_AVAILABLE_KIB"]
+def _read_text(self, *args, **kwargs):
+    if str(self) == "/proc/meminfo":
+        return f"MemAvailable: {_kib} kB\\n"
+    return _orig(self, *args, **kwargs)
+pathlib.Path.read_text = _read_text
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
 
 def _stub_dir(tmp_path: Path) -> Path:
     """The PYTHONPATH stub: SDK, facet_lib.audiopreview, torch, moss, dists."""
@@ -697,11 +715,14 @@ def _doctor(
         "FACET_SOURCE_DIR": str(_clone_dir(tmp_path)),
         "MOSS_DIR": "",
         "PATH": str(machine) + os.pathsep + os.environ["PATH"],
+        "FAKE_MEM_AVAILABLE_KIB": FAKE_MEM_AVAILABLE_KIB,
         **(extra_env or {}),
     }
     done = subprocess.run(
         [
             sys.executable,
+            "-c",
+            FAKE_MEMINFO_RUNNER,
             str(PACKAGE / "runner.py"),
             "doctor",
             "--input",
@@ -728,6 +749,7 @@ def test_the_doctor_checks_machine_and_package(tmp_path: Path) -> None:
     assert set(checks) == {"gpu", "ram", "imports", "source", "model"}
     for name, check in checks.items():
         assert check["ok"] is True, f"{name}: {check['detail']}"
+    assert "16.0 GiB available" in checks["ram"]["detail"]
 
     (model / "model_index.json").unlink()
     broken = _doctor(tmp_path, stub_dir, home, model)
@@ -766,6 +788,23 @@ def test_the_doctor_refuses_a_card_too_small_for_the_staged_peak(tmp_path: Path)
     gpu = {check["name"]: check for check in result["checks"]}["gpu"]
     assert gpu["ok"] is False
     assert "staged path" in gpu["detail"]
+
+
+def test_the_doctor_refuses_too_little_ram(tmp_path: Path) -> None:
+    stub_dir = _stub_dir(tmp_path)
+    home = tmp_path / "home"
+    model = _model_dir(tmp_path)
+    result = _doctor(
+        tmp_path,
+        stub_dir,
+        home,
+        model,
+        {"FAKE_MEM_AVAILABLE_KIB": FAKE_LOW_MEM_AVAILABLE_KIB},
+    )
+    ram = {check["name"]: check for check in result["checks"]}["ram"]
+    assert ram["ok"] is False
+    assert ram["detail"] == "8.0 GiB available (the CPU stage needs ~10 GiB)"
+    assert ram["fix"] == "close other heavy jobs: one model at a time"
 
 
 def test_the_facet_source_dir_wins_over_moss_dir(tmp_path: Path) -> None:

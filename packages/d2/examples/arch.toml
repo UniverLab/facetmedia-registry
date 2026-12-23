@@ -1,0 +1,6 @@
+capability = "d2.diagram"
+
+[inputs]
+source = "arch.d2"
+name = "arch"
+format = "svg"

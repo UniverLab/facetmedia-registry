@@ -526,3 +526,163 @@ def test_probe_write_does_not_guess_about_an_outage(
     monkeypatch.setattr(CLIENT, "_request", broken)
     with pytest.raises(CLIENT.XError, match="unreachable"):
         CLIENT.probe_write(TOKEN)
+
+
+def test_create_post_quotes_through_the_quote_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = Captured()
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": {"id": "10", "text": "Mira esto."}}, captured),
+    )
+    created = CLIENT.create_post(TOKEN, "Mira esto.", quote_tweet_id="9")
+    assert created == {"id": "10", "text": "Mira esto."}
+    assert captured.url == "https://api.x.com/2/tweets"
+    assert captured.auth == f"Bearer {TOKEN}"
+    assert captured.json() == {"text": "Mira esto.", "quote_tweet_id": "9"}
+
+
+def test_create_post_without_a_quote_sends_no_quote_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = Captured()
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": {"id": "9", "text": "hola"}}, captured),
+    )
+    CLIENT.create_post(TOKEN, "hola")
+    assert captured.json() == {"text": "hola"}
+
+
+def test_get_posts_asks_for_extra_fields_when_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = Captured()
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": [{"id": "1", "text": "hola"}]}, captured),
+    )
+    CLIENT.get_posts(TOKEN, ["1"], fields="text,attachments,referenced_tweets")
+    assert "tweet.fields=text%2Cattachments%2Creferenced_tweets" in captured.url
+
+
+def test_create_repost_posts_the_target_to_the_user_retweets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = Captured()
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": {"retweeted": True, "id": "77"}}, captured),
+    )
+    assert CLIENT.create_repost(TOKEN, "123", "9") == {"id": "77", "retweeted": True}
+    assert captured.url == "https://api.x.com/2/users/123/retweets"
+    assert captured.auth == f"Bearer {TOKEN}"
+    assert captured.json() == {"tweet_id": "9"}
+
+
+def test_create_repost_accepts_the_rest_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": {"retweeted": True, "rest_id": "78"}}, Captured()),
+    )
+    assert CLIENT.create_repost(TOKEN, "123", "9") == {"id": "78", "retweeted": True}
+
+
+def test_create_repost_answers_empty_when_the_network_names_no_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": {"retweeted": True}}, Captured()),
+    )
+    assert CLIENT.create_repost(TOKEN, "123", "9") == {"id": "", "retweeted": True}
+
+
+def test_create_repost_refuses_a_repost_the_network_did_not_keep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer({"data": {"retweeted": False, "id": "77"}}, Captured()),
+    )
+    with pytest.raises(CLIENT.XError, match="not kept"):
+        CLIENT.create_repost(TOKEN, "123", "9")
+
+
+def test_create_repost_refuses_an_answer_without_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(CLIENT.urllib.request, "urlopen", _answer({"nada": []}, Captured()))
+    with pytest.raises(CLIENT.XError, match="no repost id"):
+        CLIENT.create_repost(TOKEN, "123", "9")
+
+
+def test_find_repost_returns_the_post_retweeting_the_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = Captured()
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer(
+            {
+                "data": [
+                    {"id": "80", "referenced_tweets": [{"type": "quoted", "id": "9"}]},
+                    {"id": "81", "referenced_tweets": [{"type": "retweeted", "id": "9"}]},
+                ]
+            },
+            captured,
+        ),
+    )
+    assert CLIENT.find_repost(TOKEN, "123", "9") == "81"
+    assert captured.url.startswith("https://api.x.com/2/users/123/tweets?")
+    assert "max_results=5" in captured.url
+    assert "tweet.fields=referenced_tweets" in captured.url
+
+
+def test_find_repost_refuses_when_the_target_is_not_in_the_last_posts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer(
+            {"data": [{"id": "80", "referenced_tweets": [{"type": "retweeted", "id": "7"}]}]},
+            Captured(),
+        ),
+    )
+    with pytest.raises(CLIENT.XError, match="not in the last posts"):
+        CLIENT.find_repost(TOKEN, "123", "9")
+
+
+def test_find_repost_skips_a_matching_post_with_an_empty_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CLIENT.urllib.request,
+        "urlopen",
+        _answer(
+            {"data": [{"id": "", "referenced_tweets": [{"type": "retweeted", "id": "9"}]}]},
+            Captured(),
+        ),
+    )
+    with pytest.raises(CLIENT.XError, match="not in the last posts"):
+        CLIENT.find_repost(TOKEN, "123", "9")
+
+
+def test_find_repost_refuses_an_answer_without_data_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(CLIENT.urllib.request, "urlopen", _answer({"meta": {}}, Captured()))
+    with pytest.raises(CLIENT.XError, match="no posts in the answer"):
+        CLIENT.find_repost(TOKEN, "123", "9")

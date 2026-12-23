@@ -11,6 +11,10 @@ review, and one handle plus one app password connects the account.
 Text alone goes unnoticed, so a post carries the media facet makes, and
 a thread can tell a longer story.
 
+`bluesky.repost` reposts one post by AT-URI or `bsky.app` URL and reads
+it back: a plain repost with no comment, or a quote post when a comment
+rides along.
+
 ## When to use
 
 - When the lab publishes from its brand account: a post with the media
@@ -20,9 +24,13 @@ a thread can tell a longer story.
   those on the same post, because a post carries a single embed.
 - When a dry run must come first: `facet run <piece> --dry-run` renders
   every post, counts graphemes and warns, and sends nothing.
+  The dry run needs no credentials.
 - When another network is asked for, leave this package alone: it only
   speaks Bluesky. It never schedules, deletes or edits posts, and never
   reads timelines.
+- When the lab amplifies another post instead of writing its own: a
+  plain repost names the target by AT-URI or `bsky.app` URL, and a
+  quote adds a comment of at most 300 graphemes. Always dry-run first.
 
 Craft the post for Bluesky itself: lead with a concrete hook in the
 opening line or the first post of a thread, keep the voice direct, and
@@ -70,6 +78,22 @@ when missing.
 
 The bundled `examples/thread.toml` is the same shape with its still
 beside it; dry-run it with `facet run thread.toml --dry-run`.
+
+```toml
+capability = "bluesky.repost"
+
+[inputs]
+target = "https://bsky.app/profile/lab.univerlab.org/post/3khilo01"
+comment = "El banco, visto de cerca."
+```
+
+`target` is required: the post's AT-URI (`at://did/app.bsky.feed.post/rkey`)
+or its `bsky.app` URL. `comment` is optional and holds at most 300
+graphemes: absent means a plain repost record, present means a quote
+post embedding the target with that comment.
+
+The bundled `examples/repost.toml` is the same shape; dry-run it with
+`facet run repost.toml --dry-run`.
 
 ## Authentication
 
@@ -125,6 +149,16 @@ fails inside the runner with the post named.
 holds every media file's name (empty for a text-only thread) and each
 post carries its `text`, `url` and `media` with alt text. The text lives
 only there — the receipt keeps just `{id, url}` per post.
+
+A repost dry run answers one entry — the comment, or `Repost of <target>`
+for a plain repost, `account` `(not set)`, empty `media`, `warnings` and
+`cost` null — without reading credentials or making network calls. A
+real run answers the receipt's `post` object with the single repost
+`{id, url}` and `cost` null. `verify` reads the repost back and checks
+it points at the target (`subject.uri` for a plain repost,
+`embed.record.uri` and matching text for a quote). `preview` writes the
+post schema's preview beside the receipt with the comment, or
+`Repost of <target>`, as its text.
 
 ## Pitfalls
 

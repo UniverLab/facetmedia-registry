@@ -14,6 +14,13 @@ account read at send time costs $0.010 (rates read 2026-11-17, bundled in
 facet makes, and a thread can tell a longer story. X keeps no drafts
 through the API: every post it accepts is public.
 
+`x.repost` reposts one post by id or URL and reads it back: a plain
+repost with no comment, or a quote when a comment rides along. It shows
+the same cost before the send — a repost costs $0.015, a quote carrying
+a URL costs $0.200, reading the repost back costs $0.005 and the account
+read at send time costs $0.010 (rates read 2026-11-17, bundled in
+`rates.json`).
+
 ## When to use
 
 - When the lab publishes from its brand account: a post with the media
@@ -28,9 +35,15 @@ through the API: every post it accepts is public.
   as 23 characters, emoji and CJK count twice), prices every post, the
   read-back and the account read item by item with the date the rates
   were read, and warns when a URL raises a post's price.
+  The dry run needs no credentials.
 - When another network is asked for, leave this package alone: it only
-  speaks X. It never schedules, deletes or reads timelines, and never
-  touches DMs.
+  speaks X. It never schedules, deletes or touches DMs, and only reads
+  its own last 5 posts to recover a plain repost id.
+- When the lab amplifies another post instead of writing its own: a
+  plain repost names the target by id or URL, a quote adds a comment of
+  at most 280 weighted characters counted the same way. A plain repost
+  whose answer holds no id is found with one lookup of up to 5 recent
+  posts — a repost older than that is not found.
 
 Craft the post for X itself: lead with a concrete hook in the opening
 line or the first post of a thread, keep the voice direct, and skip
@@ -72,6 +85,22 @@ a GIF together.
 
 The bundled `examples/thread.toml` is the same shape with its still
 beside it; dry-run it with `facet run thread.toml --dry-run`.
+
+```toml
+capability = "x.repost"
+
+[inputs]
+target = "https://x.com/univerlab/status/1900000000000000001"
+comment = "El banco, visto de cerca."
+```
+
+`target` is required: the post id or its x.com / twitter.com URL.
+`comment` is optional and holds at most 280 weighted characters:
+absent means a plain repost of the target, present means a quote of the
+target carrying that comment.
+
+The bundled `examples/repost.toml` is the same shape; dry-run it with
+`facet run repost.toml --dry-run`.
 
 ## Authentication
 
@@ -158,6 +187,17 @@ holds every media file's name (empty for a text-only thread) and each
 post carries its `text`, `url` and `media` with alt text. The text lives
 only there — the receipt keeps just `{id, url}` per post.
 
+A repost dry run answers one entry — the resolved target as `text`
+(the comment, or `Repost of <id>` for a plain repost), `account`
+`@not-read`, empty `media`, `warnings` and `cost` — plus the group's own
+warnings, which itemize the write, the read-back, the account read, the
+total and the date the rates were read. A real run answers the receipt's
+`post` object with the single repost `{id, url}` and the computed cost.
+`verify` reads the repost back and checks it points at the target (and,
+for a quote, that its text matches the comment). `preview` writes the
+post schema's preview beside the receipt with the comment, or
+`Repost of <id>`, as its text.
+
 `facet doctor post --full` states the cost of its own check: the account
 read it runs is billed at the bundled user-read rate, $0.010.
 
@@ -183,6 +223,9 @@ read it runs is billed at the bundled user-read rate, $0.010.
   step fails the receipt is kept as `unknown` and the receipt-exists
   rule refuses a second send over it. Removing the receipt to force one
   risks a duplicate thread.
+- **A repost points, it does not copy.** `verify` checks the repost
+  references the target — a plain repost as `retweeted`, a quote as
+  `quoted` — and a quote's text must match the comment.
 
 Sources for these rules, with their licences, are in
 `skill/references/sources.md`.

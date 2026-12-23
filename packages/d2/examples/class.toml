@@ -1,0 +1,6 @@
+capability = "d2.diagram"
+
+[inputs]
+source = "class.d2"
+name = "class"
+format = "png"

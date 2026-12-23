@@ -1,6 +1,6 @@
 name = "comfy-xl"
-version = "0.1.6"
-requires_facet = ">=0.1.0b1,<0.2"
+version = "0.2.0"
+requires_facet = ">=0.1.0b4,<0.2"
 protocol = 1
 provider = "ComfyUI project"
 tool_name = "ComfyUI"
@@ -29,7 +29,7 @@ entry = "runner.py"
 gpu = true
 vram_gb = 24
 ram_gb = 32
-disk_gb = 95
+disk_gb = 170
 
 [[licenses]]
 subject = "ComfyUI"
@@ -42,6 +42,14 @@ spdx = "MIT-CMU"
 [[licenses]]
 subject = "imageio-ffmpeg"
 spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "SeedVR2"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "LTX-2.5"
+spdx = "LTX-2.x-Community"
 
 [[models]]
 id = "z-image-unet"
@@ -163,6 +171,74 @@ sha256 = "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
 bytes = 253806246
 path = "qwen-edit-vae/qwen_image_vae.safetensors"
 
+[[models]]
+id = "seedvr2-unet"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/diffusion_models/seedvr2_3b_int8_convrot.safetensors"
+sha256 = "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157"
+bytes = 3458259704
+path = "seedvr2-unet/seedvr2_3b_int8_convrot.safetensors"
+
+[[models]]
+id = "seedvr2-vae"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/vae/seedvr2_ema_vae_fp16.safetensors"
+sha256 = "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1"
+bytes = 501324814
+path = "seedvr2-vae/seedvr2_ema_vae_fp16.safetensors"
+
+[[models]]
+id = "ltx25-unet"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+commercial_cap = "non-commercial above US$10M/yr revenue (LTX-2.x Community License)"
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors"
+sha256 = "31eb3cad89b9e54e99dd3baf286f70825ac4f6c660a70d9184d895be76d7bff4"
+bytes = 42018190584
+path = "ltx25-unet/ltx-2.5-22b-distilled-transformer-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+[[models]]
+id = "ltx25-clip"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+commercial_cap = "non-commercial above US$10M/yr revenue (LTX-2.x Community License)"
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"
+sha256 = "ef7243612fdae7a75cb4d5cee9433e81380675fb6c213bd98ae74a9cd16561d1"
+bytes = 26263858182
+path = "ltx25-clip/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+[[models]]
+id = "ltx25-video-vae"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+commercial_cap = "non-commercial above US$10M/yr revenue (LTX-2.x Community License)"
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/vae/ltx-2.5-video-vae-bf16.safetensors"
+sha256 = "847e14ca7f3355debca0cea4eaa24ac0fbcdf0061da054ac89ca638a869ddba3"
+bytes = 1472223346
+path = "ltx25-video-vae/ltx-2.5-video-vae-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
+[[models]]
+id = "ltx25-audio-vae"
+spdx = "LTX-2.x-Community"
+commercial_use = false
+requires_acceptance = true
+commercial_cap = "non-commercial above US$10M/yr revenue (LTX-2.x Community License)"
+url = "https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/vae/ltx-2.5-audio-vae-bf16.safetensors"
+sha256 = "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"
+bytes = 364866540
+path = "ltx25-audio-vae/ltx-2.5-audio-vae-bf16.safetensors"
+terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
+
 [capabilities.still]
 summary = "Still illustration with the z-image base flow (~1 min), per 1344x768 image."
 kind = "image"
@@ -242,6 +318,9 @@ type = "enum"
 values = ["z-image"]
 description = "Still flow: z-image is the Z-Image base model at full precision. Omitting it uses z-image."
 
+[capabilities.still.flow_models]
+z-image = ["z-image-unet", "z-image-base-qwen-clip", "z-image-base-vae"]
+
 [capabilities.still.inputs.flow]
 type = "path"
 required = false
@@ -253,6 +332,7 @@ viewer = "image"
 [capabilities.edit]
 summary = "Reference-guided edit by instruction with the qwen-image-edit flow; output size follows source aspect."
 kind = "image"
+models = ["qwen-edit-unet", "qwen-edit-clip", "qwen-edit-vae"]
 
 [capabilities.edit.i18n.es]
 summary = "Edición guiada por referencia según instrucciones con el flujo qwen-image-edit; el tamaño de salida sigue la proporción del origen."
@@ -398,13 +478,13 @@ description = "Custom negative prompt for the clip. Omitting it keeps the flow d
 type = "integer"
 required = false
 min = 1
-description = "Sampling steps, overriding the flow's own. Omitting it keeps the flow default (20 on wan22-i2v-14b, 4 on wan22-i2v-14b-fast)."
+description = "Sampling steps, overriding the flow's own. Omitting it keeps the flow default (20 on wan22-i2v-14b, 4 on wan22-i2v-14b-fast, 8 on ltx-2.5)."
 
 [capabilities.clip.inputs.image.items.cfg]
 type = "number"
 required = false
 min = 0
-description = "Classifier-free guidance, overriding the flow's own. Omitting it keeps the flow default (5 on wan22-i2v-14b, 1 on wan22-i2v-14b-fast)."
+description = "Classifier-free guidance, overriding the flow's own. Omitting it keeps the flow default (5 on wan22-i2v-14b, 1 on wan22-i2v-14b-fast, 1 on ltx-2.5)."
 
 [capabilities.clip.inputs.image.items.sampler]
 type = "string"
@@ -420,12 +500,17 @@ description = "Scheduler name, overriding the flow's own. Omitting it keeps the 
 type = "number"
 required = false
 min = 0
-description = "Model sampling shift, overriding the flow's own. Omitting it keeps the flow default (8)."
+description = "Model sampling shift, overriding the flow's own. Omitting it keeps the flow default (8 on wan22-i2v-14b, 3 on ltx-2.5)."
 
 [capabilities.clip.inputs.workflow]
 type = "enum"
-values = ["wan22-i2v-14b", "wan22-i2v-14b-fast"]
-description = "Clip flow: wan22-i2v-14b animates what is inside the image; wan22-i2v-14b-fast is a draft-only variant that drifts. Omitting it uses wan22-i2v-14b."
+values = ["wan22-i2v-14b", "wan22-i2v-14b-fast", "ltx-2.5"]
+description = "Clip flow: wan22-i2v-14b animates what is inside the image (Apache-2.0, the default); wan22-i2v-14b-fast is a draft-only variant that drifts; ltx-2.5 is LTX-2.5 22B with synchronized audio in one pass (LTX-2.x Community License: non-commercial above US$10M/yr revenue; needs 24 to 32 GB VRAM, below that use wan22-i2v-14b). The ltx-2.5 flow runs its distilled settings: steps=8, cfg=1, shift=3. Omitting it uses wan22-i2v-14b."
+
+[capabilities.clip.flow_models]
+wan22-i2v-14b = ["wan14b-high-unet", "wan14b-low-unet", "wan14b-clip", "wan14b-vae"]
+wan22-i2v-14b-fast = ["wan14b-high-unet", "wan14b-low-unet", "wan14b-clip", "wan14b-vae", "wan14b-lightx2v-high", "wan14b-lightx2v-low"]
+"ltx-2.5" = ["ltx25-unet", "ltx25-clip", "ltx25-video-vae", "ltx25-audio-vae"]
 
 [capabilities.clip.inputs.flow]
 type = "path"
@@ -433,4 +518,171 @@ required = false
 description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the clip flow needs uploads). Copy a package flow from packages/comfy-xl/flows/ and change its knobs. Exclusive with workflow; every model file it loads must be one of facet's pinned models."
 
 [capabilities.clip.preview]
+viewer = "video"
+
+[capabilities.restore]
+summary = "Diffusion-based image restoration with the SeedVR2 3B int8 flow (requires at least 18 GB VRAM; Apache-2.0)."
+kind = "image"
+
+[capabilities.restore.i18n.es]
+summary = "Restauración de imagen por difusión con el flujo SeedVR2 3B int8 (requiere al menos 18 GB de VRAM; Apache-2.0)."
+
+[capabilities.restore.inputs.source]
+type = "path"
+required = true
+description = "Degraded image to restore, relative to the piece file."
+
+[capabilities.restore.inputs.image]
+type = "array"
+required = true
+min_items = 1
+description = "Restorations to make; each entry sets the name, seed and optional target size or sampling knobs."
+
+[capabilities.restore.inputs.image.items.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.png."
+
+[capabilities.restore.inputs.image.items.seed]
+type = "integer"
+required = true
+description = "Sampling seed; the same seed and source image give the same restoration."
+
+[capabilities.restore.inputs.image.items.width]
+type = "integer"
+min = 64
+max = 2048
+multiple_of = 64
+description = "Output width in pixels, a multiple of 64. Omitting it follows the source aspect at the flow default size."
+
+[capabilities.restore.inputs.image.items.height]
+type = "integer"
+min = 64
+max = 2048
+multiple_of = 64
+description = "Output height in pixels, a multiple of 64. Omitting it follows the source aspect at the flow default size."
+
+[capabilities.restore.inputs.image.items.steps]
+type = "integer"
+required = false
+min = 1
+description = "Sampling steps, overriding the flow's own. Omitting it keeps the flow default (1)."
+
+[capabilities.restore.inputs.image.items.cfg]
+type = "number"
+required = false
+min = 0
+description = "Classifier-free guidance, overriding the flow's own. Omitting it keeps the flow default (1)."
+
+[capabilities.restore.inputs.image.items.sampler]
+type = "string"
+required = false
+description = "Sampler name, overriding the flow's own. Omitting it keeps the flow default (euler)."
+
+[capabilities.restore.inputs.image.items.scheduler]
+type = "string"
+required = false
+description = "Scheduler name, overriding the flow's own. Omitting it keeps the flow default (simple)."
+
+[capabilities.restore.inputs.workflow]
+type = "enum"
+values = ["seedvr2"]
+description = "Image restoration flow: seedvr2 is SeedVR2 3B int8 (Apache-2.0, requires >= 18 GB VRAM). Omitting it uses seedvr2."
+
+[capabilities.restore.flow_models]
+seedvr2 = ["seedvr2-unet", "seedvr2-vae"]
+
+[capabilities.restore.inputs.flow]
+type = "path"
+required = false
+description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the restore flow needs uploads). Copy packages/comfy-xl/flows/seedvr2.json and change its knobs. Exclusive with workflow; every model file it loads must be one of facet's pinned models."
+
+[capabilities.restore.preview]
+viewer = "image"
+
+[capabilities.restore-clip]
+summary = "Diffusion-based video restoration with the SeedVR2 3B int8 flow (requires at least 18 GB VRAM; Apache-2.0)."
+kind = "video"
+
+[capabilities.restore-clip.i18n.es]
+summary = "Restauración de video por difusión con el flujo SeedVR2 3B int8 (requiere al menos 18 GB de VRAM; Apache-2.0)."
+
+[capabilities.restore-clip.inputs.image]
+type = "array"
+required = true
+min_items = 1
+description = "Videos to restore; each entry points to one degraded MP4 clip with its seed and optional target size or sampling knobs."
+
+[capabilities.restore-clip.inputs.image.items.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.mp4."
+
+[capabilities.restore-clip.inputs.image.items.image]
+type = "path"
+required = true
+description = "Degraded video clip to restore, relative to the piece file; uploaded by the runner."
+
+[capabilities.restore-clip.inputs.image.items.seed]
+type = "integer"
+required = true
+description = "Sampling seed; the same seed and source clip give the same restoration."
+
+[capabilities.restore-clip.inputs.image.items.width]
+type = "integer"
+min = 64
+max = 2048
+multiple_of = 64
+description = "Clip width in pixels, a multiple of 64. Omitting it follows the source aspect at the flow default size."
+
+[capabilities.restore-clip.inputs.image.items.height]
+type = "integer"
+min = 64
+max = 2048
+multiple_of = 64
+description = "Clip height in pixels, a multiple of 64. Omitting it follows the source aspect at the flow default size."
+
+[capabilities.restore-clip.inputs.image.items.length]
+type = "integer"
+default = 49
+description = "Expected restored clip length in frames at 24 fps."
+
+[capabilities.restore-clip.inputs.image.items.steps]
+type = "integer"
+required = false
+min = 1
+description = "Sampling steps, overriding the flow's own. Omitting it keeps the flow default (1)."
+
+[capabilities.restore-clip.inputs.image.items.cfg]
+type = "number"
+required = false
+min = 0
+description = "Classifier-free guidance, overriding the flow's own. Omitting it keeps the flow default (1)."
+
+[capabilities.restore-clip.inputs.image.items.sampler]
+type = "string"
+required = false
+description = "Sampler name, overriding the flow's own. Omitting it keeps the flow default (euler)."
+
+[capabilities.restore-clip.inputs.image.items.scheduler]
+type = "string"
+required = false
+description = "Scheduler name, overriding the flow's own. Omitting it keeps the flow default (simple)."
+
+[capabilities.restore-clip.inputs.workflow]
+type = "enum"
+values = ["seedvr2-video"]
+description = "Video restoration flow: seedvr2-video is SeedVR2 3B int8 (Apache-2.0, requires >= 18 GB VRAM). Omitting it uses seedvr2-video."
+
+[capabilities.restore-clip.flow_models]
+seedvr2-video = ["seedvr2-unet", "seedvr2-vae"]
+
+[capabilities.restore-clip.inputs.flow]
+type = "path"
+required = false
+description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the video restore flow needs uploads). Copy packages/comfy-xl/flows/seedvr2-video.json and change its knobs. Exclusive with workflow; every model file it loads must be one of facet's pinned models."
+
+[capabilities.restore-clip.preview]
 viewer = "video"

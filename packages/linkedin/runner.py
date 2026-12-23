@@ -13,6 +13,7 @@ same media count. ``preview`` writes the post schema's preview beside
 the receipt. ``doctor`` checks the secrets at ``quick`` and the member,
 the organization role plus both scopes at ``full``. ``auth`` runs the
 lab's OAuth sign-in and stores the tokens through facet's secrets store.
+The ``reshare`` capability (reshare.py) rides the same auth and receipt.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import linkedin_client
+import reshare
 from facet_runner_sdk import Request, Runner, announce_url, renew_secret, secret
 from linkedin_client import LinkedInError
 
@@ -322,8 +324,52 @@ def _public_url(post_id: str) -> str:
     return f"https://www.linkedin.com/feed/update/{post_id}"
 
 
+@dataclass(frozen=True)
+class _ReshareHelp:
+    """The runner-owned helpers the reshare verbs borrow: secrets stay here."""
+
+    def author(self, inputs: Mapping[str, Any]) -> str:
+        return _author(inputs)
+
+    def account(self, author: str) -> tuple[str, str]:
+        return _account(author)
+
+    def with_token(self, action: Callable[[str], Any]) -> tuple[Any, str]:
+        return _with_token(action)
+
+    def dry_missing(self) -> list[str]:
+        return _dry_missing()
+
+    def tool(self) -> dict[str, str]:
+        return _tool()
+
+    def network(self) -> str:
+        return NETWORK
+
+    def public_url(self, post_id: str) -> str:
+        return _public_url(post_id)
+
+    def text_limit(self) -> int:
+        return TEXT_LIMIT
+
+    def unread_account(self) -> str:
+        return UNREAD_ACCOUNT
+
+    def no_drafts(self) -> str:
+        return NO_DRAFTS
+
+    def no_resend(self) -> str:
+        return NO_RESEND
+
+
+#: The one helper object the reshare verbs borrow; it holds no secrets itself.
+_RESHARE_HELP = _ReshareHelp()
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if req.capability == reshare.CAPABILITY:
+        return reshare.dry_run(req, _RESHARE_HELP)
     inputs = _inputs(req)
     author = _author(inputs)
     text = _text(inputs)
@@ -342,8 +388,26 @@ def dry_run(req: Request) -> dict[str, Any]:
         f"publishes as {author} on the organization's feed as PUBLIC",
         NO_DRAFTS,
         NO_RESEND,
+        *_dry_missing(),
+        "uses the documented text and image limits; the dry run makes no network call",
     ]
     return {"posts": [rendered], "warnings": group}
+
+
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set linkedin {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-id", "client-secret", "access-token", "refresh-token", "org-id"])
 
 
 def _upload(images: list[Image], access: str, author: str) -> list[tuple[str, str]]:
@@ -389,6 +453,8 @@ def _post_body(author: str, text: str, uploaded: list[tuple[str, str]]) -> dict[
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == reshare.CAPABILITY:
+        return reshare.run(req, _RESHARE_HELP)
     inputs = _inputs(req)
     author = _author(inputs)
     text = _text(inputs)
@@ -447,6 +513,8 @@ def _check_text(inputs: Mapping[str, Any], post: Mapping[str, Any]) -> None:
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
     """Read the created post back; the read-back needs no piece."""
+    if req.capability == reshare.CAPABILITY:
+        return reshare.verify(req, _RESHARE_HELP)
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -466,6 +534,8 @@ def verify(req: Request) -> dict[str, Any]:
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if req.capability == reshare.CAPABILITY:
+        return reshare.preview(req, _RESHARE_HELP)
     if not req.assets:
         raise ValueError("preview needs the receipt")
     receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))

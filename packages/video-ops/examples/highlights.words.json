@@ -1,0 +1,116 @@
+{
+  "language": "en",
+  "language_probability": 0.95,
+  "duration_s": 130.0,
+  "segments": [
+    {
+      "start_s": 0.0,
+      "end_s": 8.0,
+      "text": "welcome to the show",
+      "avg_logprob": -0.22,
+      "no_speech_prob": 0.01,
+      "words": [
+        {"start_s": 0.5, "end_s": 0.9, "word": "welcome", "probability": 0.99},
+        {"start_s": 1.2, "end_s": 1.4, "word": "to", "probability": 0.98},
+        {"start_s": 3.0, "end_s": 3.2, "word": "the", "probability": 0.99},
+        {"start_s": 6.5, "end_s": 7.0, "word": "show", "probability": 0.97}
+      ]
+    },
+    {
+      "start_s": 20.0,
+      "end_s": 30.0,
+      "text": "the quick brown fox jumps over the lazy dog and then runs home fast today to catch a red ball",
+      "avg_logprob": -0.18,
+      "no_speech_prob": 0.0,
+      "words": [
+        {"start_s": 20.2, "end_s": 20.5, "word": "the", "probability": 0.99},
+        {"start_s": 20.7, "end_s": 21.0, "word": "quick", "probability": 0.98},
+        {"start_s": 21.2, "end_s": 21.5, "word": "brown", "probability": 0.99},
+        {"start_s": 21.7, "end_s": 22.0, "word": "fox", "probability": 0.99},
+        {"start_s": 22.2, "end_s": 22.5, "word": "jumps", "probability": 0.97},
+        {"start_s": 22.7, "end_s": 23.0, "word": "over", "probability": 0.98},
+        {"start_s": 23.2, "end_s": 23.5, "word": "the", "probability": 0.99},
+        {"start_s": 23.7, "end_s": 24.0, "word": "lazy", "probability": 0.96},
+        {"start_s": 24.2, "end_s": 24.5, "word": "dog", "probability": 0.99},
+        {"start_s": 24.7, "end_s": 25.0, "word": "and", "probability": 0.99},
+        {"start_s": 25.2, "end_s": 25.5, "word": "then", "probability": 0.98},
+        {"start_s": 25.7, "end_s": 26.0, "word": "runs", "probability": 0.97},
+        {"start_s": 26.2, "end_s": 26.5, "word": "home", "probability": 0.98},
+        {"start_s": 26.7, "end_s": 27.0, "word": "fast", "probability": 0.96},
+        {"start_s": 27.2, "end_s": 27.5, "word": "today", "probability": 0.98},
+        {"start_s": 27.7, "end_s": 28.0, "word": "to", "probability": 0.99},
+        {"start_s": 28.2, "end_s": 28.5, "word": "catch", "probability": 0.97},
+        {"start_s": 28.7, "end_s": 29.0, "word": "a", "probability": 0.99},
+        {"start_s": 29.2, "end_s": 29.5, "word": "red", "probability": 0.98},
+        {"start_s": 29.7, "end_s": 30.0, "word": "ball", "probability": 0.97}
+      ]
+    },
+    {
+      "start_s": 45.0,
+      "end_s": 49.0,
+      "text": "breaking news today markets rally hard on strong jobs data report says",
+      "avg_logprob": -0.15,
+      "no_speech_prob": 0.0,
+      "words": [
+        {"start_s": 45.2, "end_s": 45.42, "word": "breaking", "probability": 0.99},
+        {"start_s": 45.5, "end_s": 45.72, "word": "news", "probability": 0.98},
+        {"start_s": 45.8, "end_s": 46.02, "word": "today", "probability": 0.99},
+        {"start_s": 46.1, "end_s": 46.32, "word": "markets", "probability": 0.97},
+        {"start_s": 46.4, "end_s": 46.62, "word": "rally", "probability": 0.96},
+        {"start_s": 46.7, "end_s": 46.92, "word": "hard", "probability": 0.98},
+        {"start_s": 47.0, "end_s": 47.22, "word": "on", "probability": 0.99},
+        {"start_s": 47.3, "end_s": 47.52, "word": "strong", "probability": 0.97},
+        {"start_s": 47.6, "end_s": 47.82, "word": "jobs", "probability": 0.98},
+        {"start_s": 47.9, "end_s": 48.12, "word": "data", "probability": 0.99},
+        {"start_s": 48.2, "end_s": 48.42, "word": "report", "probability": 0.96},
+        {"start_s": 48.5, "end_s": 48.72, "word": "says", "probability": 0.98}
+      ]
+    },
+    {
+      "start_s": 70.0,
+      "end_s": 90.0,
+      "text": "and now a word from our sponsors in the studio",
+      "avg_logprob": -0.25,
+      "no_speech_prob": 0.02,
+      "words": [
+        {"start_s": 71.0, "end_s": 71.4, "word": "and", "probability": 0.99},
+        {"start_s": 73.0, "end_s": 73.4, "word": "now", "probability": 0.98},
+        {"start_s": 75.5, "end_s": 75.9, "word": "a", "probability": 0.99},
+        {"start_s": 78.0, "end_s": 78.4, "word": "word", "probability": 0.97},
+        {"start_s": 80.0, "end_s": 80.4, "word": "from", "probability": 0.98},
+        {"start_s": 82.5, "end_s": 82.9, "word": "our", "probability": 0.99},
+        {"start_s": 84.0, "end_s": 84.4, "word": "sponsors", "probability": 0.96},
+        {"start_s": 86.0, "end_s": 86.4, "word": "in", "probability": 0.99},
+        {"start_s": 88.0, "end_s": 88.4, "word": "the", "probability": 0.99},
+        {"start_s": 89.0, "end_s": 89.4, "word": "studio", "probability": 0.97}
+      ]
+    },
+    {
+      "start_s": 120.0,
+      "end_s": 130.0,
+      "text": "thanks for watching remember to subscribe and share this episode with a friend tomorrow every single week folks",
+      "avg_logprob": -0.2,
+      "no_speech_prob": 0.01,
+      "words": [
+        {"start_s": 120.2, "end_s": 120.5, "word": "thanks", "probability": 0.99},
+        {"start_s": 120.7, "end_s": 121.0, "word": "for", "probability": 0.99},
+        {"start_s": 121.2, "end_s": 121.5, "word": "watching", "probability": 0.98},
+        {"start_s": 121.7, "end_s": 122.0, "word": "remember", "probability": 0.97},
+        {"start_s": 122.2, "end_s": 122.5, "word": "to", "probability": 0.99},
+        {"start_s": 122.7, "end_s": 123.0, "word": "subscribe", "probability": 0.96},
+        {"start_s": 123.2, "end_s": 123.5, "word": "and", "probability": 0.99},
+        {"start_s": 123.7, "end_s": 124.0, "word": "share", "probability": 0.98},
+        {"start_s": 124.2, "end_s": 124.5, "word": "this", "probability": 0.99},
+        {"start_s": 124.7, "end_s": 125.0, "word": "episode", "probability": 0.97},
+        {"start_s": 125.2, "end_s": 125.5, "word": "with", "probability": 0.98},
+        {"start_s": 125.7, "end_s": 126.0, "word": "a", "probability": 0.99},
+        {"start_s": 126.2, "end_s": 126.5, "word": "friend", "probability": 0.98},
+        {"start_s": 126.7, "end_s": 127.0, "word": "tomorrow", "probability": 0.96},
+        {"start_s": 127.2, "end_s": 127.5, "word": "every", "probability": 0.97},
+        {"start_s": 127.7, "end_s": 128.0, "word": "single", "probability": 0.98},
+        {"start_s": 128.2, "end_s": 128.5, "word": "week", "probability": 0.99},
+        {"start_s": 128.7, "end_s": 129.0, "word": "folks", "probability": 0.95}
+      ]
+    }
+  ]
+}

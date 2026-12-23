@@ -1,0 +1,9 @@
+# Requires at least 18 GB VRAM (8 GB lab cards cannot run SeedVR2; fall back to
+# RelayVSR X2). Replace clip.mp4 with your degraded source video.
+capability = "comfy-xl.restore-clip"
+
+[inputs]
+workflow = "seedvr2-video"
+image = [
+  { name = "clip-restored", image = "clip.mp4", seed = 17, width = 64, height = 64, length = 49 },
+]

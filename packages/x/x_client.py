@@ -309,13 +309,16 @@ def create_post(
     *,
     media_ids: list[str] | None = None,
     reply_to: str | None = None,
+    quote_tweet_id: str | None = None,
 ) -> dict[str, str]:
-    """Create one post, optionally carrying media and replying to another."""
+    """Create one post, optionally carrying media, replying to or quoting another."""
     payload: dict[str, Any] = {"text": text}
     if media_ids:
         payload["media"] = {"media_ids": media_ids}
     if reply_to is not None:
         payload["reply"] = {"in_reply_to_tweet_id": reply_to}
+    if quote_tweet_id is not None:
+        payload["quote_tweet_id"] = quote_tweet_id
     answer = _request(f"{API_HOST}/2/tweets", method="POST", token=token, payload=payload)
     if not isinstance(answer, dict) or not isinstance(answer.get("data"), dict):
         raise XError("POST /2/tweets", None, "no post id")
@@ -325,17 +328,63 @@ def create_post(
     return {"id": str(data["id"]), "text": str(data.get("text", ""))}
 
 
-def get_posts(token: str, ids: list[str]) -> list[dict[str, Any]]:
+def get_posts(token: str, ids: list[str], fields: str = "text,attachments") -> list[dict[str, Any]]:
     """Read posts back by id, with text and attachments."""
     answer = _request(
         f"{API_HOST}/2/tweets",
         method="GET",
         token=token,
-        query={"ids": ",".join(ids), "tweet.fields": "text,attachments"},
+        query={"ids": ",".join(ids), "tweet.fields": fields},
     )
     if not isinstance(answer, dict) or not isinstance(answer.get("data"), list):
         raise XError("GET /2/tweets", None, "no posts in the answer")
     return [post for post in answer["data"] if isinstance(post, dict)]
+
+
+def create_repost(token: str, user_id: str, tweet_id: str) -> dict[str, Any]:
+    """Repost one post plainly, answering the repost id when the network names one."""
+    answer = _request(
+        f"{API_HOST}/2/users/{user_id}/retweets",
+        method="POST",
+        token=token,
+        payload={"tweet_id": tweet_id},
+    )
+    if not isinstance(answer, dict) or not isinstance(answer.get("data"), dict):
+        raise XError(f"POST /2/users/{user_id}/retweets", None, "no repost id")
+    data = answer["data"]
+    if data.get("retweeted") is not True:
+        raise XError(f"POST /2/users/{user_id}/retweets", None, "the repost was not kept")
+    found = data.get("id") or data.get("rest_id") or ""
+    return {"id": str(found), "retweeted": True}
+
+
+def find_repost(token: str, user_id: str, tweet_id: str) -> str:
+    """The newest own post that retweets the target, read from the last five."""
+    answer = _request(
+        f"{API_HOST}/2/users/{user_id}/tweets",
+        method="GET",
+        token=token,
+        query={"max_results": "5", "tweet.fields": "referenced_tweets"},
+    )
+    posts = answer.get("data") if isinstance(answer, dict) else None
+    if not isinstance(posts, list):
+        raise XError(f"GET /2/users/{user_id}/tweets", None, "no posts in the answer")
+    for post in posts:
+        if not isinstance(post, dict):
+            continue
+        refs = post.get("referenced_tweets")
+        if not isinstance(refs, list):
+            continue
+        for ref in refs:
+            if (
+                isinstance(ref, dict)
+                and ref.get("type") == "retweeted"
+                and str(ref.get("id")) == tweet_id
+                and isinstance(post.get("id"), str)
+                and bool(post["id"])
+            ):
+                return str(post["id"])
+    raise XError(f"GET /2/users/{user_id}/tweets", None, "the repost is not in the last posts")
 
 
 def probe_write(token: str) -> bool:

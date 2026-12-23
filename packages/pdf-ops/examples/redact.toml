@@ -1,0 +1,6 @@
+capability = "pdf-ops.redact"
+
+[inputs]
+pdf = "doc.pdf"
+texts = ["CONFIDENTIAL"]
+name = "redacted-doc"

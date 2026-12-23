@@ -1,0 +1,11 @@
+[project]
+name = "facet-byok-tts"
+version = "0.1.0"
+description = "Paid narration with your own key (stdlib HTTPS only)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false

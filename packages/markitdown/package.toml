@@ -1,0 +1,68 @@
+name = "markitdown"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Microsoft (MarkItDown)"
+tool_name = "MarkItDown"
+description = "Instant Office-to-Markdown conversion on CPU with MarkItDown: docx, xlsx and pptx to Markdown with headings, tables and lists preserved, no models and no GPU."
+facet = "text"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 1
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "MarkItDown"
+spdx = "MIT"
+
+[[licenses]]
+subject = "mammoth"
+spdx = "BSD-2-Clause"
+
+[[licenses]]
+subject = "python-pptx"
+spdx = "MIT"
+
+[[licenses]]
+subject = "openpyxl"
+spdx = "MIT"
+
+[[licenses]]
+subject = "pandas"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "lxml"
+spdx = "BSD-3-Clause"
+
+[capabilities.convert]
+summary = "Convert a docx, xlsx or pptx document to Markdown instantly on CPU, preserving headings, tables and lists."
+kind = "document"
+
+[capabilities.convert.i18n.es]
+summary = "Convierte un documento docx, xlsx o pptx a Markdown al instante en CPU, conservando encabezados, tablas y listas."
+
+[capabilities.convert.inputs.source]
+type = "path"
+required = true
+description = "Office document to convert (docx, xlsx or pptx), resolved relative to the piece file."
+
+[capabilities.convert.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.md."
+
+[capabilities.convert.preview]
+viewer = "document"

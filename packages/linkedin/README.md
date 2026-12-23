@@ -29,6 +29,22 @@ display name as the account.
 The bundled `examples/post.toml` is the single-image shape with its
 still beside it; dry-run it with `facet run post.toml --dry-run`.
 
+`linkedin.reshare` — post kind, outward:
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `author` | string | yes | — | The organization URN the reshare publishes as, `urn:li:organization:{id}` |
+| `target` | string | yes | — | The post to reshare: a `urn:li:share:{id}` or `urn:li:ugcPost:{id}` URN, or a `linkedin.com/feed/update/` URL naming one |
+| `commentary` | string | no | — | Optional commentary, at most 3000 characters; absent makes a plain reshare |
+
+A target LinkedIn cannot reshare, or any other URL shape, is refused with
+`invalid_input` naming the accepted forms. The reshare is one post whose
+`reshareContext` names the target; the verify step reads it back and
+passes only when the reshare points at that target (and carries the
+commentary when one was given). The receipt's post has the same shape as
+`linkedin.post`. The bundled `examples/reshare.toml` dry-runs with
+`facet run reshare.toml --dry-run`.
+
 ## What v1 leaves out
 
 v1 posts to organization feeds with images only: no personal posting,

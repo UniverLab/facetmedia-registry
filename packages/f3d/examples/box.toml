@@ -1,0 +1,9 @@
+capability = "f3d.render"
+
+[inputs]
+source = "box.obj"
+name = "box"
+width = 1280
+height = 720
+up = "+Z"
+background = "transparent"

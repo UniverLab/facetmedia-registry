@@ -1,10 +1,10 @@
 # linkedin-member
 
-User-facing notes for the `linkedin-member` package (`linkedin-member.post`), which posts text with images or an MP4 video to the owner's personal LinkedIn profile through the Posts API.
+User-facing notes for the `linkedin-member` package, which posts text with images or an MP4 video to the owner's personal LinkedIn profile through the Posts API (`linkedin-member.post`), and reshares an existing post with optional commentary (`linkedin-member.reshare`).
 
 ## Choosing between `linkedin` and `linkedin-member`
 
-- **`linkedin`** posts to a Company Page / organization account (`urn:li:organization:{id}`) and requires LinkedIn's organization permissions.
+- **`linkedin`** posts to, or reshares on, a Company Page / organization account (`urn:li:organization:{id}`) and requires LinkedIn's organization permissions.
 - **`linkedin-member`** posts to the owner's personal LinkedIn profile (`urn:li:person:{member-id}`) under their own name, using LinkedIn's self-serve **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect** products.
 
 The two packages sign in separately, each with its own entry in `facet auth login`.
@@ -40,6 +40,23 @@ path = "banco.png"
 alt = "La escuadra del laboratorio sobre el banco de trabajo."
 ```
 
+`linkedin-member.reshare` accepts:
+
+| Input | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `target` | string | yes | The post to reshare: `urn:li:share:<id>`, `urn:li:ugcPost:<id>`, or a `linkedin.com` feed/post URL embedding one; activity URNs and bare URLs are refused |
+| `commentary` | string | no | Optional commentary text, at most 3000 characters |
+
+Example piece:
+
+```toml
+capability = "linkedin-member.reshare"
+
+[inputs]
+target = "urn:li:share:x"
+commentary = "Apuntes del laboratorio sobre esta publicación. #taller"
+```
+
 ## Authentication and secrets
 
 1. **Create the app** in the LinkedIn Developer Portal using the **Create an app** form:
@@ -66,10 +83,11 @@ facet auth login linkedin-member
 
 ## Dry run, posting and read-back
 
-- `facet run <piece> --dry-run` validates `text`, `images`, and `video` locally without network calls and reports `account = "@not-read"`.
+- `facet run <piece> --dry-run` validates `text`, `images`, and `video` locally without network calls and reports `account = "@not-read"`. The dry run needs no credentials: each missing secret (`client-id`, `client-secret`, `access-token`, `member-id`) adds a warning of the form `secret <name> is not set; run facet secret set linkedin-member <name>`, the preview publishes as the stored member or as `the signed-in member's personal profile` when none is stored, and it uses the documented text and image limits with no network call.
 - A real run uploads each image through the Images API, or uploads an `.mp4` video through the Videos API (`initializeUpload`, chunk PUTs, `finalizeUpload`, then poll until `AVAILABLE`) with `urn:li:person:{member-id}` as the owner, creates the post with `PUBLIC` visibility, and reads it back via `GET /rest/posts/{urn}`.
 - Accepted posts are public at once (LinkedIn keeps no drafts), and an existing receipt is never re-sent.
-- `facet check` needs no piece: `verify` reads the post back (`GET /rest/posts/{urn}`) and counts its media — each `content.multiImage.images` entry plus a `content.media` image or video — against the receipt's sources, comparing commentary only when the request carries a `text`; a forbidden read-back still passes with state `unknown` and the warning.
+- `facet check` needs no piece: `verify` reads the post back (`GET /rest/posts/{urn}`) and counts its media — each `content.multiImage.images` entry plus a `content.media` image or video — against the receipt's sources, comparing commentary only when the request carries a `text`; a forbidden read-back still passes with state `unknown` and the warning. For a reshare, `verify` instead needs the run inputs: it reads the reshare back and passes when its `reshareContext.parent` matches the `target` and its commentary matches when one was given, skipping the media count.
+- A reshare dry run resolves the `target` to its post URN without credentials or network calls, mirroring the posting rule. A real reshare run creates the reshare with `reshareContext.parent` set to the target, reads it back, and fails when the read-back points at another parent; the receipt holds the single reshare post URN and feed URL with `cost` null, exactly like a post.
 - When the read-back succeeds, the receipt state is `published`. When LinkedIn refuses the read-back as forbidden (HTTP 403), the receipt still keeps the post URN and public feed URL (`https://www.linkedin.com/feed/update/{urn}`) with state `unknown` and a warning — do not re-send. If the video status read-back is forbidden (403), the runner records a warning and proceeds to create the post.
 
 ## Token expiry and `doctor`

@@ -57,6 +57,11 @@ MIN_SILENCE_S = 0.15
 MAX_SILENCE_S = 5.0
 DEFAULT_MARGIN_S = 0.12
 MAX_MARGIN_S = 0.5
+DEFAULT_HIGHLIGHTS_COUNT = 3
+MIN_HIGHLIGHTS_COUNT = 1
+MAX_HIGHLIGHTS_COUNT = 10
+DEFAULT_HIGHLIGHTS_MIN_S = 15.0
+DEFAULT_HIGHLIGHTS_MAX_S = 60.0
 DEFAULT_SNAP_MARGIN_S = 0.08
 MAX_SNAP_MARGIN_S = 0.5
 MAX_CHROMA_PX = 24
@@ -66,7 +71,7 @@ MAX_FX_SEED = 999999
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "video-ops"
-    assert MANIFEST["version"] == "0.5.0"
+    assert MANIFEST["version"] == "0.6.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "video"
@@ -98,7 +103,7 @@ def test_licenses_and_pyproject_dependencies() -> None:
         "pillow": "MIT-CMU",
     }
     pyproject = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["version"] == "0.5.0"
+    assert pyproject["project"]["version"] == "0.6.0"
     assert pyproject["project"]["dependencies"] == [
         "imageio-ffmpeg==0.6.0",
         "pillow==13.0.0",
@@ -120,6 +125,7 @@ def test_capabilities_kinds_viewers_and_i18n() -> None:
         "reframe",
         "jumpcut",
         "fx",
+        "highlights",
     }
     assert CAPABILITIES["transcode"]["kind"] == "video"
     assert CAPABILITIES["transcode"]["preview"] == {"viewer": "video"}
@@ -143,6 +149,8 @@ def test_capabilities_kinds_viewers_and_i18n() -> None:
     assert CAPABILITIES["jumpcut"]["preview"] == {"viewer": "video"}
     assert CAPABILITIES["fx"]["kind"] == "video"
     assert CAPABILITIES["fx"]["preview"] == {"viewer": "video"}
+    assert CAPABILITIES["highlights"]["kind"] == "video"
+    assert CAPABILITIES["highlights"]["preview"] == {"viewer": "video"}
     for cap in CAPABILITIES.values():
         es_summary = cap["i18n"]["es"]["summary"]
         assert isinstance(es_summary, str) and es_summary
@@ -343,8 +351,8 @@ def test_reframe_inputs_schema() -> None:
 
 def test_index_and_root_readme_list_video_ops() -> None:
     names = [entry["name"] for entry in INDEX["packages"]]
-    assert names.index("video-ops") == len(names) - 6
-    assert names[-1] == "terrain"
+    assert names.index("video-ops") == len(names) - 20
+    assert names[-1] == "unlimited-svg"
     rows = [
         line
         for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
@@ -395,5 +403,28 @@ def test_fx_inputs_schema() -> None:
     assert (inputs["chroma-px"]["min"], inputs["chroma-px"]["max"]) == (0, MAX_CHROMA_PX)
     assert inputs["seed"]["default"] == DEFAULT_FX_SEED
     assert (inputs["seed"]["min"], inputs["seed"]["max"]) == (0, MAX_FX_SEED)
+    assert inputs["crf"]["default"] == DEFAULT_CRF_23
+    assert (inputs["crf"]["min"], inputs["crf"]["max"]) == (MIN_CRF, MAX_CRF)
+
+
+def test_highlights_inputs_schema() -> None:
+    inputs = CAPABILITIES["highlights"]["inputs"]
+    assert inputs["video"]["type"] == "path"
+    assert inputs["video"]["required"] is True
+    assert inputs["transcript"]["type"] == "path"
+    assert inputs["transcript"]["required"] is True
+    assert inputs["name"]["pattern"] == "^[a-z0-9][a-z0-9-]*$"
+    assert inputs["count"]["type"] == "integer"
+    assert inputs["count"]["default"] == DEFAULT_HIGHLIGHTS_COUNT
+    assert (inputs["count"]["min"], inputs["count"]["max"]) == (
+        MIN_HIGHLIGHTS_COUNT,
+        MAX_HIGHLIGHTS_COUNT,
+    )
+    assert inputs["min-duration-s"]["type"] == "number"
+    assert inputs["min-duration-s"]["default"] == DEFAULT_HIGHLIGHTS_MIN_S
+    assert inputs["min-duration-s"]["min"] == 0
+    assert inputs["max-duration-s"]["type"] == "number"
+    assert inputs["max-duration-s"]["default"] == DEFAULT_HIGHLIGHTS_MAX_S
+    assert inputs["max-duration-s"]["min"] == 0
     assert inputs["crf"]["default"] == DEFAULT_CRF_23
     assert (inputs["crf"]["min"], inputs["crf"]["max"]) == (MIN_CRF, MAX_CRF)

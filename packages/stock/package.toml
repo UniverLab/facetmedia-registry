@@ -1,0 +1,162 @@
+name = "stock"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "Pexels · Pixabay"
+tool_name = "Stock"
+description = "Licensed stock video, images and audio from the Pexels and Pixabay provider APIs, fetched with the license recorded in each asset's record."
+facet = "video"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.5
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Pexels API (Pexels)"
+spdx = "LicenseRef-Pexels-Terms"
+
+[[licenses]]
+subject = "Pixabay API (Pixabay)"
+spdx = "LicenseRef-Pixabay-Terms"
+
+[[secrets]]
+name = "pexels-api-key"
+description = "The API key created in the Pexels account settings, sent as the Authorization header"
+required = true
+obtain = "Create a free API key in the Pexels account settings under Your API Key"
+link = "https://www.pexels.com/api/"
+
+[[secrets]]
+name = "pixabay-api-key"
+description = "The API key shown in the Pixabay account settings, sent as the key query parameter"
+required = true
+obtain = "Copy the key from the API section of the Pixabay account settings"
+link = "https://pixabay.com/api/docs/"
+
+[capabilities.search]
+summary = "Search licensed stock video and images across the Pexels and Pixabay catalogues, with provider, URLs, dimensions or duration, and license for each hit."
+kind = "video"
+
+[capabilities.search.i18n.es]
+summary = "Busca vídeo e imágenes de stock con licencia en los catálogos de Pexels y Pixabay, con proveedor, URLs, dimensiones o duración, y licencia por resultado."
+
+[capabilities.search.inputs.query]
+type = "string"
+required = true
+description = "The search terms, for example the B-roll subject."
+
+[capabilities.search.inputs.kind]
+type = "string"
+default = "video"
+description = "The media kind: video, image or audio (neither provider API serves audio, so audio searches return no hits)."
+
+[capabilities.search.inputs.orientation]
+type = "string"
+description = "The frame shape: landscape, portrait or square; omit for any shape."
+
+[capabilities.search.inputs.page]
+type = "integer"
+default = 1
+min = 1
+description = "The results page, 1-based; each provider answers one page of hits."
+
+[capabilities.search.inputs.commercial]
+type = "boolean"
+default = false
+description = "Refuse hits whose license forbids commercial use, naming the license, instead of listing them."
+
+[capabilities.search.preview]
+viewer = "generic"
+
+[capabilities.fetch]
+summary = "Download one chosen stock file and write its asset record with sha256, provenance and license."
+kind = "video"
+
+[capabilities.fetch.i18n.es]
+summary = "Descarga un archivo de stock elegido y escribe su registro con sha256, procedencia y licencia."
+
+[capabilities.fetch.inputs.provider]
+type = "string"
+required = true
+description = "The provider holding the file: pexels or pixabay."
+
+[capabilities.fetch.inputs.remote-id]
+type = "string"
+required = true
+description = "The provider's id of the file, copied from the search hit."
+
+[capabilities.fetch.inputs.url]
+type = "string"
+required = true
+description = "The file URL to download, copied from the search hit."
+
+[capabilities.fetch.inputs.page-url]
+type = "string"
+description = "The provider page to credit in the record, copied from the search hit; defaults to the file URL when the fetch skips search."
+
+[capabilities.fetch.inputs.commercial]
+type = "boolean"
+default = false
+description = "Refuse the file when its license forbids commercial use, naming the license, instead of downloading it."
+
+[capabilities.fetch.inputs.accepted-by]
+type = "string"
+required = true
+description = "Who accepted the license for this fetch, recorded in the asset record."
+
+[capabilities.fetch.preview]
+viewer = "generic"
+
+[capabilities.proxy]
+summary = "Download a lightweight editing proxy (720p video, sample image) and write its record with sha256, provenance, the heavy file URL and license."
+kind = "video"
+
+[capabilities.proxy.i18n.es]
+summary = "Descarga un proxy liviano de edición (video 720p, imagen de muestra) y escribe su registro con sha256, procedencia, URL del pesado y licencia."
+
+[capabilities.proxy.inputs.provider]
+type = "string"
+required = true
+description = "The provider holding the file: pexels or pixabay."
+
+[capabilities.proxy.inputs.remote-id]
+type = "string"
+required = true
+description = "The provider's id of the file, copied from the search hit."
+
+[capabilities.proxy.inputs.url]
+type = "string"
+required = true
+description = "The lightweight file URL to download, copied from the search hit's proxy_url."
+
+[capabilities.proxy.inputs.heavy-url]
+type = "string"
+description = "The heavy file URL the final render resolves to, copied from the search hit's file_url; recorded in the proxy ficha."
+
+[capabilities.proxy.inputs.page-url]
+type = "string"
+description = "The provider page to credit in the record, copied from the search hit; defaults to the file URL when the proxy skips search."
+
+[capabilities.proxy.inputs.commercial]
+type = "boolean"
+default = false
+description = "Refuse the file when its license forbids commercial use, naming the license, instead of downloading it."
+
+[capabilities.proxy.inputs.accepted-by]
+type = "string"
+required = true
+description = "Who accepted the license for this proxy, recorded in the asset record."
+
+[capabilities.proxy.preview]
+viewer = "generic"

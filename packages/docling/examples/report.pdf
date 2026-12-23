@@ -1,0 +1,59 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 904 >>
+stream
+BT /F2 18 Tf 72 720 Td (Quarterly Financial Summary) Tj ET
+BT /F2 13 Tf 72 686 Td (1. Regional Performance) Tj ET
+BT /F1 10 Tf 72 666 Td (Summary of quarterly metrics across four regions.) Tj ET
+0.8 w 72 636 m 504 636 l S
+0.8 w 72 612 m 504 612 l S
+0.8 w 72 588 m 504 588 l S
+0.8 w 72 564 m 504 564 l S
+0.8 w 72 636 m 72 564 l S
+0.8 w 180 636 m 180 564 l S
+0.8 w 288 636 m 288 564 l S
+0.8 w 396 636 m 396 564 l S
+0.8 w 504 636 m 504 564 l S
+BT /F2 10 Tf 80 620 Td (Region) Tj ET
+BT /F2 10 Tf 188 620 Td (Q1 Revenue) Tj ET
+BT /F2 10 Tf 296 620 Td (Q2 Revenue) Tj ET
+BT /F2 10 Tf 404 620 Td (Growth) Tj ET
+BT /F1 10 Tf 80 596 Td (North) Tj ET
+BT /F1 10 Tf 188 596 Td (120000) Tj ET
+BT /F1 10 Tf 296 596 Td (138000) Tj ET
+BT /F1 10 Tf 404 596 Td (15%) Tj ET
+BT /F1 10 Tf 80 572 Td (South) Tj ET
+BT /F1 10 Tf 188 572 Td (95000) Tj ET
+BT /F1 10 Tf 296 572 Td (108300) Tj ET
+BT /F1 10 Tf 404 572 Td (14%) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000321 00000 n 
+0000000396 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1351
+%%EOF

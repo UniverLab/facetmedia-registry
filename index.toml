@@ -29,7 +29,13 @@ name = "hyperframes"
 name = "kokoro"
 
 [[packages]]
+name = "qwen3tts"
+
+[[packages]]
 name = "whisper"
+
+[[packages]]
+name = "cohere-transcribe"
 
 [[packages]]
 name = "voicestudio"
@@ -44,13 +50,28 @@ name = "deck"
 name = "acestep"
 
 [[packages]]
+name = "markitdown"
+
+[[packages]]
+name = "docling"
+
+[[packages]]
 name = "moss"
+
+[[packages]]
+name = "earshot"
 
 [[packages]]
 name = "letria"
 
 [[packages]]
+name = "typst"
+
+[[packages]]
 name = "mermaid"
+
+[[packages]]
+name = "d2"
 
 [[packages]]
 name = "rhubarb"
@@ -162,7 +183,49 @@ name = "pdf-ops"
 name = "audiogram"
 
 [[packages]]
+name = "shorts"
+
+[[packages]]
 name = "upscale"
 
 [[packages]]
 name = "terrain"
+
+[[packages]]
+name = "stock"
+
+[[packages]]
+name = "sculta"
+
+[[packages]]
+name = "bob"
+
+[[packages]]
+name = "f3d"
+
+[[packages]]
+name = "byok-image"
+
+[[packages]]
+name = "byok-tts"
+
+[[packages]]
+name = "byok-video"
+
+[[packages]]
+name = "byok-stt"
+
+[[packages]]
+name = "lavasr"
+
+[[packages]]
+name = "audio-separator"
+
+[[packages]]
+name = "senko"
+
+[[packages]]
+name = "pyannote"
+
+[[packages]]
+name = "unlimited-svg"

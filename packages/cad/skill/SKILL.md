@@ -253,6 +253,11 @@ piece; it never generates one itself.
   0.5 mm) and checks each `<name>-<n>.png` pixel size at 150 dpi. Look at
   the PNGs and check `scale_asked` vs `scale_used` in the receipt when
   `fit = true`.
+- For machines with real dimensions, get the real numbers first — bore,
+  stroke, tooth count, link lengths — and define each once as a constant
+  that every part, drawing and expectation reads. Check at least one
+  derived number by hand before delivering: 32 teeth at module 4 mm give a
+  128 mm pitch diameter, whose half circumference is a 201 mm rack stroke.
 
 ## Pitfalls
 

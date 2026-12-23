@@ -1,5 +1,9 @@
 """The x package runner: post a thread with its cost up front, then read it back.
 
+The ``x.repost`` capability rides alongside: a plain repost of a post by
+id or URL, or a quote with a comment, served from the ``repost`` module.
+
+
 Six verbs on the runner SDK. ``auth`` runs the lab's OAuth 2.0 sign-in
 through the browser and stores the token pair through facet's secrets
 store. ``dry-run`` sends nothing: it renders every
@@ -32,6 +36,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import repost
 import x_client
 from facet_runner_sdk import Request, Runner, announce_url, renew_secret, secret
 from x_client import XError
@@ -482,15 +487,77 @@ def _group_warnings(
     return lines
 
 
+def _missing(names: list[str]) -> list[str]:
+    """Each absent secret as its fix, so a dry run names what is missing."""
+    absent = []
+    for name in names:
+        try:
+            secret(name)
+        except KeyError:
+            absent.append(f"secret {name} is not set; run facet secret set x {name}")
+    return absent
+
+
+def _dry_missing() -> list[str]:
+    """The dry run's missing-secret warnings, empty when all are stored."""
+    return _missing(["client-id", "client-secret", "access-token", "refresh-token"])
+
+
+@dataclass(frozen=True)
+class _RepostHelp:
+    """The runner-owned helpers the repost verbs borrow: secrets stay here."""
+
+    def rates(self) -> Rates:
+        return _rates()
+
+    def money(self, amount: float, rates: Rates) -> dict[str, Any]:
+        return _money(amount, rates)
+
+    def dry_missing(self) -> list[str]:
+        return _dry_missing()
+
+    def char_count(self, text: str, rates: Rates) -> int:
+        return _char_count(text, rates)
+
+    def has_url(self, text: str) -> bool:
+        return _has_url(text)
+
+    def public_url(self, post_id: str) -> str:
+        return _public_url(post_id)
+
+    def tool(self) -> dict[str, str]:
+        return _tool()
+
+    def with_token(self, action: Callable[[str], Any]) -> tuple[Any, str]:
+        return _with_token(action)
+
+    def send(self, action: Callable[[str], Any], token: str) -> tuple[Any, str]:
+        return _send(action, token)
+
+    def same_text(self, actual: object, expected: object) -> bool:
+        return _same_text(actual, expected)
+
+
+#: The one helper object the repost verbs borrow; it holds no secrets itself.
+_REPOST_HELP = _RepostHelp()
+
+
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.dry_run(req, _REPOST_HELP)
     rates = _rates()
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
     rendered, any_url = _dry_run_posts(posts, media, rates)
     for index in range(1, len(posts) + 1):
         _check_paths(index, media[index])
-    return {"posts": rendered, "warnings": _group_warnings(posts, rates, len(posts), any_url)}
+    group = [
+        *_group_warnings(posts, rates, len(posts), any_url),
+        *_dry_missing(),
+        f"prices use the bundled rates read {rates.date}; the dry run makes no network call",
+    ]
+    return {"posts": rendered, "warnings": group}
 
 
 def _check_paths(index: int, entries: list[Attachment]) -> None:
@@ -531,6 +598,8 @@ def _upload(token: str, index: int, entry: Attachment) -> str:
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.run(req, _REPOST_HELP)
     rates = _rates()
     posts = _posts(dict(req.inputs))
     media = _attachments(posts, _image_rows(dict(req.inputs)))
@@ -591,6 +660,8 @@ def _read_media(post: dict[str, Any]) -> list[dict[str, Any]]:
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.verify(req, _REPOST_HELP)
     refs = req.post.get("posts")
     if not isinstance(refs, list) or not refs:
         raise ValueError("the receipt names no posts")
@@ -643,6 +714,8 @@ def _preview_media(
 
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
+    if req.capability == repost.CAPABILITY:
+        return repost.preview(req, _REPOST_HELP)
     if not req.assets:
         raise ValueError("preview needs the receipt")
     receipt = json.loads(req.assets[0].read_text(encoding="utf-8"))

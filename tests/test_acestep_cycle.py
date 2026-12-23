@@ -304,10 +304,12 @@ STUB_DIST = '"""Stub distribution the package environment provides."""\n\n__vers
 #: A canned nvidia-smi: one GPU, one VRAM row, no compute apps.
 FAKE_GPU_LINE = "GPU 00000000:01:00.0 NVIDIA GeForce RTX 3050"
 FAKE_GPU_MEMORY = "8192 MiB, 7854 MiB"
+FAKE_GPU_FREE = "7854 MiB"
 FAKE_NVIDIA_SMI = """#!/bin/sh
 case "$*" in
   *"-L"*) printf '%s\\n' "$FAKE_GPU_LINE" ;;
   *"memory.total"*) printf '%s\\n' "$FAKE_GPU_MEMORY" ;;
+  *"memory.free"*) printf '%s\\n' "$FAKE_GPU_FREE" ;;
   *"query-compute-apps"*) printf '' ;;
 esac
 """
@@ -537,7 +539,9 @@ def test_the_cycle_composes_normalises_and_records(tmp_path: Path) -> None:
         "seed": DEFAULT_SEED,
         "steps": DEFAULT_STEPS,
         "guidance": DEFAULT_GUIDANCE,
+        "tier": "2b",
     }
+    assert asset["license"] == {"spdx": "MIT", "subject": "ACE-Step 1.5"}
     assert asset["seed"] == DEFAULT_SEED
     properties = asset["properties"]
     assert properties["sample_rate_hz"] == RATE_HZ
@@ -558,6 +562,7 @@ def test_the_cycle_composes_normalises_and_records(tmp_path: Path) -> None:
     assert body["audio_duration"] == DURATION
     assert body["audio_format"] == "wav"
     assert body["model"] == "acestep-v15-turbo"
+    assert "offload" not in body
     assert body["task_type"] == "text2music"
     assert body["thinking"] is False
     assert body["seed"] == DEFAULT_SEED
@@ -598,6 +603,7 @@ def test_the_cycle_sends_every_set_input(tmp_path: Path) -> None:
         "bpm": FULL_BPM,
         "key": FULL_KEY,
         "time-signature": FULL_TIME_SIGNATURE,
+        "tier": "2b",
     }
     posts = _read_lines(log)
     release = [post for post in posts if "prompt" in post]
@@ -710,7 +716,12 @@ def test_a_voice_caption_is_refused_before_the_server(tmp_path: Path) -> None:
         process.wait(timeout=10)
 
 
-def _doctor(tmp_path: Path, stub_dir: Path, home: Path) -> dict[str, Any]:
+def _doctor(
+    tmp_path: Path,
+    stub_dir: Path,
+    home: Path,
+    inputs: dict[str, object] | None = None,
+) -> dict[str, Any]:
     """The doctor verb on a canned nvidia-smi, the checkout and its checkpoints."""
     machine = tmp_path / "fake-path"
     machine.mkdir(exist_ok=True)
@@ -723,7 +734,7 @@ def _doctor(tmp_path: Path, stub_dir: Path, home: Path) -> dict[str, Any]:
         "verb": "doctor",
         "capability": "acestep.bed",
         "depth": "quick",
-        "inputs": {},
+        "inputs": dict(inputs) if inputs is not None else {},
         "out_dir": str(out),
         "piece_dir": str(tmp_path),
         "models": {},
@@ -766,7 +777,8 @@ def test_the_doctor_separates_the_machine_and_the_checkpoints(tmp_path: Path) ->
     home = tmp_path / "home"
     result = _doctor(tmp_path, stub_dir, home)
     checks = {check["name"]: check for check in result["checks"]}
-    assert set(checks) == {"gpu", "vram", "gpu_free", "imports", "checkout", "models"}
+    assert set(checks) == {"gpu", "vram", "gpu_free", "tier", "imports", "checkout", "models"}
+    assert checks["tier"]["ok"] is True
     assert checks["gpu"]["ok"] is True
     assert checks["gpu"]["detail"] == FAKE_GPU_LINE
     assert checks["vram"]["ok"] is True
@@ -790,3 +802,50 @@ def test_the_doctor_separates_the_machine_and_the_checkpoints(tmp_path: Path) ->
     assert gone_models["fix"] == ""
     assert "acestep-v15-turbo" in gone_models["detail"]
     assert "acestep-vae" in gone_models["detail"]
+
+
+def test_the_xl_tier_renders_through_the_same_contract(tmp_path: Path) -> None:
+    """The xl tier posts the XL model with offload and verifies the same way."""
+    result, _printed, log, out = _run_cycle(
+        tmp_path,
+        {"caption": CAPTION, "name": NAME, "duration": DURATION, "tier": "xl"},
+    )
+    asset = result["assets"][0]
+    assert asset["params"]["tier"] == "xl"
+    assert asset["license"] == {"spdx": "MIT", "subject": "ACE-Step 1.5"}
+    properties = asset["properties"]
+    assert abs(properties["duration_s"] - DURATION) <= DURATION_TOLERANCE_S
+    assert properties["peak_dbfs"] > PEAK_DBFS_MIN
+
+    posts = _read_lines(log)
+    release = [post for post in posts if "prompt" in post]
+    assert len(release) == 1
+    assert release[0]["model"] == "acestep-xl-dit"
+    assert release[0]["offload"] is True
+
+    stub_dir = tmp_path / "stub"
+    home = tmp_path / "home"
+    env = _environment(stub_dir, home, "http://127.0.0.1:1")
+    inputs = {"caption": CAPTION, "name": NAME, "duration": DURATION, "tier": "xl"}
+    verdict, _ = _call(
+        stub_dir,
+        "verify",
+        _request("verify", out, tmp_path, inputs, (out / f"{NAME}.wav",)),
+        tmp_path,
+        env,
+    )
+    assert verdict["assets"][0]["passed"] is True
+
+
+def test_the_doctor_refuses_xl_below_12gb_naming_the_2b_fallback(tmp_path: Path) -> None:
+    """The canned 8 GB machine fails the xl tier check with the 2b fallback."""
+    stub_dir = _stub_dir(tmp_path)
+    checkout = _clone(tmp_path)
+    assert checkout.is_dir()
+    home = tmp_path / "home"
+    result = _doctor(tmp_path, stub_dir, home, {"tier": "xl"})
+    tier = {check["name"]: check for check in result["checks"]}["tier"]
+    assert tier["ok"] is False
+    assert "XL needs >=12 GB VRAM with offload" in tier["detail"]
+    assert "2b" in tier["detail"]
+    assert tier["fix"] == PULL_FIX

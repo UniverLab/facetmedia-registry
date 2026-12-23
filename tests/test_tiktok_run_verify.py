@@ -6,6 +6,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import math
 import os
 import sys
 import types
@@ -226,7 +227,7 @@ def test_run_video_uploads_chunks_and_answers_a_draft(
     files: dict[str, Path], fake: FakeTikTok
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "TikTok", "version": "0.1.9"}
+    assert result["tool"] == {"name": "TikTok", "version": "0.1.10"}
     post = result["post"]
     assert post["network"] == "tiktok"
     assert post["account"] == "@lab"
@@ -266,9 +267,9 @@ def test_run_video_streams_chunks_sequentially(
     files["video"].write_bytes(b"\x01" * STREAMED)
     result = RUNNER.runner._verbs["run"](_req("run", files))
     assert result["post"]["state"] == "draft"
-    assert fake.inits[0] == {"size": STREAMED, "chunk_size": 10, "chunks": 3}
+    assert fake.inits[0] == {"size": STREAMED, "chunk_size": 8, "chunks": 3}
     ranges = [(entry["first"], entry["last"]) for entry in fake.chunks]
-    assert ranges == [(0, 9), (10, 19), (20, 24)]
+    assert ranges == [(0, 7), (8, 15), (16, 24)]
     assert sum(entry["bytes"] for entry in fake.chunks) == STREAMED
 
 
@@ -514,19 +515,19 @@ def test_preview_photo_set_carries_no_files(files: dict[str, Path], fake: FakeTi
 
 
 TOTAL_SMALL = 4 * 1024 * 1024
-TOTAL_MERGED = 24 * 1024 * 1024
-TOTAL_EVEN = 25 * 1024 * 1024
-FINAL_MERGED = 14 * 1024 * 1024
+CHUNK = 10 * 1024 * 1024
+MINIMUM = 5 * 1024 * 1024
 
 
 def test_chunk_plan_keeps_every_chunk_inside_tiktoks_rule() -> None:
     plan = RUNNER._chunk_plan
     assert plan(TOTAL_SMALL) == (TOTAL_SMALL, 1)
-    assert plan(TOTAL_EVEN) == (10 * 1024 * 1024, 3)
-    size, count = plan(TOTAL_MERGED)
-    assert (size, count) == (10 * 1024 * 1024, 2)
-    assert size * (count - 1) < TOTAL_MERGED
-    assert TOTAL_MERGED - size * (count - 1) == FINAL_MERGED
+    for total in (25 * 1024 * 1024, 24 * 1024 * 1024, 31 * 1024 * 1024):
+        chunk, count = plan(total)
+        assert count == math.ceil(total / CHUNK)
+        assert chunk == total // count
+        assert chunk >= MINIMUM
+        assert chunk * count <= total
 
 
 def test_authorize_url_names_the_scopes_and_the_redirect() -> None:
@@ -769,3 +770,12 @@ def test_client_upload_chunk_reports_done_only_on_201(
         urllib.request, "urlopen", lambda *args, **kwargs: _FakeResponse({}, status=201)
     )
     assert client.upload_chunk("https://up/x", "video/mp4", b"1", 1, 1, 2) is True
+
+
+def test_run_refuses_without_secrets(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in SECRETS:
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](_req("run", files))

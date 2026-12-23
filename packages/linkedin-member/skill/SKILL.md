@@ -34,6 +34,7 @@ so the dry run comes first and a receipt is never re-sent.
   against LinkedIn's 3 000-character limit and every image against the
   MultiImage rules, and shows what will land on the personal profile. It
   sends nothing and touches no network.
+  The dry run needs no credentials.
 - When the piece carries `text` (required) and either `images` (0 to 20
   entries, each a local `path` plus required `alt` text) or `video` (one
   local `.mp4` file, at most 500 MiB, with optional `video-title`
@@ -77,6 +78,26 @@ at most 500 MiB) and optionally `video-title` (defaults to the filename
 stem, e.g. `"clip"`), with no `images`. The bundled `examples/post.toml`
 is the single-image shape with its picture beside it; dry-run it with
 `facet run post.toml --dry-run`.
+
+To reshare an existing post with optional commentary from the owner's
+personal profile, use `linkedin-member.reshare`:
+
+```toml
+capability = "linkedin-member.reshare"
+
+[inputs]
+target = "urn:li:share:x"
+commentary = "Apuntes del laboratorio sobre esta publicación. #taller"
+```
+
+Accepted `target` forms are `urn:li:share:<id>`, `urn:li:ugcPost:<id>`,
+and `linkedin.com` feed/post URLs embedding one (including percent-encoded
+`/feed/update/` paths and `/posts/...-share-<id>` or
+`/posts/...-ugcPost-<id>` permalinks). Activity URNs
+(`urn:li:activity:<id>`) and bare URLs are refused because the Posts API
+`reshareContext.parent` field rejects them. `commentary` is optional (at
+most 3 000 characters when given). The bundled `examples/reshare.toml`
+shows this shape; dry-run it with `facet run reshare.toml --dry-run`.
 
 ## Authentication
 
@@ -155,8 +176,10 @@ forbidden), one `{id, url}` entry with the `x-restli-id` Post ID and its
 feed URL, and `cost` null — and facet writes the receipt.
 
 `verify` reads the created post back and passes when LinkedIn returns it
-with matching text and media count, or reports `unknown` with a warning
-when LinkedIn refuses the read-back as forbidden.
+with matching text and media count (or, for `linkedin-member.reshare`,
+with matching `reshareContext.parent` and optional `commentary`,
+skipping media count), or reports `unknown` with a warning when LinkedIn
+refuses the read-back as forbidden.
 
 `preview` writes the post schema's preview beside the receipt: the text
 in `posts[0].text`, the feed URL, the receipt's state, network

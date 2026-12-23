@@ -1,0 +1,89 @@
+name = "f3d"
+version = "0.1.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "F3D Developers"
+tool_name = "F3D"
+description = "Headless 3D render previews (glTF/GLB, STEP, STL, OBJ, FreeCAD, IFC and LAS/LAZ point clouds) rendered to verified PNG images with the pinned F3D 4.0.1 engine"
+facet = "cad"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 2
+disk_gb = 0.5
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "F3D"
+spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "pillow"
+spdx = "MIT-CMU"
+
+[[models]]
+id = "f3d-4.0.1-linux-x86_64"
+spdx = "BSD-3-Clause"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://github.com/f3d-app/f3d/blob/master/LICENSE.md"
+url = "https://github.com/f3d-app/f3d/releases/download/v4.0.1/F3D-4.0.1-Linux-x86_64.tar.xz"
+sha256 = "c3ed56ed9a9717b688d82d878e268b57155e1285fc38c94be424c7ae7cca6850"
+bytes = 91400536
+path = "f3d/4.0.1/linux-x86_64/F3D-4.0.1-Linux-x86_64.tar.xz"
+
+[capabilities.render]
+summary = "Headless 3D render preview from glTF/GLB, STEP, STL, OBJ, FreeCAD (.FCStd), IFC or LAS/LAZ point cloud to a verified PNG"
+kind = "image"
+
+[capabilities.render.i18n.es]
+summary = "Vista previa 3D sin cabecera desde glTF/GLB, STEP, STL, OBJ, FreeCAD (.FCStd), IFC o nube de puntos LAS/LAZ a un PNG verificado"
+
+[capabilities.render.inputs.source]
+type = "path"
+required = true
+description = "3D model or point cloud file (.glb, .gltf, .step, .stp, .stl, .obj, .fcstd, .ifc, .las, .laz), resolved relative to the piece; sibling assets beside multi-file GLTF/OBJ sources are staged with it."
+
+[capabilities.render.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.png."
+
+[capabilities.render.inputs.width]
+type = "integer"
+default = 1280
+min = 64
+max = 4096
+description = "Render width in pixels."
+
+[capabilities.render.inputs.height]
+type = "integer"
+default = 720
+min = 64
+max = 4096
+description = "Render height in pixels."
+
+[capabilities.render.inputs.up]
+type = "enum"
+values = ["+Y", "+Z", "-Y", "-Z", "+X", "-X"]
+default = "+Y"
+description = "Up axis vector for camera and scene orientation."
+
+[capabilities.render.inputs.background]
+type = "enum"
+values = ["solid", "transparent"]
+default = "solid"
+description = "Background mode: solid background or transparent alpha (--no-background)."
+
+[capabilities.render.preview]
+viewer = "image"

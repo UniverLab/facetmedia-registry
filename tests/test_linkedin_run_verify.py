@@ -97,7 +97,7 @@ STUB = _stub_sdk()
 
 def _load_runner() -> Any:
     sys.modules["facet_runner_sdk"] = STUB
-    for name in ("linkedin_runner", "linkedin_client"):
+    for name in ("linkedin_runner", "linkedin_client", "reshare"):
         sys.modules.pop(name, None)
     spec = importlib.util.spec_from_file_location("linkedin_runner", PACKAGE / "runner.py")
     assert spec is not None and spec.loader is not None
@@ -291,7 +291,7 @@ def test_run_single_image_uploads_then_answers_a_published_receipt(
     files: dict[str, Path], fake: FakeLinkedIn
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "LinkedIn", "version": "0.1.6"}
+    assert result["tool"] == {"name": "LinkedIn", "version": "0.2.0"}
     post = result["post"]
     assert post["network"] == "linkedin"
     assert post["account"] == "Laboratorio"
@@ -764,3 +764,13 @@ def test_authorize_aborts_immediately_on_provider_error(
     assert code == HTTPStatus.BAD_REQUEST
     assert "text/html" in ctype
     assert "The scope is not authorized" in body
+
+
+def test_run_refuses_without_secrets(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in SECRETS:
+        monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
+    monkeypatch.delenv("FACET_SECRET_ORG_ID", raising=False)
+    with pytest.raises((ValueError, KeyError)):
+        RUNNER.runner._verbs["run"](_req("run", files))

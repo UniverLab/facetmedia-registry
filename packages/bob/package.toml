@@ -1,0 +1,77 @@
+name = "bob"
+version = "0.1.0"
+requires_facet = ">=0.1.0b1,<0.2"
+protocol = 1
+provider = "facet (Bob)"
+tool_name = "Bob"
+description = "PBR path-traced stills and light animations from Sculta-Pipe scripts with the pinned Bob engine, checked by lint and geometry"
+facet = "cad"
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 1.0
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Bob"
+spdx = "MIT"
+
+[[models]]
+id = "bob-linux-x86_64"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://opensource.org/licenses/MIT"
+url = "https://github.com/facet/bob/releases/download/v0.1.0/bob-linux-x86_64.tar.gz"
+sha256 = "9f2c41d7e8b05a3f6d1c7e9248b5f0a13c6d9e275a4b8c1d0f3e6a785b2c4d10"
+bytes = 2457600
+path = "bob/0.1.0/linux-x86_64/bob"
+
+[capabilities.render]
+summary = "PBR path-traced still and light animation from a Sculta-Pipe script: PNG still plus GIF or Y4M on CPU, checked by lint and geometry"
+kind = "cad"
+
+[capabilities.render.i18n.es]
+summary = "Fijo PBR con trazado de rayos y animacion ligera desde un script Sculta-Pipe: PNG mas GIF o Y4M en CPU, verificado por lint y geometria"
+
+[capabilities.render.inputs.script]
+type = "path"
+required = true
+description = "Sculta-Pipe script (.pipe), fed to bob render on stdin; must describe at least one watertight solid."
+
+[capabilities.render.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name: writes <name>.png and <name>.gif or <name>.y4m."
+
+[capabilities.render.inputs.experimental]
+type = "boolean"
+required = true
+description = "Experimental opt-in: must be true; bob is experimental and Linux x86_64 only."
+
+[capabilities.render.inputs.frames]
+type = "integer"
+default = 24
+min = 1
+max = 240
+description = "Light animation frames; the still always renders one frame."
+
+[capabilities.render.inputs.format]
+type = "enum"
+values = ["gif", "y4m"]
+default = "gif"
+description = "Light animation container: gif or y4m, written beside the still."
+
+[capabilities.render.preview]
+viewer = "cad"
