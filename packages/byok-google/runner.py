@@ -457,9 +457,12 @@ def verify(req: Request) -> dict[str, Any]:
 def _record_prompt(path: Path) -> str:
     """The prompt the facet record next to the image holds, or empty when there is no record."""
     record = path.with_name(path.name + ".facet.json")
-    if not record.is_file():
+    try:
+        if not record.is_file():
+            return ""
+        parsed = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
         return ""
-    parsed = json.loads(record.read_text(encoding="utf-8"))
     provenance = parsed.get("provenance") if isinstance(parsed, dict) else None
     params = provenance.get("params") if isinstance(provenance, dict) else None
     prompt = params.get("prompt") if isinstance(params, dict) else None

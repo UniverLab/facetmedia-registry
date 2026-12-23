@@ -109,7 +109,7 @@ def test_run_saves_the_image_and_answers_the_receipt(
     assert image["state"] == "generated"
     assert image["files"] == [IMAGE_FILE]
     assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
-    assert out["tool"] == {"name": "BYOK Google", "version": "0.3.0"}
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.3.1"}
 
 
 def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
@@ -550,3 +550,50 @@ def test_a_second_unreadable_answer_never_overwrites_the_first(
     assert (tmp_path / "raw-answer.json").read_bytes() == first
     assert (tmp_path / "raw-answer-2.json").read_bytes() == b"<html>second</html>"
     assert str(tmp_path.absolute() / "raw-answer-2.json") in str(caught.value)
+
+
+UNREADABLE_RECORDS = [
+    b'{"provenance": SECRET-MARKER',
+    b"[1,2]",
+    b'"SECRET-MARKER"',
+    b'{"provenance":[]}',
+    b'{"provenance":{"params":"SECRET-MARKER"}}',
+    b'{"provenance":{"params":{"prompt":5}}}',
+    b"\xff\xfe{SECRET-MARKER",
+    b"[" * 100000,
+]
+
+
+def _assert_preview_opens_empty(tmp_path: Path, out: dict[str, Any]) -> None:
+    preview_file = tmp_path / (IMAGE_FILE + ".preview.json")
+    assert preview_file.is_file()
+    assert out["assets"] == [
+        {"file": IMAGE_FILE, "preview": IMAGE_FILE + ".preview.json", "images": []}
+    ]
+    text = preview_file.read_bytes().decode("utf-8")
+    assert json.loads(text)["prompt"] == ""
+    assert "SECRET-MARKER" not in text
+
+
+@pytest.mark.parametrize("record", UNREADABLE_RECORDS, ids=[f"case-{i}" for i in range(8)])
+def test_preview_opens_with_an_empty_prompt_when_the_record_is_unreadable(
+    tmp_path: Path, record: bytes
+) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(2, 3))
+    (tmp_path / (IMAGE_FILE + ".facet.json")).write_bytes(record)
+    out = RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+    _assert_preview_opens_empty(tmp_path, out)
+
+
+def test_preview_opens_with_an_empty_prompt_when_the_record_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / IMAGE_FILE).write_bytes(_png_header(2, 3))
+    _write_record(tmp_path, "SECRET-MARKER a vice on the bench")
+
+    def unreadable(self: Path, *args: Any, **kwargs: Any) -> str:
+        raise OSError("SECRET-MARKER unreadable")
+
+    monkeypatch.setattr(Path, "read_text", unreadable)
+    out = RUNNER.preview(_asset_request(tmp_path, "preview", [IMAGE_FILE]))
+    _assert_preview_opens_empty(tmp_path, out)
