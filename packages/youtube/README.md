@@ -74,12 +74,12 @@ belongs to (title and handle).
 
 `youtube.edit` — post kind, outward — corrects a video already on the
 signed-in channel without uploading it again, so its address, views and
-comments stay. `video` takes the video's id or its watch URL; a video that is
+comments stay. `video` takes the video's id, its watch URL or its Shorts link; a video that is
 not on the channel, or does not exist, is refused in the dry run.
 
 | Field | Type | Required | Notes |
 |-------|------|----------|-------|
-| `video` | string | yes | YouTube id or watch URL on the signed-in channel |
+| `video` | string | yes | YouTube id, watch URL or youtube.com/shorts/ link on the signed-in channel |
 | `title` | string | no | New title, at most 100 characters |
 | `description` | string | no | New description, at most 5000 characters |
 | `tags` | array | no | New tags; they replace the current tags |

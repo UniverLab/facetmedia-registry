@@ -26,20 +26,29 @@ DESCRIPTION_LIMIT = 5000
 SNIPPET_FIELDS = ("title", "description", "tags")
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 ID_IN_URL = re.compile(r"(?:v=|youtu\.be/)([A-Za-z0-9_-]{11})")
+SHORTS_URL = re.compile(
+    r"^(?:https?://)?(?:www\.)?youtube\.com/shorts/([A-Za-z0-9_-]{11})(?:[/?#]|$)"
+)
 Creds = tuple[str, str, str]
 
 
 def parse_target(value: Any) -> str:
-    """Return the video id the piece names, from a bare id or a watch URL."""
+    """Return the video id the piece names: a bare id or a watch, youtu.be or Shorts link."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("the piece names no video")
     text = value.strip()
+    shorts = SHORTS_URL.match(text)
+    if shorts:
+        return shorts.group(1)
     found = ID_IN_URL.search(text)
     if found:
         return found.group(1)
     if VIDEO_ID.fullmatch(text):
         return text
-    raise ValueError(f"video {text} is neither a YouTube video id nor a watch URL")
+    raise ValueError(
+        f"video {text} is neither a YouTube video id, a watch URL, a youtu.be link "
+        "nor a youtube.com/shorts/ link"
+    )
 
 
 @dataclass(frozen=True)

@@ -249,10 +249,39 @@ def test_parse_target_takes_a_bare_id_or_a_watch_url() -> None:
     assert EDIT.parse_target(f"https://youtu.be/{VID}") == VID
 
 
-@pytest.mark.parametrize("value", ["not a video", "https://example.com/x", "", None, 7])
+def test_parse_target_takes_a_shorts_link() -> None:
+    assert EDIT.parse_target(f"https://www.youtube.com/shorts/{VID}") == VID
+    assert EDIT.parse_target(f"https://youtube.com/shorts/{VID}") == VID
+    assert EDIT.parse_target(f"https://youtube.com/shorts/{VID}/") == VID
+    assert EDIT.parse_target(f"https://www.youtube.com/shorts/{VID}?feature=share") == VID
+    assert EDIT.parse_target(f"youtube.com/shorts/{VID}") == VID
+
+
+def test_parse_target_refuses_a_shorts_link_on_another_host() -> None:
+    with pytest.raises(ValueError, match="youtube.com/shorts/"):
+        EDIT.parse_target(f"https://example.com/shorts/{VID}")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not a video",
+        "https://example.com/x",
+        "https://youtube.com/shorts/",
+        "https://youtube.com/shorts/short",
+        "",
+        None,
+        7,
+    ],
+)
 def test_parse_target_refuses_anything_else(value: Any) -> None:
     with pytest.raises(ValueError, match="video|names no video"):
         EDIT.parse_target(value)
+
+
+def test_parse_target_error_lists_the_shorts_form() -> None:
+    with pytest.raises(ValueError, match="youtube.com/shorts/ link"):
+        EDIT.parse_target("https://example.com/x")
 
 
 def test_dry_run_shows_each_field_as_old_to_new_and_writes_nothing(

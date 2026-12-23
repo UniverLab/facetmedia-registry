@@ -14,7 +14,7 @@ unlisted videos; uploads have their own quota.
 
 `youtube.edit` corrects a video already published on the channel without
 uploading it again: its title, description, tags, thumbnail, playlist
-membership and captions. Its id or watch URL names the video, and only the
+membership and captions. Its id, watch URL or Shorts link names the video, and only the
 named fields change, so the address, views and comments stay. Use it for a
 typo or a missing tag instead of deleting the video. Its dry run shows each
 field as old to new and writes nothing; every edit needs the

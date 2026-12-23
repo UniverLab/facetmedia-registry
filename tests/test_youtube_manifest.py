@@ -20,7 +20,7 @@ INPUTS = CAPABILITY["inputs"]
 
 def test_the_package_is_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "youtube"
-    assert MANIFEST["version"] == "0.1.7"
+    assert MANIFEST["version"] == "0.1.8"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "publish"
@@ -158,7 +158,7 @@ def test_the_registry_indexes_the_package() -> None:
 
 def test_the_optional_fields_are_declared_with_their_types() -> None:
     tag = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
-    assert MANIFEST["version"] == "0.1.7"
+    assert MANIFEST["version"] == "0.1.8"
     for name in ("language", "audio-language", "captions-language"):
         assert INPUTS[name]["type"] == "string"
         assert INPUTS[name]["pattern"] == tag
