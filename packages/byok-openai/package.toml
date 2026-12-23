@@ -1,0 +1,78 @@
+name = "byok-openai"
+version = "0.4.0"
+requires_facet = ">=0.1.0b2,<0.2"
+protocol = 1
+provider = "OpenAI"
+tool_name = "BYOK OpenAI"
+description = "Paid image generation with your own OpenAI key: experimental, explicit per call, local models stay the default."
+facet = "image"
+experimental = true
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "adapter (no vendor SDK; stdlib HTTPS only)"
+spdx = "MIT"
+
+[[secrets]]
+name = "byok-openai-api-key"
+description = "Your own OpenAI API key, billed to your OpenAI account per image; it never lives in the repo"
+required = true
+obtain = "Open the OpenAI platform and create an API key under API keys. Add payment method and credits under Billing. Set Monthly spend limit under Limits, Spend, Edit spend limit, Enforce a hard limit on (alerts only notify; enforcement may overshoot). GPT Image may need API Organization Verification first."
+link = "https://platform.openai.com/api-keys"
+
+[capabilities.generate]
+summary = "Generate still images with a paid OpenAI model on your own key, with the cost stated before anything is spent."
+kind = "image"
+
+[capabilities.generate.i18n.es]
+summary = "Genera imágenes fijas con un modelo de pago de OpenAI usando tu propia clave, con el coste declarado antes de gastar nada."
+
+[capabilities.generate.inputs.prompt]
+type = "string"
+required = true
+description = "What the image shows: one concrete scene."
+
+[capabilities.generate.inputs.model]
+type = "enum"
+values = ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"]
+default = "gpt-image-2.5-flare"
+description = "The paid model that renders the image; prices are in prices.toml."
+
+[capabilities.generate.inputs.quality]
+type = "enum"
+values = ["low", "medium", "high", "xhigh", "max"]
+default = "medium"
+description = "The render quality; the quote and the bill both depend on it."
+
+[capabilities.generate.inputs.size]
+type = "enum"
+values = ["1024x1024", "1536x1024", "1024x1536"]
+default = "1024x1024"
+description = "The still's pixel size."
+
+[capabilities.generate.inputs.n]
+type = "integer"
+default = 1
+min = 1
+max = 4
+description = "How many stills to render, at most four."
+
+[capabilities.generate.verify]
+thresholds = { side_min = 64.0 }
+
+[capabilities.generate.preview]
+viewer = "image"

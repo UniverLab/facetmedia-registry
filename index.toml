@@ -204,7 +204,12 @@ name = "bob"
 name = "f3d"
 
 [[packages]]
-name = "byok-image"
+name = "byok-openai"
+experimental = true
+
+[[packages]]
+name = "byok-google"
+experimental = true
 
 [[packages]]
 name = "byok-tts"

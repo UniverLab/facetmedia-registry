@@ -1,0 +1,32 @@
+# byok-google
+
+> **Experimental.** This package is marked experimental until its owner has
+> tested it with a real Google Gemini key. Local models stay the default.
+
+Paid images with your own Google key: `facet run byok-google.generate`
+renders one image with a Gemini image model on the key you store. The paid
+tier is billed to your own Google account, not to facet. The cost is quoted
+before anything is spent. Every image carries a SynthID watermark.
+
+| Model | Default | Sizes | USD per image |
+| --- | --- | --- | --- |
+| `gemini-nano-banana-3` | yes | 1K, 2K, 4K, 8K | 0.0336, 0.0504, 0.113, 0.3402 |
+| `gemini-nano-banana-2.1` | no | 1K, 2K, 4K | 0.0336, 0.0504, 0.113 |
+| `gemini-3.1-flash-lite-image` | no | 1K | 0.0336 |
+| `gemini-3.1-flash-image` | no | 0.5K, 1K, 2K, 4K | 0.045, 0.067, 0.101, 0.151 |
+
+Prices are per image, read 2026-12-23 from each model's page on
+ai.google.dev/gemini-api/docs/models. The price table is `prices.toml`.
+
+Setup: `facet auth login byok-google` stores `byok-google-api-key`.
+`facet doctor generate --full` checks the key with a free models listing
+and says whether it works, or what to fix.
+
+A failed call is never silent about cost. A timeout, a dropped connection
+or an HTTP 5xx says the generation may still have been charged, and the
+package does not retry on its own. When Google answers success but no
+image can be read, the raw answer is saved as `raw-answer.json` beside the
+piece, with the key removed, and the error says the generation was
+probably charged.
+
+The prompt is kept in the record next to the image (`<file>.facet.json`, under `provenance.params`), not inside the file: the saved PNG holds exactly the bytes the vendor returned. Until facet marks generated images in the publish record by itself, set the AI-generated notice by hand when publishing an image made with this package to a platform that asks for it.

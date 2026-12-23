@@ -1,0 +1,64 @@
+# The price table the runner's per-image cost estimate is read from.
+# Read 2026-12-23 from developers.openai.com/api/docs/guides/image-generation
+# (Calculating costs) for the output cost per image, and from
+# platform.openai.com/docs/pricing for the token rates, both on the same date.
+# Per-image output cost in USD, by model, quality and size. Input tokens
+# (text and image) are billed on top of the image cost.
+price_date = "2026-12-23"
+currency = "USD"
+unit = "image"
+
+[tokens]
+output_per_million = 30.0
+text_input_per_million = 5.0
+image_input_per_million = 8.0
+
+[models."gpt-image-2.5-flare".low]
+"1024x1024" = 0.00588
+"1024x1536" = 0.00474
+"1536x1024" = 0.00474
+
+[models."gpt-image-2.5-flare".medium]
+"1024x1024" = 0.01317
+"1024x1536" = 0.01029
+"1536x1024" = 0.01029
+
+[models."gpt-image-2.5-flare".high]
+"1024x1024" = 0.05268
+"1024x1536" = 0.04116
+"1536x1024" = 0.04116
+
+[models."gpt-image-2.5-flare".xhigh]
+"1024x1024" = 0.09366
+"1024x1536" = 0.07377
+"1536x1024" = 0.07377
+
+[models."gpt-image-2.5-flare".max]
+"1024x1024" = 0.21072
+"1024x1536" = 0.16464
+"1536x1024" = 0.16464
+
+[models."gpt-image-2.5-sunburst".low]
+"1024x1024" = 0.00588
+"1024x1536" = 0.00474
+"1536x1024" = 0.00474
+
+[models."gpt-image-2.5-sunburst".medium]
+"1024x1024" = 0.01317
+"1024x1536" = 0.01029
+"1536x1024" = 0.01029
+
+[models."gpt-image-2.5-sunburst".high]
+"1024x1024" = 0.05268
+"1024x1536" = 0.04116
+"1536x1024" = 0.04116
+
+[models."gpt-image-2.5-sunburst".xhigh]
+"1024x1024" = 0.09366
+"1024x1536" = 0.07377
+"1536x1024" = 0.07377
+
+[models."gpt-image-2.5-sunburst".max]
+"1024x1024" = 0.21072
+"1024x1536" = 0.16464
+"1536x1024" = 0.16464

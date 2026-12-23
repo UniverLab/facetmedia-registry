@@ -1,0 +1,6 @@
+capability = "byok-google.generate"
+
+[inputs]
+prompt = "A workbench vice in cast aluminium, three-quarter view, soft daylight."
+model = "gemini-nano-banana-3"
+size = "1K"

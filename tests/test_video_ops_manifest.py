@@ -351,7 +351,7 @@ def test_reframe_inputs_schema() -> None:
 
 def test_index_and_root_readme_list_video_ops() -> None:
     names = [entry["name"] for entry in INDEX["packages"]]
-    assert names.index("video-ops") == len(names) - 19
+    assert names.index("video-ops") == len(names) - 20
     assert names[-1] == "unlimited-svg"
     rows = [
         line
