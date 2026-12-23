@@ -111,7 +111,7 @@ retry on its own.
 
 ## Outputs
 
-A real run saves `still-1.png` and on beside the piece and answers the
+A real run saves `still-1.png`, `still-2.png` and so on beside the piece and answers the
 receipt's `image` object: `provider`, `model`, `quality`, `size`,
 `state = "generated"`, `files`, the `cost` the dry run quoted, and
 `usage` as the response reports it (or none). `verify` checks that the
