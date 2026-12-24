@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.1.0"
+version = "0.2.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Instagram Login"
@@ -40,6 +40,36 @@ description = "When the access token expires (UTC), stored by facet auth login i
 required = true
 obtain = "Produced by facet auth login instagram, never typed by hand"
 produced_by = "auth"
+
+[[secrets]]
+name = "storage-endpoint"
+description = "The S3-compatible API address of the bucket that stages the media for Meta (https only)"
+required = true
+obtain = "Cloudflare R2 is the documented example: the account's R2 API endpoint, https://<account-id>.r2.cloudflarestorage.com. Run facet secret set instagram storage-endpoint."
+
+[[secrets]]
+name = "storage-bucket"
+description = "The name of the private bucket that holds the staged media for the hour Meta fetches it"
+required = true
+obtain = "Create a private bucket in the Cloudflare R2 dashboard, then run facet secret set instagram storage-bucket. Keep it private: the package never makes objects public."
+
+[[secrets]]
+name = "storage-region"
+description = "The signing region of the bucket's S3 API"
+required = true
+obtain = "Cloudflare R2 uses the region auto. Run facet secret set instagram storage-region."
+
+[[secrets]]
+name = "storage-access-key"
+description = "The access key ID of an S3 API token that can read, write and delete in the one staging bucket"
+required = true
+obtain = "In Cloudflare R2 create an API token (Manage API tokens) with read, write and delete permission on that one bucket only, then run facet secret set instagram storage-access-key."
+
+[[secrets]]
+name = "storage-secret-key"
+description = "The secret access key paired with the storage access key"
+required = true
+obtain = "Shown once with the access key in the Cloudflare R2 token dialog, with read, write and delete permission on that one bucket only; run facet secret set instagram storage-secret-key."
 
 [capabilities.post]
 summary = "Publish to the lab's Instagram professional account; this version only signs in and checks the token."

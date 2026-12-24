@@ -123,3 +123,88 @@ def fake_graph() -> Iterator[FakeGraph]:
     finally:
         server.shutdown()
         server.server_close()
+
+
+@dataclass
+class FakeS3:
+    """The objects a fake S3 bucket holds, and every request it has seen.
+
+    A PUT stores the body under its path; a GET returns it or 404; a DELETE removes
+    it and answers 204, or 500 for a path listed in ``fail_delete``.
+    """
+
+    url: str
+    objects: dict[str, bytes] = field(default_factory=dict)
+    requests: list[dict[str, Any]] = field(default_factory=list)
+    fail_delete: set[str] = field(default_factory=set)
+
+
+def _make_s3_handler(store: FakeS3) -> type[http.server.BaseHTTPRequestHandler]:
+    """A request handler bound to ``store``: it records the call, then stores or answers."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def _body(self) -> bytes:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            return self.rfile.read(length) if length else b""
+
+        def _reply(self, status: int, body: bytes = b"") -> None:
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _handle(self, method: str) -> None:
+            parts = urllib.parse.urlsplit(self.path)
+            body = self._body() if method == "PUT" else b""
+            store.requests.append(
+                {
+                    "method": method,
+                    "path": parts.path,
+                    "query": parts.query,
+                    "headers": dict(self.headers.items()),
+                    "body": body,
+                }
+            )
+            if method == "PUT":
+                store.objects[parts.path] = body
+                self._reply(200)
+            elif method == "GET":
+                if parts.path in store.objects:
+                    self._reply(200, store.objects[parts.path])
+                else:
+                    self._reply(404, _s3_error("NoSuchKey"))
+            elif parts.path in store.fail_delete:
+                self._reply(500, _s3_error("InternalError"))
+            else:
+                store.objects.pop(parts.path, None)
+                self._reply(204)
+
+        def _dispatch(self) -> None:
+            self._handle(self.command)
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+    for method in ("do_PUT", "do_GET", "do_DELETE"):
+        setattr(Handler, method, Handler._dispatch)
+    return Handler
+
+
+def _s3_error(code: str) -> bytes:
+    """An S3 XML error body carrying ``code``."""
+    return f'<?xml version="1.0"?><Error><Code>{code}</Code></Error>'.encode()
+
+
+@contextmanager
+def fake_s3() -> Iterator[FakeS3]:
+    """Serve a fresh fake S3 bucket on 127.0.0.1 for the length of the block."""
+    store = FakeS3(url="")
+    server = http.server.ThreadingHTTPServer((LOOPBACK, 0), _make_s3_handler(store))
+    store.url = f"http://{LOOPBACK}:{server.server_address[1]}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield store
+    finally:
+        server.shutdown()
+        server.server_close()

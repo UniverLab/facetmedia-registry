@@ -35,6 +35,14 @@ RENEW_HINT = f"generate a fresh token in the App Dashboard ({DASHBOARD}) and run
 EXPIRY_WINDOW = timedelta(days=10)
 #: The fix for an account type that cannot publish.
 ACCOUNT_FIX = "switch to a professional (business or creator) account in the Instagram app"
+#: The bucket secrets that stage the media for Meta; the doctor checks each one.
+STORAGE_SECRETS = (
+    "storage-endpoint",
+    "storage-bucket",
+    "storage-region",
+    "storage-access-key",
+    "storage-secret-key",
+)
 #: The message a posting verb answers until the posting release lands.
 UNAVAILABLE = "instagram posting is not available in this version"
 
@@ -130,6 +138,7 @@ def doctor(req: Request) -> dict[str, Any]:
     checks = [
         _stored_check("access-token", SECRET_FIX),
         _stored_check("token-expires-at", AUTH_FIX),
+        *(_stored_check(name, f"facet secret set instagram {name}") for name in STORAGE_SECRETS),
     ]
     expiry = _doctor_expiry(datetime.now(UTC))
     if expiry is not None:

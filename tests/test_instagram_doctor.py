@@ -20,6 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "instagram"
 TOKEN = "IGQVJ-fake-token-0123456789"
 ACCESS_FIX = "facet secret set instagram access-token"
+STORAGE_VALUES = {
+    "storage_endpoint": "https://account.r2.example.com",
+    "storage_bucket": "facet-staging",
+    "storage_region": "auto",
+    "storage_access_key": "FAKE-ACCESS-KEY-0001",
+    "storage_secret_key": "FAKE-SECRET-KEY-0001",
+}
+STORAGE_NAMES = tuple(name.upper() for name in STORAGE_VALUES)
 AUTH_FIX = "facet auth login instagram"
 
 
@@ -79,7 +87,7 @@ Request = sys.modules["facet_runner_sdk"].Request
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """No secret is stored until a test sets one."""
-    for name in ("ACCESS_TOKEN", "TOKEN_EXPIRES_AT"):
+    for name in ("ACCESS_TOKEN", "TOKEN_EXPIRES_AT", *STORAGE_NAMES):
         monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
     return monkeypatch
 
@@ -92,7 +100,8 @@ def graph(env: pytest.MonkeyPatch) -> Iterator[FakeGraph]:
 
 
 def _store(monkeypatch: pytest.MonkeyPatch, **secrets: str) -> None:
-    for name, value in secrets.items():
+    """Store the given secrets, plus the five storage secrets unless a test sets them."""
+    for name, value in {**STORAGE_VALUES, **secrets}.items():
         monkeypatch.setenv(f"FACET_SECRET_{name.upper().replace('-', '_')}", value)
 
 
@@ -111,7 +120,12 @@ def test_a_stored_pair_with_a_long_expiry_passes_the_quick_doctor(
 ) -> None:
     _store(env, access_token=TOKEN, token_expires_at=_future(30))
     checks = _checks()
-    assert set(checks) == {"secret access-token", "secret token-expires-at", "token expiry"}
+    assert set(checks) == {
+        "secret access-token",
+        "secret token-expires-at",
+        "token expiry",
+        *(f"secret {name.replace('_', '-')}" for name in STORAGE_VALUES),
+    }
     assert all(check["ok"] for check in checks.values())
     assert all(check["fix"] == "" for check in checks.values())
 
@@ -125,6 +139,39 @@ def test_missing_secrets_fail_with_the_fix_that_stores_them(env: pytest.MonkeyPa
     assert expiry["ok"] is False
     assert expiry["fix"] == AUTH_FIX
     assert "token expiry" not in checks
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "storage-endpoint",
+        "storage-bucket",
+        "storage-region",
+        "storage-access-key",
+        "storage-secret-key",
+    ],
+)
+def test_a_missing_storage_secret_fails_with_its_own_fix(
+    env: pytest.MonkeyPatch, name: str
+) -> None:
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
+    env.delenv(f"FACET_SECRET_{name.upper().replace('-', '_')}")
+    check = _checks()[f"secret {name}"]
+    assert check["ok"] is False
+    assert check["fix"] == f"facet secret set instagram {name}"
+
+
+def test_the_storage_checks_pass_when_all_five_are_stored(env: pytest.MonkeyPatch) -> None:
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
+    checks = _checks()
+    for name in (
+        "storage-endpoint",
+        "storage-bucket",
+        "storage-region",
+        "storage-access-key",
+        "storage-secret-key",
+    ):
+        assert checks[f"secret {name}"]["ok"] is True
 
 
 def test_an_expiry_nine_days_away_fails_and_names_the_sign_in(env: pytest.MonkeyPatch) -> None:

@@ -15,6 +15,7 @@ from instagram_e2e_support import (
     RENEWED_TOKEN,
     assert_token_absent,
     make_registry,
+    store_storage_secrets,
 )
 from instagram_fakes import fake_graph
 
@@ -34,6 +35,7 @@ def _scratch(tmp_path: Path, fake_url: str) -> tuple[dict[str, str], Path]:
     env = facet_env(home, registry)
     pulled = facet(["pull", "--package", PACKAGE, "--yes"], env, tmp_path)
     assert pulled.returncode == EXIT_OK, pulled.stderr
+    store_storage_secrets(env, tmp_path)
     return env, home
 
 

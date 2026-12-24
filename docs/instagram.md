@@ -13,6 +13,11 @@ The `instagram` package publishes to an Instagram professional account through t
 | --- | --- |
 | `access-token` | The long-lived token generated in the Meta App Dashboard under Instagram > API setup with Instagram login > Generate access tokens, stored with `facet secret set instagram access-token` |
 | `token-expires-at` | The expiry (UTC) that `facet auth login instagram` stores when it renews the token |
+| `storage-endpoint` | The S3-compatible API address of the private staging bucket, `https://` only (Cloudflare R2 is the example), stored with `facet secret set instagram storage-endpoint` |
+| `storage-bucket` | The name of that private bucket, stored with `facet secret set instagram storage-bucket` |
+| `storage-region` | The bucket's signing region (`auto` for Cloudflare R2), stored with `facet secret set instagram storage-region` |
+| `storage-access-key` | The access key ID of an API token with read, write and delete on that one bucket only, stored with `facet secret set instagram storage-access-key` |
+| `storage-secret-key` | The secret key paired with it, stored with `facet secret set instagram storage-secret-key` |
 
 No secret value is printed, logged or recorded.
 
@@ -27,5 +32,5 @@ facet doctor instagram
 facet doctor instagram --full
 ```
 
-- The quick depth checks that `access-token` and `token-expires-at` are stored and that the token lasts more than ten days.
+- The quick depth checks that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored, and that the token lasts more than ten days. A missing storage secret fails with the `facet secret set instagram <name>` command that stores it.
 - The full depth also reads the account and passes only for a business or creator account.
