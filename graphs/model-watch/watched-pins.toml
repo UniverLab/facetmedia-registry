@@ -774,3 +774,45 @@ id = "pyannote-speaker-diarization-community-1"
 kind = "backend-gated"
 check = "https://huggingface.co/pyannote/speaker-diarization-community-1"
 note = "gated community diarization model, requires acceptance; re-verify terms by eye"
+
+[[pin]]
+package = "byok-google"
+id = "gemini-nano-banana-3"
+kind = "backend-gated"
+check = "https://ai.google.dev/gemini-api/terms"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "byok-google"
+id = "gemini-nano-banana-2.1"
+kind = "backend-gated"
+check = "https://ai.google.dev/gemini-api/terms"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "byok-google"
+id = "gemini-3.1-flash-lite-image"
+kind = "backend-gated"
+check = "https://ai.google.dev/gemini-api/terms"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "byok-google"
+id = "gemini-3.1-flash-image"
+kind = "backend-gated"
+check = "https://ai.google.dev/gemini-api/terms"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "byok-openai"
+id = "gpt-image-2.5-flare"
+kind = "backend-gated"
+check = "https://openai.com/policies/services-agreement/"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"
+
+[[pin]]
+package = "byok-openai"
+id = "gpt-image-2.5-sunburst"
+kind = "backend-gated"
+check = "https://openai.com/policies/services-agreement/"
+note = "facet-managed backend, no public artifact; re-verify terms by eye"

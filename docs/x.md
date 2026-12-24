@@ -1,6 +1,6 @@
 # x
 
-User-facing notes for the `x` package (`0.3.0`), focusing on the `x.repost` capability alongside `x.post`. Both capabilities run through the X API v2 with the same four stored secrets (`client-id`, `client-secret`, `access-token`, `refresh-token`), show the cost before sending, and read the published post back.
+User-facing notes for the `x` package (`0.3.1`), focusing on the `x.repost` capability alongside `x.post`. Both capabilities run through the X API v2 with the same four stored secrets (`client-id`, `client-secret`, `access-token`, `refresh-token`), show the cost before sending, and read the published post back.
 
 ## Repost and quote (`x.repost`)
 

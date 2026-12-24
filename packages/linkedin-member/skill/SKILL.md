@@ -156,8 +156,7 @@ Usual failures: `client-id is not stored` (or `access-token` /
 `member-id`) means a step was skipped — store the app values and run
 `facet auth login linkedin-member`. Access tokens last 60 days; when a
 token expires and no `refresh-token` is stored, the runner stops and
-instructs `facet auth logout linkedin-member` then
-`facet auth login linkedin-member`. An image refused means the file
+instructs `facet auth login linkedin-member`. An image refused means the file
 breaks the format or 36 152 320-pixel cap: convert or shrink it and send
 again.
 

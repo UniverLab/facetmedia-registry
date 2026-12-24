@@ -95,7 +95,6 @@ facet auth login linkedin-member
 Access tokens last 60 days. On an expired token (`401`), the runner refreshes once if `refresh-token` is stored; otherwise it stops and instructs you to run:
 
 ```sh
-facet auth logout linkedin-member
 facet auth login linkedin-member
 ```
 

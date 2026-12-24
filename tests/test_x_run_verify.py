@@ -335,11 +335,12 @@ def test_run_spends_no_refresh_when_a_post_is_refused_without_a_401(
     assert net.refreshes == 1
 
 
-def test_a_failed_refresh_names_logout_then_login(tmp_path: Path, png: Path, net: FakeNet) -> None:
+def test_a_failed_refresh_names_login(tmp_path: Path, png: Path, net: FakeNet) -> None:
     net.refresh_error = RUNNER.x_client.XError("POST /2/oauth2/token", 400, "invalid_grant")
     req = _request("run", tmp_path, {"inputs": _inputs(png), "out_dir": str(tmp_path)})
-    with pytest.raises(ValueError, match="facet auth logout x"):
+    with pytest.raises(ValueError, match="run facet auth login x") as exc_info:
         RUNNER.runner._verbs["run"](req)
+    assert "logout" not in str(exc_info.value)
     with pytest.raises(ValueError, match="facet auth login x"):
         RUNNER.runner._verbs["run"](
             _request(
@@ -360,7 +361,7 @@ def test_run_sends_a_thread_of_replies_with_one_record_each(
     req = _request("run", tmp_path, {"inputs": _inputs(png), "out_dir": str(tmp_path)})
     result = RUNNER.runner._verbs["run"](req)
     post = result["post"]
-    assert result["tool"] == {"name": "X", "version": "0.3.0"}
+    assert result["tool"] == {"name": "X", "version": "0.3.1"}
     assert post["network"] == "x"
     assert post["account"] == "@lab"
     assert post["state"] == "published"
@@ -649,7 +650,8 @@ def test_doctor_full_names_a_token_without_the_grant(
     checks = {check["name"]: check for check in RUNNER.runner._verbs["doctor"](req)["checks"]}
     assert checks["write"]["ok"] is False
     assert "cannot write" in checks["write"]["detail"]
-    assert "facet auth login x" in checks["write"]["fix"]
+    assert "run facet auth login x" in checks["write"]["fix"]
+    assert "logout" not in checks["write"]["fix"]
 
 
 def test_doctor_full_reports_a_failed_sign_in(

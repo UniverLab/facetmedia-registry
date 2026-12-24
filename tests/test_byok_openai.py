@@ -226,8 +226,8 @@ def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.4.1"
-    assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
+    assert MANIFEST["version"] == "0.5.0"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["experimental"] is True
@@ -289,6 +289,22 @@ def test_the_capability_is_generate_and_keeps_the_image_kind() -> None:
     assert CAPABILITY["preview"] == {"viewer": "image"}
     assert "generate" in CAPABILITY["summary"].lower()
     assert CAPABILITY["i18n"]["es"]["summary"]
+
+
+def test_the_generate_capability_is_paid() -> None:
+    assert CAPABILITY["paid"] is True
+
+
+def test_the_backend_models_are_the_model_input_values_with_the_openai_terms() -> None:
+    models = MANIFEST["models"]
+    assert {entry["id"] for entry in models} == set(INPUTS["model"]["values"]) == set(MODELS)
+    for entry in models:
+        assert entry["backend"] is True
+        assert entry["provider"] == "OpenAI"
+        assert entry["requires_acceptance"] is False
+        assert entry["commercial_use"] is True
+        assert entry["spdx"] == "LicenseRef-OpenAI-Services-Agreement"
+        assert entry["terms_url"] == "https://openai.com/policies/services-agreement/"
 
 
 def test_the_model_enum_offers_the_two_gpt_image_models_only() -> None:
@@ -364,6 +380,29 @@ def test_dry_run_quotes_per_model_quality_and_size(
     assert cost["basis"] == "estimate"
     assert cost["currency"] == "USD"
     assert out["images"][0]["account"] == "(not set)"
+
+
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("quality", list(PRICES))
+@pytest.mark.parametrize("size", ["1024x1024", "1536x1024", "1024x1536"])
+def test_dry_run_quote_equals_the_recorded_estimate_for_one_still(
+    tmp_path: Path, model: str, quality: str, size: str
+) -> None:
+    square, portrait = PRICES[quality]
+    expected = square if size == "1024x1024" else portrait
+    out = RUNNER.dry_run(_request(tmp_path, _inputs(model=model, quality=quality, size=size, n=1)))
+    quote = out["quote"]
+    assert quote["amount"] == round(expected, 6) == out["images"][0]["cost"]["amount"]
+    assert quote["currency"] == "USD"
+    assert "2026-12-23" in quote["basis"]
+    assert "prices.toml" in quote["basis"]
+    assert "input tokens are billed on top" in quote["basis"]
+
+
+def test_dry_run_quote_totals_every_still_asked(tmp_path: Path) -> None:
+    single = RUNNER.dry_run(_request(tmp_path, _inputs(n=1)))["quote"]["amount"]
+    double = RUNNER.dry_run(_request(tmp_path, _inputs(n=2)))["quote"]["amount"]
+    assert double == round(2 * single, 6)
 
 
 def test_dry_run_defaults_to_flare_at_medium_and_square(tmp_path: Path) -> None:
@@ -937,7 +976,18 @@ def test_each_page_says_the_prompt_lives_in_the_record_and_how_to_mark_ai(text: 
     body = " ".join(text().split())
     assert "kept in the record next to the image" in body
     assert "not inside the file" in body
-    assert "AI-generated notice" in body
+    assert "lists the model that made it" in body
+    assert "counts the image as AI-generated" in body
+    assert "AI-generated notice" not in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_describes_the_dry_run_quote_and_the_confirmation(text: Any) -> None:
+    body = " ".join(text().split())
+    assert "--dry-run" in body
+    assert "--yes" in body
+    assert "quote: " in body
+    assert "exits 11" in body
 
 
 @pytest.mark.parametrize("text", [_skill, _readme, _docs])

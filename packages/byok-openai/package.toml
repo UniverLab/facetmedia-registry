@@ -1,6 +1,6 @@
 name = "byok-openai"
-version = "0.4.1"
-requires_facet = ">=0.1.0b2,<0.2"
+version = "0.5.0"
+requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "OpenAI"
 tool_name = "BYOK OpenAI"
@@ -34,7 +34,26 @@ required = true
 obtain = "Open the OpenAI platform and create an API key under API keys. Add payment method and credits under Billing. Set Monthly spend limit under Limits, Spend, Edit spend limit, Enforce a hard limit on (alerts only notify; enforcement may overshoot). GPT Image may need API Organization Verification first."
 link = "https://platform.openai.com/api-keys"
 
+[[models]]
+id = "gpt-image-2.5-flare"
+backend = true
+provider = "OpenAI"
+requires_acceptance = false
+commercial_use = true
+spdx = "LicenseRef-OpenAI-Services-Agreement"
+terms_url = "https://openai.com/policies/services-agreement/"
+
+[[models]]
+id = "gpt-image-2.5-sunburst"
+backend = true
+provider = "OpenAI"
+requires_acceptance = false
+commercial_use = true
+spdx = "LicenseRef-OpenAI-Services-Agreement"
+terms_url = "https://openai.com/policies/services-agreement/"
+
 [capabilities.generate]
+paid = true
 summary = "Generate still images with a paid OpenAI model on your own key, with the cost stated before anything is spent."
 kind = "image"
 
