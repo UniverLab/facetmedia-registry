@@ -78,10 +78,10 @@ URL_RE = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 #: What fixes a token that may not write: the sign-in grants the scopes again.
 WRITE_FIX = (
     "check the app's User authentication settings grant the posting scopes, "
-    "then run facet auth logout x and facet auth login x"
+    "then run facet auth login x"
 )
 #: What fixes a refresh that fails: the stored pair is spent, so sign in again.
-REFRESH_FIX = "run facet auth logout x then facet auth login x"
+REFRESH_FIX = "run facet auth login x"
 
 
 @dataclass(frozen=True)

@@ -321,7 +321,7 @@ def test_run_single_image_uses_person_urn_and_answers_published_receipt(
     files: dict[str, Path], fake: FakeLinkedInMember
 ) -> None:
     result = RUNNER.runner._verbs["run"](_req("run", files))
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.6"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.7"}
     post = result["post"]
     assert post["network"] == "linkedin-member"
     assert post["account"] == "Ada Lovelace"
@@ -386,9 +386,9 @@ def test_run_401_without_refresh_token_instructs_relogin(
 ) -> None:
     monkeypatch.setenv("FACET_SECRET_ACCESS_TOKEN", "expired-token")
     monkeypatch.delenv("FACET_SECRET_REFRESH_TOKEN", raising=False)
-    with pytest.raises(ValueError, match="facet auth logout linkedin-member") as exc_info:
+    with pytest.raises(ValueError, match="facet auth login linkedin-member") as exc_info:
         RUNNER.runner._verbs["run"](_req("run", files))
-    assert "facet auth login linkedin-member" in str(exc_info.value)
+    assert "logout" not in str(exc_info.value)
 
 
 def test_verify_passes_when_matching_and_returns_unknown_when_forbidden(
@@ -623,7 +623,7 @@ def test_run_video_uploads_chunks_polls_and_creates_post(
     clip.write_bytes(payload)
     req = _req("run", files, {"inputs": {"text": "Video update", "video": "demo-clip.mp4"}})
     result = RUNNER.runner._verbs["run"](req)
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.6"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.7"}
     assert result["post"]["state"] == "published"
     assert fake.video_inits == [(AUTHOR, len(payload))]
     assert [chunk for _, chunk in fake.video_chunks] == [b"01234567", b"89ABCDEF"]

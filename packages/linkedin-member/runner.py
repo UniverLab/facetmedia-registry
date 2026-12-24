@@ -83,8 +83,7 @@ JPEG_LENGTHLESS = (0xD8, 0xD9, 0x01, *range(0xD0, 0xD8))
 NO_RESEND = "never re-send a receipt: a second send posts a duplicate"
 #: Actionable message when the token expired and no refresh-token is stored.
 REAUTH_MSG = (
-    "the access token expired and no refresh-token is stored; "
-    "run facet auth logout linkedin-member then facet auth login linkedin-member"
+    "the access token expired and no refresh-token is stored; run facet auth login linkedin-member"
 )
 
 

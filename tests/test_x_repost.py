@@ -338,7 +338,7 @@ def test_dry_run_refuses_an_unknown_target(tmp_path: Path, net: FakeNet) -> None
 def test_run_plain_reposts_and_answers_the_receipt_shape(tmp_path: Path, net: FakeNet) -> None:
     req = _request("run", tmp_path, {"inputs": {"target": TARGET}, "out_dir": str(tmp_path)})
     result = RUNNER.runner._verbs["run"](req)
-    assert result["tool"] == {"name": "X", "version": "0.3.0"}
+    assert result["tool"] == {"name": "X", "version": "0.3.1"}
     post = result["post"]
     assert post["network"] == "x"
     assert post["account"] == "@lab"

@@ -250,7 +250,7 @@ def test_run_reshare_posts_context_reads_back_and_returns_closed_receipt(
     result = RUNNER.runner._verbs["run"](
         _req("run", tmp_path, {"target": TARGET_SHARE, "commentary": "Worth reading."})
     )
-    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.6"}
+    assert result["tool"] == {"name": "LinkedIn Member", "version": "0.2.7"}
     (body,) = fake.bodies
     assert body["author"] == AUTHOR
     assert body["reshareContext"] == {"parent": TARGET_SHARE}
