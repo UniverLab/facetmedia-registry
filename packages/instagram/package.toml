@@ -1,0 +1,71 @@
+name = "instagram"
+version = "0.1.0"
+requires_facet = ">=0.1.0b5,<0.2"
+protocol = 1
+provider = "Meta Platforms · Instagram API with Instagram Login"
+tool_name = "Instagram"
+description = "Publishes to the lab's Instagram professional account with the lab's own Meta app and a long-lived access token; this release signs in and checks the token, posting follows."
+facet = "publish"
+experimental = true
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Instagram Platform (Meta Platforms)"
+spdx = "LicenseRef-Meta-Platform-Terms"
+
+[[secrets]]
+name = "access-token"
+description = "The long-lived Instagram User access token generated for the account in the Meta App Dashboard"
+required = true
+obtain = "In the Meta App Dashboard open Instagram > API setup with Instagram login > Generate access tokens, then run facet secret set instagram access-token."
+link = "https://developers.facebook.com/apps"
+
+[[secrets]]
+name = "token-expires-at"
+description = "When the access token expires (UTC), stored by facet auth login instagram after it renews the token"
+required = true
+obtain = "Produced by facet auth login instagram, never typed by hand"
+produced_by = "auth"
+
+[capabilities.post]
+summary = "Publish to the lab's Instagram professional account; this version only signs in and checks the token."
+kind = "post"
+outward = true
+
+[capabilities.post.i18n.es]
+summary = "Publica en la cuenta profesional de Instagram del laboratorio; esta versión solo inicia sesión y comprueba el token."
+
+[capabilities.post.preview]
+viewer = "post"
+
+[capabilities.post.inputs.caption]
+type = "string"
+required = true
+description = "The caption of the post, sent with the media as the account's own text."
+
+[capabilities.post.inputs.media]
+type = "array"
+description = "The media the post carries, each resolved relative to the piece; an optional alt text describes each item."
+
+[capabilities.post.inputs.media.items.path]
+type = "path"
+required = true
+description = "One image file for the post, resolved relative to the piece."
+
+[capabilities.post.inputs.media.items.alt]
+type = "string"
+description = "Alt text that describes the image for people who cannot see it."

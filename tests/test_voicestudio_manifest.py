@@ -334,6 +334,7 @@ def test_the_index_lists_the_package() -> None:
         "linkedin-member",
         "vtracer",
         "charts",
+        "instagram",
         "video-ops",
         "deepfilter",
         "pdf-ops",

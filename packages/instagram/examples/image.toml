@@ -1,0 +1,10 @@
+# Publish one image to the account's feed as a post.
+# Dry-run only: facet run image.toml --dry-run sends nothing and touches no network.
+capability = "instagram.post"
+
+[inputs]
+caption = "La escuadra del laboratorio, recién salida del banco. #taller"
+
+[[inputs.media]]
+path = "banco.png"
+alt = "Una fotografía de la escuadra del laboratorio"
