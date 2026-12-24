@@ -1,0 +1,15 @@
+# Publish a carousel of three items to the account's feed, in the order given.
+# Dry-run only: facet run carousel.toml --dry-run sends nothing and touches no network.
+capability = "instagram.post"
+
+[inputs]
+caption = "La escuadra del laboratorio, en tres vistas. #taller"
+
+[[inputs.media]]
+path = "banco.png"
+
+[[inputs.media]]
+path = "banco.png"
+
+[[inputs.media]]
+path = "banco.png"

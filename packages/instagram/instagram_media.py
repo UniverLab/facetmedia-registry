@@ -31,6 +31,8 @@ MAX_RATIO = 1.91
 MAX_IMAGE_BYTES = 8_000_000
 #: The JPEG qualities tried in turn, the first that fits wins.
 JPEG_QUALITIES = (92, 87, 82, 77, 72, 70)
+#: The image extensions a post takes; each is converted to a JPEG before it is staged.
+IMAGE_SUFFIXES = (".png", ".webp", ".jpg", ".jpeg", ".bmp")
 #: The video extensions Instagram takes.
 VIDEO_SUFFIXES = (".mp4", ".mov")
 #: The largest video file Instagram takes.

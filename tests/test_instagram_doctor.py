@@ -38,6 +38,7 @@ def _stub_sdk() -> types.ModuleType:
     class Request:
         def __init__(self, depth: str = "quick") -> None:
             self.depth = depth
+            self.sources: list[dict[str, Any]] = []
 
     class Runner:
         def __init__(self) -> None:
@@ -340,6 +341,17 @@ def test_verify_answers_the_receipts_own_state_and_its_one_media_entry() -> None
         "state": "published",
         "media": [{"file": "17", "alt": None}],
     }
+
+
+def test_verify_answers_one_media_entry_for_each_source_the_read_back_repeats() -> None:
+    request = Request()
+    request.post = {"state": "published", "posts": [{"id": "17", "url": "https://x"}]}
+    request.sources = [{"id": "sha256:a"}, {"id": "sha256:a"}, {"id": "sha256:b"}]
+    assert RUNNER.runner.verbs["verify"](request)["media"] == [
+        {"file": "17", "alt": None},
+        {"file": "17", "alt": None},
+        {"file": "17", "alt": None},
+    ]
 
 
 def test_verify_refuses_a_receipt_that_names_no_post() -> None:

@@ -13,7 +13,7 @@ import json
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,12 +33,17 @@ class Reply:
     delay_s: float = 0.0
 
 
+#: An answer computed from the request's query, for a route whose answer differs per call.
+Responder = Callable[[dict[str, str]], dict[str, Any]]
+
+
 @dataclass
 class FakeGraph:
     """The routes a test registers and the requests the server has seen."""
 
     url: str
     routes: dict[tuple[str, str], Reply] = field(default_factory=dict)
+    responders: dict[tuple[str, str], Responder] = field(default_factory=dict)
     requests: list[dict[str, Any]] = field(default_factory=list)
 
     def route(
@@ -55,6 +60,10 @@ class FakeGraph:
         else:
             raw = json.dumps(body if body is not None else {}).encode("utf-8")
         self.routes[(method, path)] = Reply(status=status, body=raw, delay_s=delay_s)
+
+    def respond(self, method: str, path: str, responder: Responder) -> None:
+        """Answer ``method path`` with what ``responder`` computes from each request's query."""
+        self.responders[(method, path)] = responder
 
     def seen(self, path: str) -> list[dict[str, Any]]:
         """The recorded requests whose path matches ``path`` exactly."""
@@ -84,7 +93,12 @@ def _make_handler(graph: FakeGraph) -> type[http.server.BaseHTTPRequestHandler]:
                     "headers": dict(self.headers.items()),
                 }
             )
-            reply = graph.routes.get((self.command, parts.path))
+            key = (self.command, parts.path)
+            responder = graph.responders.get(key)
+            if responder is not None:
+                reply = Reply(status=200, body=json.dumps(responder(query)).encode("utf-8"))
+            else:
+                reply = graph.routes.get(key)
             if reply is None:
                 reply = Reply(
                     status=404,
@@ -137,6 +151,14 @@ class FakeS3:
     objects: dict[str, bytes] = field(default_factory=dict)
     requests: list[dict[str, Any]] = field(default_factory=list)
     fail_delete: set[str] = field(default_factory=set)
+
+    def uploads(self) -> list[dict[str, Any]]:
+        """The recorded PUT requests, in the order they were made."""
+        return [item for item in self.requests if item["method"] == "PUT"]
+
+    def deletes(self) -> list[dict[str, Any]]:
+        """The recorded DELETE requests, in the order they were made."""
+        return [item for item in self.requests if item["method"] == "DELETE"]
 
 
 def _make_s3_handler(store: FakeS3) -> type[http.server.BaseHTTPRequestHandler]:

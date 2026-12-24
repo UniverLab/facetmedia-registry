@@ -1,6 +1,6 @@
 # instagram
 
-The `instagram` package publishes one image to an Instagram professional account through the Instagram API with Instagram Login. It also covers the sign-in and the checks. Reels and carousels follow in a later release.
+The `instagram` package publishes an image, a reel or a carousel to an Instagram professional account through the Instagram API with Instagram Login. It also covers the sign-in and the checks.
 
 ## Requirements
 
@@ -21,11 +21,17 @@ The `instagram` package publishes one image to an Instagram professional account
 
 No secret value is printed, logged or recorded.
 
-## Posting one image
+## Posting an image, a reel or a carousel
 
-`instagram.post` takes a `caption` (at most 2200 characters and 30 hashtags) and one `media` item: a `path` resolved from the piece and `alt` text of at most 1000 characters, required for the only image. This version posts exactly one image; reels and carousels are refused until a later release.
+`instagram.post` takes a `caption` (at most 2200 characters and 30 hashtags) and a `media` array of one to twenty items, each a `path` resolved from the piece. The media decides the shape, with no other input:
 
-`facet run <piece> --dry-run` validates the caption and converts the image to the JPEG Instagram will take, then shows the post without sending anything or calling Instagram. A real `facet run <piece>` asks for the OK first, reads the account and its publishing quota, stages the JPEG in the private bucket, waits for Meta to finish the container, deletes the staged object, publishes and reads the permalink back. The account must be a business or creator account with quota left; the receipt is `published` with the permalink, `processing` when the permalink is not readable yet, or `unknown` when Instagram's answer to the publish was lost — check the account in the Instagram app before sending again.
+- One image is a single image post. It needs `alt` text of at most 1000 characters.
+- One `.mp4` or `.mov` video is a reel. Its `alt` is not sent.
+- Two to twenty items, images or videos in any mix, are a carousel, published in the order given. The same file may appear more than once; each copy is staged on its own. Instagram crops all images in a carousel to the aspect ratio of the first one; facet never crops.
+
+Images may be PNG, WebP, JPEG or BMP. Anything else is refused before any upload.
+
+`facet run <piece> --dry-run` validates the caption and the media, converts each image to the JPEG Instagram will take, then shows the post without sending anything or calling Instagram; its warnings name the shape and, for a carousel, the number of objects that will be staged. A real `facet run <piece>` asks for the OK first, reads the account and its publishing quota, stages each file in the private bucket, waits for Meta to finish every container (a carousel's children first, in order, then the carousel itself), deletes the staged objects, publishes and reads the permalink back. A reel or a child that is not finished after five minutes, or that reports an error, ends the run with nothing published; the run can be repeated. A carousel counts as one publication against the quota. The account must be a business or creator account with quota left; the receipt is `published` with the permalink, `processing` when the permalink is not readable yet, or `unknown` when Instagram's answer to the publish was lost — check the account in the Instagram app before sending again.
 
 ## Signing in and renewing
 

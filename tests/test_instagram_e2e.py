@@ -7,10 +7,12 @@ real token, and nothing under ~/.facet.
 
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from byok_e2e_support import facet, facet_env
 from instagram_e2e_support import (
@@ -212,3 +214,147 @@ def test_a_real_run_with_yes_publishes_and_writes_the_receipt_with_the_permalink
         assert bucket.objects == {}
         assert_token_absent(ran.stdout, ran.stderr)
         assert_token_absent(receipt_path.read_text(encoding="utf-8"), "")
+
+
+def _example_piece(tmp_path: Path, name: str, media: list[str]) -> Path:
+    """An example piece copied with its media files, so the relative paths resolve."""
+    piece = tmp_path / f"{name}-piece"
+    piece.mkdir()
+    examples = ROOT / "packages" / PACKAGE / "examples"
+    for file in [f"{name}.toml", *media]:
+        shutil.copy2(examples / file, piece / file)
+    return piece / f"{name}.toml"
+
+
+def test_a_real_reel_run_with_yes_publishes_the_video_through_the_reels_container(
+    tmp_path: Path,
+) -> None:
+    with fake_graph() as graph, fake_s3() as bucket:
+        _route_publish(graph)
+        env, _ = _scratch(tmp_path, graph.url)
+        _store_access(env, tmp_path)
+        store_storage_secrets(env, tmp_path, bucket.url)
+        reel = _example_piece(tmp_path, "reel", ["reel.mp4"])
+        ran = facet(["--json", "run", CAPABILITY, str(reel), "--yes"], env, tmp_path)
+        assert ran.returncode == EXIT_OK, ran.stderr
+        [create] = graph.seen(f"/v27.0/{USER_ID}/media")
+        assert create["query"]["media_type"] == "REELS"
+        assert create["query"]["video_url"].startswith(bucket.url)
+        assert "alt_text" not in create["query"]
+        receipt_path = reel.parent / "reel.post.json"
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        assert receipt["state"] == "published"
+        assert receipt["posts"] == [{"id": MEDIA, "url": PERMALINK}]
+        assert bucket.objects == {}
+        assert_token_absent(ran.stdout, ran.stderr)
+
+
+def test_the_dry_run_of_a_carousel_names_its_shape_and_sends_nothing(tmp_path: Path) -> None:
+    with fake_graph() as graph:
+        env, _ = _scratch(tmp_path, graph.url, storage=False)
+        carousel = _example_piece(tmp_path, "carousel", ["banco.png"])
+        dry = facet(["--json", "run", CAPABILITY, str(carousel), "--dry-run"], env, tmp_path)
+        assert dry.returncode == EXIT_OK, dry.stderr
+        assert "the post is a carousel of 3 items" in dry.stdout
+        assert "Instagram crops all images to the aspect ratio of the first one" in dry.stdout
+        assert "3 objects will be staged" in dry.stdout
+        assert graph.requests == []
+        assert_token_absent(dry.stdout, dry.stderr)
+
+
+CHILD_PREFIX = "E2E-CHILD-"
+CAROUSEL_ID = "E2E-CAROUSEL"
+CAROUSEL_MEDIA = f"/v27.0/{USER_ID}/media"
+THREE = 3
+TWO = 2
+
+
+def _route_carousel(graph: FakeGraph) -> None:
+    """Answer the container creates in order: one id per child, then the carousel's own id."""
+    ids = itertools.count(1)
+
+    def create(query: dict[str, str]) -> dict[str, str]:
+        if query.get("media_type") == "CAROUSEL":
+            return {"id": CAROUSEL_ID}
+        return {"id": f"{CHILD_PREFIX}{next(ids)}"}
+
+    graph.respond("POST", CAROUSEL_MEDIA, create)
+    for number in range(1, 4):
+        graph.route("GET", f"/v27.0/{CHILD_PREFIX}{number}", {"status_code": "FINISHED"})
+    graph.route("GET", f"/v27.0/{CAROUSEL_ID}", {"status_code": "FINISHED"})
+
+
+def _media_piece(tmp_path: Path, name: str, media: list[str]) -> Path:
+    """A carousel piece whose items are the named example files, in the order given."""
+    piece = tmp_path / f"{name}-piece"
+    piece.mkdir()
+    examples = ROOT / "packages" / PACKAGE / "examples"
+    for file in set(media):
+        shutil.copy2(examples / file, piece / file)
+    lines = [
+        f'capability = "{CAPABILITY}"',
+        "",
+        "[inputs]",
+        'caption = "Tres vistas del taller. #taller"',
+        "",
+    ]
+    for file in media:
+        lines += ["[[inputs.media]]", f'path = "{file}"', ""]
+    (piece / f"{name}.toml").write_text("\n".join(lines), encoding="utf-8")
+    return piece / f"{name}.toml"
+
+
+def _publish_carousel(tmp_path: Path, name: str, media: list[str]) -> tuple[Any, ...]:
+    """Run a carousel with --yes against the fakes; answer the run, the graph and the bucket."""
+    with fake_graph() as graph, fake_s3() as bucket:
+        _route_publish(graph)
+        _route_carousel(graph)
+        env, _ = _scratch(tmp_path, graph.url)
+        _store_access(env, tmp_path)
+        store_storage_secrets(env, tmp_path, bucket.url)
+        piece = _media_piece(tmp_path, name, media)
+        ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path)
+        assert ran.returncode == EXIT_OK, ran.stderr
+        assert_token_absent(ran.stdout, ran.stderr)
+        receipt = json.loads((piece.parent / f"{name}.post.json").read_text(encoding="utf-8"))
+        assert receipt["state"] == "published"
+        assert receipt["posts"] == [{"id": MEDIA, "url": PERMALINK}]
+        assert bucket.objects == {}
+        creates = [item["query"] for item in graph.seen(CAROUSEL_MEDIA)]
+        puts = bucket.uploads()
+        deleted = {item["path"] for item in bucket.deletes()}
+        return creates, puts, deleted, graph
+
+
+def test_a_real_carousel_run_with_yes_publishes_three_images_as_one_carousel(
+    tmp_path: Path,
+) -> None:
+    creates, puts, deleted, graph = _publish_carousel(tmp_path, "carousel", ["banco.png"] * 3)
+    assert len(puts) == THREE and {item["path"] for item in puts} == deleted
+    children, carousel = creates[:THREE], creates[THREE]
+    assert all(child["is_carousel_item"] == "true" and "image_url" in child for child in children)
+    assert carousel["media_type"] == "CAROUSEL"
+    assert carousel["children"] == "E2E-CHILD-1,E2E-CHILD-2,E2E-CHILD-3"
+    assert "is_ai_generated" not in carousel
+    assert graph.seen(f"/v27.0/{USER_ID}/media_publish")[0]["query"] == {"creation_id": CAROUSEL_ID}
+
+
+def test_a_real_carousel_run_with_yes_stages_an_image_and_a_video_each_as_its_own_file(
+    tmp_path: Path,
+) -> None:
+    creates, puts, deleted, _ = _publish_carousel(tmp_path, "mixed", ["banco.png", "reel.mp4"])
+    image_child, video_child, carousel = creates
+    assert image_child["image_url"] and "video_url" not in image_child
+    assert video_child["media_type"] == "VIDEO" and video_child["video_url"]
+    assert carousel["children"] == f"{CHILD_PREFIX}1,{CHILD_PREFIX}2"
+    assert puts[0]["path"].endswith(".jpg") and puts[1]["path"].endswith(".mp4")
+    assert {item["path"] for item in puts} == deleted
+
+
+def test_a_real_carousel_run_with_yes_of_the_same_video_twice_stages_two_objects(
+    tmp_path: Path,
+) -> None:
+    creates, puts, deleted, _ = _publish_carousel(tmp_path, "twice", ["reel.mp4", "reel.mp4"])
+    assert [child["media_type"] for child in creates[:2]] == ["VIDEO", "VIDEO"]
+    assert len(puts) == TWO and puts[0]["path"] != puts[1]["path"]
+    assert {item["path"] for item in puts} == deleted

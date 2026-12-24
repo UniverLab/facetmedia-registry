@@ -1,12 +1,12 @@
-"""The instagram package runner: sign-in renewal, the doctor and a single-image post.
+"""The instagram package runner: sign-in renewal, the doctor and an image, reel or carousel post.
 
 The ``auth`` verb renews the stored long-lived access token in place through
 Meta's refresh endpoint and stores its new expiry beside it. ``doctor``
 checks the two secrets at ``quick`` and, at ``full``, the account type
-Instagram publishing needs. ``dry-run`` validates one image and its caption
-and sends nothing; ``run`` publishes that image and answers the receipt's
-``post`` object. ``verify`` answers the receipt's own state and its one media
-entry; ``preview`` refuses until its release lands.
+Instagram publishing needs. ``dry-run`` validates the caption and the media
+and sends nothing; ``run`` publishes the post and answers the receipt's
+``post`` object. ``verify`` answers the receipt's own state and one media
+entry for each source; ``preview`` refuses until its release lands.
 """
 
 from __future__ import annotations
@@ -169,17 +169,21 @@ def run(req: Request) -> dict[str, Any]:
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
-    """The read-back of this version: the receipt's own state and its one media entry.
+    """The read-back of this version: the receipt's own state and the published post id.
 
     Facet calls verify after every real send. The next version reads the media
-    back from Instagram; until then this answers what the receipt claims.
+    back from Instagram; until then this answers what the receipt claims: the
+    post id once for each source the read-back request repeats (one for a single
+    image or a reel, so their answer is unchanged), or once when none is repeated.
     """
     posts = req.post.get("posts")
     if not isinstance(posts, list) or not posts or not isinstance(posts[0], dict):
         raise ValueError("the receipt names no posts")
+    post_id = posts[0].get("id")
+    count = max(len(req.sources), 1)
     return {
         "state": req.post.get("state"),
-        "media": [{"file": posts[0].get("id"), "alt": None}],
+        "media": [{"file": post_id, "alt": None} for _ in range(count)],
     }
 
 
