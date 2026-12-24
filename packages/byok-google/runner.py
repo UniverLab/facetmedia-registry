@@ -188,6 +188,18 @@ def _cost_of(plan: _Plan) -> dict[str, Any]:
     return _cost(plan.model, plan.size)
 
 
+def _quote(plan: _Plan) -> dict[str, Any]:
+    """The dry-run quote: the same estimate run stores in each asset's params."""
+    return {
+        "amount": _cost_of(plan)["amount"],
+        "currency": str(_prices()["currency"]),
+        "basis": (
+            f"prices.toml, price date {_prices()['price_date']}; "
+            "estimate per image, no key or network"
+        ),
+    }
+
+
 def _headers(key: str) -> dict[str, str]:
     """The generation headers: the key rides x-goog-api-key and nothing else secret."""
     return {
@@ -306,7 +318,7 @@ def dry_run(req: Request) -> dict[str, Any]:
         "local models stay the default",
         "the dry run makes no network call and reads no key",
     ]
-    return {"images": [rendered], "warnings": group}
+    return {"images": [rendered], "warnings": group, "quote": _quote(plan)}
 
 
 def _model_images(payload: Any) -> list[str]:

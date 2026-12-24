@@ -109,7 +109,7 @@ def test_run_saves_the_image_and_answers_the_receipt(
     assert image["state"] == "generated"
     assert image["files"] == [IMAGE_FILE]
     assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
-    assert out["tool"] == {"name": "BYOK Google", "version": "0.3.1"}
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.4.0"}
 
 
 def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(

@@ -1,6 +1,6 @@
 name = "byok-google"
-version = "0.3.1"
-requires_facet = ">=0.1.0b2,<0.2"
+version = "0.4.0"
+requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Google"
 tool_name = "BYOK Google"
@@ -34,7 +34,44 @@ required = true
 obtain = "Open Google AI Studio and use Create API key (new keys are authorization keys; unrestricted standard ones are rejected). Set up billing under Set up billing (prepaid, 5 USD minimum; at zero all keys stop). Set Monthly spend cap under Spend, Edit spend cap (experimental; can overrun ~10 minutes)."
 link = "https://aistudio.google.com/apikey"
 
+[[models]]
+id = "gemini-nano-banana-3"
+backend = true
+provider = "Google"
+requires_acceptance = false
+commercial_use = true
+spdx = "LicenseRef-Google-Gemini-API-Terms"
+terms_url = "https://ai.google.dev/gemini-api/terms"
+
+[[models]]
+id = "gemini-nano-banana-2.1"
+backend = true
+provider = "Google"
+requires_acceptance = false
+commercial_use = true
+spdx = "LicenseRef-Google-Gemini-API-Terms"
+terms_url = "https://ai.google.dev/gemini-api/terms"
+
+[[models]]
+id = "gemini-3.1-flash-lite-image"
+backend = true
+provider = "Google"
+requires_acceptance = false
+commercial_use = true
+spdx = "LicenseRef-Google-Gemini-API-Terms"
+terms_url = "https://ai.google.dev/gemini-api/terms"
+
+[[models]]
+id = "gemini-3.1-flash-image"
+backend = true
+provider = "Google"
+requires_acceptance = false
+commercial_use = true
+spdx = "LicenseRef-Google-Gemini-API-Terms"
+terms_url = "https://ai.google.dev/gemini-api/terms"
+
 [capabilities.generate]
+paid = true
 summary = "Generate still images with a paid Gemini image model on your own key, with the cost stated before anything is spent."
 kind = "image"
 

@@ -67,7 +67,7 @@ the prompt and returns the stills under its own retention policy (see
 writes: assets, previews, logs and errors carry the model, quality,
 size and cost, never the key.
 
-The prompt is kept in the record next to the image (`<file>.facet.json`, under `provenance.params`), not inside the file: each saved PNG holds exactly the bytes the vendor returned. Until facet marks generated images in the publish record by itself, set the AI-generated notice by hand when publishing an image made with this package to a platform that asks for it.
+The prompt is kept in the record next to the image (`<file>.facet.json`, under `provenance.params`), not inside the file: each saved PNG holds exactly the bytes the vendor returned. The record next to the image lists the model that made it, so facet's publishing counts the image as AI-generated (see the backend-owned models section of facet's adding-a-package guide).
 
 ## Authentication
 
@@ -89,6 +89,8 @@ missing API Organization Verification, or missing billing.
 ## Judging the result
 
 Read the cost in `prices.toml` before the run: each still bills.
+
+Before a run, `facet run byok-openai.generate <piece> --dry-run` quotes the estimated cost with no key stored, no network call and no file written. A real run asks you to confirm that quote on a terminal; `--yes` confirms it without asking, and the run prints the line `quote: <amount> USD (...)` before OpenAI is called. Without a terminal and without `--yes`, the run exits 11 and OpenAI is never called. A second run into the same folder is refused before OpenAI is called. The record names the model, so the publish counts each still as AI-generated.
 
 A real run returns one entry per still in the `assets` list: `file`
 `still-N.png`, `name` `still-N`, `kind` `image`, `mime` `image/png`,

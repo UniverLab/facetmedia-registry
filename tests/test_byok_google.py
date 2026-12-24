@@ -96,8 +96,8 @@ def _verify(tmp_path: Path, receipt: dict[str, Any], inputs: dict[str, Any] | No
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-google"
-    assert MANIFEST["version"] == "0.3.1"
-    assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
+    assert MANIFEST["version"] == "0.4.0"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
     assert MANIFEST["experimental"] is True
@@ -168,6 +168,22 @@ def test_the_prices_table_holds_the_dated_quotes() -> None:
     assert table == PRICES
 
 
+def test_the_generate_capability_is_paid() -> None:
+    assert CAPABILITY["paid"] is True
+
+
+def test_the_backend_models_are_the_model_input_values_with_the_google_terms() -> None:
+    models = MANIFEST["models"]
+    assert {entry["id"] for entry in models} == set(INPUTS["model"]["values"])
+    for entry in models:
+        assert entry["backend"] is True
+        assert entry["provider"] == "Google"
+        assert entry["requires_acceptance"] is False
+        assert entry["commercial_use"] is True
+        assert entry["spdx"] == "LicenseRef-Google-Gemini-API-Terms"
+        assert entry["terms_url"] == "https://ai.google.dev/gemini-api/terms"
+
+
 def test_the_registry_indexes_the_package_as_experimental() -> None:
     index = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
     entries = {entry["name"]: entry for entry in index["packages"]}
@@ -195,6 +211,24 @@ def test_dry_run_quotes_each_model_and_size(
     assert cost["basis"] == "estimate"
     assert cost["price_date"] == "2026-12-23"
     assert cost["currency"] == "USD"
+
+
+@pytest.mark.parametrize(
+    ("model", "size", "amount"),
+    [(model, size, price) for model, sizes in PRICES.items() for size, price in sizes.items()],
+)
+def test_dry_run_quote_equals_the_recorded_estimate(
+    tmp_path: Path, model: str, size: str, amount: float
+) -> None:
+    out = RUNNER.dry_run(
+        request_for(tmp_path, "dry-run", {"prompt": "A vice.", "model": model, "size": size})
+    )
+    quote = out["quote"]
+    assert quote["amount"] == amount == out["images"][0]["cost"]["amount"]
+    assert quote["currency"] == "USD"
+    assert "2026-12-23" in quote["basis"]
+    assert "prices.toml" in quote["basis"]
+    assert "no key or network" in quote["basis"]
 
 
 def test_dry_run_defaults_to_nano_banana_3_at_1k(tmp_path: Path) -> None:
@@ -333,7 +367,18 @@ def test_each_page_says_the_prompt_lives_in_the_record_and_how_to_mark_ai(text: 
     body = " ".join(text().split())
     assert "kept in the record next to the image" in body
     assert "not inside the file" in body
-    assert "AI-generated notice" in body
+    assert "lists the model that made it" in body
+    assert "counts the image as AI-generated" in body
+    assert "AI-generated notice" not in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme, _docs])
+def test_each_page_describes_the_dry_run_quote_and_the_confirmation(text: Any) -> None:
+    body = " ".join(text().split())
+    assert "--dry-run" in body
+    assert "--yes" in body
+    assert "quote: " in body
+    assert "exits 11" in body
 
 
 @pytest.mark.parametrize("text", [_skill, _readme, _docs])

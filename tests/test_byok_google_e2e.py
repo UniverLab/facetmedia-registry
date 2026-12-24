@@ -13,12 +13,12 @@ import json
 from pathlib import Path
 
 from byok_e2e_support import (
+    FAKE_KEY,
     Answer,
     assert_key_absent,
     facet,
     facet_env,
     fake_provider,
-    install,
     make_registry,
     png_bytes,
     write_piece,
@@ -33,6 +33,10 @@ RAW_NAME = "raw-answer.json"
 IMAGE = "image-1.png"
 EXIT_OK = 0
 EXIT_RUNNER_FAILED = 9
+EXIT_NEEDS_CONFIRMATION = 11
+#: The model and size the quote tests select: not the default, so the record must name it.
+SELECTED = {"model": "gemini-3.1-flash-image", "size": "2K"}
+SELECTED_AMOUNT = 0.101
 #: A home path as long as a real one, so no test depends on a short temporary path.
 LONG_HOME = "facet-home-" + "long-path-segment-" * 3
 
@@ -52,20 +56,30 @@ def _answer_with_image(width: int = 1024, height: int = 1024) -> bytes:
     return json.dumps(payload).encode("utf-8")
 
 
-def _installed(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
-    """The scratch home and env with the copied package pointing at the fake provider."""
+def _pulled(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
+    """The scratch home and env with the package pulled, pointing at the fake provider."""
     home = tmp_path / LONG_HOME
     home.mkdir(exist_ok=True)
     registry = make_registry(tmp_path, PACKAGE, ENDPOINT, url + INTERACTIONS_PATH)
     env = facet_env(home, registry)
-    install(env, tmp_path, PACKAGE, SECRET)
+    pulled = facet(["pull", "--package", PACKAGE, "--yes"], env, tmp_path)
+    assert pulled.returncode == EXIT_OK, pulled.stderr
     return env, home
 
 
-def _piece(tmp_path: Path) -> Path:
+def _installed(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
+    """The pulled package with the fake key stored in the scratch home."""
+    env, home = _pulled(tmp_path, url)
+    stored = facet(["secret", "set", PACKAGE, SECRET], env, tmp_path, stdin=FAKE_KEY + "\n")
+    assert stored.returncode == EXIT_OK, stored.stderr
+    return env, home
+
+
+def _piece(tmp_path: Path, extra: dict[str, str] | None = None) -> Path:
     folder = tmp_path / "piece"
     folder.mkdir(exist_ok=True)
-    return write_piece(folder, CAPABILITY, {"prompt": "A workbench vice in cast aluminium."})
+    inputs = {"prompt": "A workbench vice in cast aluminium.", **(extra or {})}
+    return write_piece(folder, CAPABILITY, inputs)
 
 
 def test_run_verify_check_and_preview_through_facet(tmp_path: Path) -> None:
@@ -74,7 +88,12 @@ def test_run_verify_check_and_preview_through_facet(tmp_path: Path) -> None:
         env, _home = _installed(tmp_path, url)
         piece = _piece(tmp_path)
         out = tmp_path / "out"
-        ran = facet(["--json", "run", CAPABILITY, str(piece), "--out", str(out)], env, tmp_path)
+        ran = facet(
+            ["--json", "run", CAPABILITY, str(piece), "--out", str(out), "--yes"],
+            env,
+            tmp_path,
+            stdin="",
+        )
         assert ran.returncode == EXIT_OK, ran.stderr
         assert len(answer.seen) == 1
         assert answer.seen[0]["path"] == INTERACTIONS_PATH
@@ -97,7 +116,7 @@ def test_an_answer_with_no_image_exits_9_and_saves_the_raw_answer(tmp_path: Path
     with fake_provider(answer) as url:
         env, _home = _installed(tmp_path, url)
         piece = _piece(tmp_path)
-        ran = facet(["--json", "run", CAPABILITY, str(piece)], env, tmp_path)
+        ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
     assert ran.returncode == EXIT_RUNNER_FAILED
     saved = piece.parent / RAW_NAME
     assert saved.is_absolute()
@@ -112,9 +131,10 @@ def test_a_second_unreadable_answer_keeps_the_first_raw_answer(tmp_path: Path) -
     with fake_provider(answer) as url:
         env, _home = _installed(tmp_path, url)
         piece = _piece(tmp_path)
-        facet(["--json", "run", CAPABILITY, str(piece)], env, tmp_path)
+        yes = ["--json", "run", CAPABILITY, str(piece), "--yes"]
+        facet(yes, env, tmp_path, stdin="")
         answer.body = b'{"steps": [], "second": true}'
-        facet(["--json", "run", CAPABILITY, str(piece)], env, tmp_path)
+        facet(yes, env, tmp_path, stdin="")
     assert json.loads((piece.parent / RAW_NAME).read_text(encoding="utf-8")) == {
         "steps": [],
         "first": True,
@@ -131,9 +151,74 @@ def test_an_http_500_exits_9_and_says_it_may_have_been_charged(tmp_path: Path) -
     with fake_provider(answer) as url:
         env, _home = _installed(tmp_path, url)
         piece = _piece(tmp_path)
-        ran = facet(["--json", "run", CAPABILITY, str(piece)], env, tmp_path)
+        ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
     assert ran.returncode == EXIT_RUNNER_FAILED
     assert "may still have been charged" in ran.stdout + ran.stderr
     assert "internal failure" in ran.stdout + ran.stderr
     assert_key_absent(ran.stdout, ran.stderr)
     assert SECRET not in ran.stdout + ran.stderr
+
+
+def test_a_dry_run_quotes_with_no_key_stored_and_writes_no_file(tmp_path: Path) -> None:
+    answer = Answer(body=_answer_with_image())
+    with fake_provider(answer) as url:
+        env, _home = _pulled(tmp_path, url)
+        piece = _piece(tmp_path, SELECTED)
+        before = sorted(piece.parent.iterdir())
+        quoted = facet(["--json", "run", CAPABILITY, str(piece), "--dry-run"], env, tmp_path)
+    assert quoted.returncode == EXIT_OK, quoted.stderr
+    assert answer.seen == []
+    assert sorted(piece.parent.iterdir()) == before
+    assert json.loads(quoted.stdout)["ok"] is True
+    assert json.loads(quoted.stdout)["data"]["quote"]["amount"] == SELECTED_AMOUNT
+    assert_key_absent(quoted.stdout, quoted.stderr)
+
+
+def test_a_real_run_without_yes_off_a_terminal_exits_11_before_the_provider(tmp_path: Path) -> None:
+    answer = Answer(body=_answer_with_image())
+    with fake_provider(answer) as url:
+        env, _home = _installed(tmp_path, url)
+        piece = _piece(tmp_path, SELECTED)
+        ran = facet(["--json", "run", CAPABILITY, str(piece)], env, tmp_path, stdin="")
+    assert ran.returncode == EXIT_NEEDS_CONFIRMATION, ran.stderr
+    assert answer.seen == []
+    assert not (piece.parent / IMAGE).exists()
+    assert_key_absent(ran.stdout, ran.stderr)
+
+
+def test_a_run_with_yes_prints_the_quote_and_records_the_selected_model(tmp_path: Path) -> None:
+    answer = Answer(body=_answer_with_image())
+    with fake_provider(answer) as url:
+        env, _home = _installed(tmp_path, url)
+        piece = _piece(tmp_path, SELECTED)
+        out = tmp_path / "out"
+        ran = facet(
+            ["run", CAPABILITY, str(piece), "--out", str(out), "--yes"],
+            env,
+            tmp_path,
+            stdin="",
+        )
+        assert ran.returncode == EXIT_OK, ran.stderr
+        assert len(answer.seen) == 1
+        assert f"quote: {SELECTED_AMOUNT} USD (" in ran.stdout + ran.stderr
+        checked = facet(["check", str(out / IMAGE)], env, tmp_path)
+    assert checked.returncode == EXIT_OK, checked.stderr
+    record = json.loads((out / (IMAGE + ".facet.json")).read_text(encoding="utf-8"))
+    assert record["provenance"]["models"] == [{"id": SELECTED["model"], "provider": "Google"}]
+    assert record["provenance"]["params"]["cost"]["amount"] == SELECTED_AMOUNT
+    assert_key_absent(ran.stdout, ran.stderr, json.dumps(record))
+
+
+def test_a_second_run_into_the_same_folder_is_refused_before_the_provider(tmp_path: Path) -> None:
+    answer = Answer(body=_answer_with_image())
+    with fake_provider(answer) as url:
+        env, _home = _installed(tmp_path, url)
+        piece = _piece(tmp_path, SELECTED)
+        out = tmp_path / "out"
+        args = ["--json", "run", CAPABILITY, str(piece), "--out", str(out), "--yes"]
+        first = facet(args, env, tmp_path, stdin="")
+        assert first.returncode == EXIT_OK, first.stderr
+        second = facet(args, env, tmp_path, stdin="")
+    assert second.returncode != EXIT_OK
+    assert len(answer.seen) == 1
+    assert_key_absent(second.stdout, second.stderr)
