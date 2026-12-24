@@ -5,8 +5,9 @@ Meta's refresh endpoint and stores its new expiry beside it. ``doctor``
 checks the two secrets at ``quick`` and, at ``full``, the account type
 Instagram publishing needs. ``dry-run`` validates the caption and the media
 and sends nothing; ``run`` publishes the post and answers the receipt's
-``post`` object. ``verify`` answers the receipt's own state and one media
-entry for each source; ``preview`` refuses until its release lands.
+``post`` object. ``verify`` reads the post back from Instagram and answers
+its state and one media entry for each file Instagram holds; ``preview``
+refuses until its release lands.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import instagram_client
 import instagram_post
+import instagram_verify
 from facet_runner_sdk import Request, Runner, secret
 from instagram_client import InstagramError
 
@@ -169,22 +171,13 @@ def run(req: Request) -> dict[str, Any]:
 
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
-    """The read-back of this version: the receipt's own state and the published post id.
+    """The read-back: the state Instagram reports for the receipt's post, and its media.
 
-    Facet calls verify after every real send. The next version reads the media
-    back from Instagram; until then this answers what the receipt claims: the
-    post id once for each source the read-back request repeats (one for a single
-    image or a reel, so their answer is unchanged), or once when none is repeated.
+    Facet calls verify after every real send and from ``facet check``. A post
+    Instagram does not hold yet answers ``processing``; facet records it so a
+    later check settles it.
     """
-    posts = req.post.get("posts")
-    if not isinstance(posts, list) or not posts or not isinstance(posts[0], dict):
-        raise ValueError("the receipt names no posts")
-    post_id = posts[0].get("id")
-    count = max(len(req.sources), 1)
-    return {
-        "state": req.post.get("state"),
-        "media": [{"file": post_id, "alt": None} for _ in range(count)],
-    }
+    return instagram_verify.verify_answer(req)
 
 
 @runner.verb("preview")

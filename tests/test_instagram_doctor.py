@@ -334,24 +334,20 @@ def test_the_posting_verbs_refuse_until_the_posting_release(verb: str) -> None:
     assert str(caught.value) == "instagram posting is not available in this version"
 
 
-def test_verify_answers_the_receipts_own_state_and_its_one_media_entry() -> None:
+def test_verify_of_an_unknown_receipt_answers_unknown_with_its_one_media_entry() -> None:
     request = Request()
-    request.post = {"state": "published", "posts": [{"id": "17", "url": "https://x"}]}
+    request.post = {"state": "unknown", "posts": [{"id": "17", "url": "https://x"}]}
     assert RUNNER.runner.verbs["verify"](request) == {
-        "state": "published",
+        "state": "unknown",
         "media": [{"file": "17", "alt": None}],
     }
 
 
-def test_verify_answers_one_media_entry_for_each_source_the_read_back_repeats() -> None:
+def test_verify_never_counts_the_request_sources_for_its_media() -> None:
     request = Request()
-    request.post = {"state": "published", "posts": [{"id": "17", "url": "https://x"}]}
+    request.post = {"state": "unknown", "posts": [{"id": "17", "url": "https://x"}]}
     request.sources = [{"id": "sha256:a"}, {"id": "sha256:a"}, {"id": "sha256:b"}]
-    assert RUNNER.runner.verbs["verify"](request)["media"] == [
-        {"file": "17", "alt": None},
-        {"file": "17", "alt": None},
-        {"file": "17", "alt": None},
-    ]
+    assert RUNNER.runner.verbs["verify"](request)["media"] == [{"file": "17", "alt": None}]
 
 
 def test_verify_refuses_a_receipt_that_names_no_post() -> None:

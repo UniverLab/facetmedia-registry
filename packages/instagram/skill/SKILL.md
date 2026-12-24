@@ -23,8 +23,12 @@ cannot publish through the API.
 
 `instagram.post` publishes one image with its caption and alt text. `dry-run`
 validates them and sends nothing; `run` publishes after the explicit OK and writes
-the receipt with the permalink, `processing` or `unknown`. `preview` is not
-available in this version.
+the receipt with the permalink, `processing` or `unknown`. `verify` reads the post
+back from Instagram right after the send and answers its state and its media: one
+entry for an image or a reel, one per child for a carousel. A post Instagram does not
+hold yet is recorded as `processing`; `facet check` settles it once Instagram serves
+the media, and fails it when it is still unsettled more than 24 hours after `sent_at`.
+`preview` is not available in this version.
 
 ## Authentication
 

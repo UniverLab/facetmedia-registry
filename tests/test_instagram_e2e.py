@@ -10,11 +10,13 @@ from __future__ import annotations
 import itertools
 import json
 import shutil
+import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from byok_e2e_support import facet, facet_env
+from facetmedia import record
 from instagram_e2e_support import (
     FAKE_TOKEN,
     RENEWED_TOKEN,
@@ -22,7 +24,7 @@ from instagram_e2e_support import (
     make_registry,
     store_storage_secrets,
 )
-from instagram_fakes import FakeGraph, fake_graph, fake_s3
+from instagram_fakes import FakeGraph, fake_graph, fake_s3, meta_error
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_PIECE = ROOT / "packages" / "instagram" / "examples" / "image.toml"
@@ -151,8 +153,23 @@ def _piece(tmp_path: Path) -> Path:
     return piece / "image.toml"
 
 
-def _route_publish(graph: FakeGraph) -> None:
-    """The fake Graph's answers for a whole publish of a professional account."""
+def _example_caption(name: str) -> str:
+    """The caption of an example piece, as the piece file states it."""
+    text = (ROOT / "packages" / PACKAGE / "examples" / f"{name}.toml").read_text(encoding="utf-8")
+    return str(tomllib.loads(text)["inputs"]["caption"])
+
+
+def _route_publish(graph: FakeGraph, caption: str | None = None, media_type: str = "IMAGE") -> None:
+    """The fake Graph's answers for a whole publish of a professional account.
+
+    The media read answers the caption the piece carries, so facet's read-back
+    after the send matches it.
+    """
+    media = {
+        "permalink": PERMALINK,
+        "media_type": media_type,
+        "caption": caption or _example_caption("image"),
+    }
     graph.route(
         "GET",
         "/v27.0/me",
@@ -166,7 +183,7 @@ def _route_publish(graph: FakeGraph) -> None:
     graph.route("POST", f"/v27.0/{USER_ID}/media", {"id": CONTAINER})
     graph.route("GET", f"/v27.0/{CONTAINER}", {"status_code": "FINISHED"})
     graph.route("POST", f"/v27.0/{USER_ID}/media_publish", {"id": MEDIA})
-    graph.route("GET", f"/v27.0/{MEDIA}", {"permalink": PERMALINK})
+    graph.route("GET", f"/v27.0/{MEDIA}", media)
 
 
 def test_the_dry_run_answers_one_post_with_no_secrets_at_all(tmp_path: Path) -> None:
@@ -230,7 +247,7 @@ def test_a_real_reel_run_with_yes_publishes_the_video_through_the_reels_containe
     tmp_path: Path,
 ) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
-        _route_publish(graph)
+        _route_publish(graph, _example_caption("reel"), "REELS")
         env, _ = _scratch(tmp_path, graph.url)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
@@ -269,6 +286,15 @@ THREE = 3
 TWO = 2
 
 
+CAROUSEL_CAPTION = "Tres vistas del taller. #taller"
+
+
+def _route_children(graph: FakeGraph, count: int) -> None:
+    """The carousel's children read answers one id for each item of the post."""
+    children = [{"id": f"{CHILD_PREFIX}{number}"} for number in range(1, count + 1)]
+    graph.route("GET", f"/v27.0/{MEDIA}/children", {"data": children})
+
+
 def _route_carousel(graph: FakeGraph) -> None:
     """Answer the container creates in order: one id per child, then the carousel's own id."""
     ids = itertools.count(1)
@@ -295,7 +321,7 @@ def _media_piece(tmp_path: Path, name: str, media: list[str]) -> Path:
         f'capability = "{CAPABILITY}"',
         "",
         "[inputs]",
-        'caption = "Tres vistas del taller. #taller"',
+        f'caption = "{CAROUSEL_CAPTION}"',
         "",
     ]
     for file in media:
@@ -307,7 +333,8 @@ def _media_piece(tmp_path: Path, name: str, media: list[str]) -> Path:
 def _publish_carousel(tmp_path: Path, name: str, media: list[str]) -> tuple[Any, ...]:
     """Run a carousel with --yes against the fakes; answer the run, the graph and the bucket."""
     with fake_graph() as graph, fake_s3() as bucket:
-        _route_publish(graph)
+        _route_publish(graph, CAROUSEL_CAPTION, "CAROUSEL_ALBUM")
+        _route_children(graph, len(media))
         _route_carousel(graph)
         env, _ = _scratch(tmp_path, graph.url)
         _store_access(env, tmp_path)
@@ -358,3 +385,127 @@ def test_a_real_carousel_run_with_yes_of_the_same_video_twice_stages_two_objects
     assert [child["media_type"] for child in creates[:2]] == ["VIDEO", "VIDEO"]
     assert len(puts) == TWO and puts[0]["path"] != puts[1]["path"]
     assert {item["path"] for item in puts} == deleted
+
+
+MEDIA_PATH = f"/v27.0/{MEDIA}"
+NOT_YET = meta_error("the media does not exist yet", code=100, subcode=33)
+EXIT_VERIFICATION_FAILED = 3
+DAY_AND_A_HOUR = timedelta(hours=25)
+LOST_PUBLISH_DELAY_S = 31.0
+
+
+def _read_media_route(graph: FakeGraph, caption: str) -> None:
+    """Serve the media as Instagram holds it: permalink, type and the given caption."""
+    graph.route(
+        "GET",
+        MEDIA_PATH,
+        {"permalink": PERMALINK, "media_type": "IMAGE", "caption": caption},
+    )
+
+
+def _receipt_file(piece: Path) -> Path:
+    return piece.parent / "image.post.json"
+
+
+def _read_receipt(piece: Path) -> dict[str, Any]:
+    return json.loads(_receipt_file(piece).read_text(encoding="utf-8"))
+
+
+def _edit_receipt(piece: Path, **changes: Any) -> None:
+    """Change fields of the receipt and refresh its record, as facet does when it settles one."""
+    path = _receipt_file(piece)
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    receipt.update(changes)
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    stored = record.read_record(path)
+    stored["id"] = record.asset_id(path)
+    stored["bytes"] = path.stat().st_size
+    record.write_record(path, stored)
+
+
+def _check_receipt(env: dict[str, str], tmp_path: Path, piece: Path) -> Any:
+    return facet(["--json", "check", str(_receipt_file(piece))], env, tmp_path)
+
+
+def _processing_publish(tmp_path: Path, graph: FakeGraph, bucket: Any) -> tuple[Any, Path]:
+    """A publish whose read-back finds Instagram not holding the media yet."""
+    _route_publish(graph)
+    env, _ = _scratch(tmp_path, graph.url)
+    _store_access(env, tmp_path)
+    store_storage_secrets(env, tmp_path, bucket.url)
+    piece = _piece(tmp_path)
+    graph.route("GET", MEDIA_PATH, NOT_YET, status=400)
+    ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path)
+    assert ran.returncode == EXIT_OK, ran.stderr
+    assert_token_absent(ran.stdout, ran.stderr)
+    assert _read_receipt(piece)["state"] == "processing"
+    return env, piece
+
+
+def test_a_post_read_back_too_early_is_processing_and_a_later_check_settles_it(
+    tmp_path: Path,
+) -> None:
+    with fake_graph() as graph, fake_s3() as bucket:
+        env, piece = _processing_publish(tmp_path, graph, bucket)
+        still = _check_receipt(env, tmp_path, piece)
+        assert still.returncode == EXIT_OK, still.stderr
+        assert "still processing" in still.stdout
+        assert '"settled":false' in still.stdout
+        assert _read_receipt(piece)["state"] == "processing"
+        _read_media_route(graph, _example_caption("image"))
+        settled = _check_receipt(env, tmp_path, piece)
+        assert settled.returncode == EXIT_OK, settled.stderr
+        assert '"settled":true' in settled.stdout
+        assert _read_receipt(piece)["state"] == "published"
+        assert_token_absent(still.stdout, settled.stdout)
+
+
+def test_a_publish_whose_read_back_shows_another_caption_fails_with_exit_3(tmp_path: Path) -> None:
+    with fake_graph() as graph, fake_s3() as bucket:
+        _route_publish(graph)
+        _read_media_route(graph, "Una leyenda que Instagram guarda")
+        env, _ = _scratch(tmp_path, graph.url)
+        _store_access(env, tmp_path)
+        store_storage_secrets(env, tmp_path, bucket.url)
+        piece = _piece(tmp_path)
+        ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path)
+        assert ran.returncode == EXIT_VERIFICATION_FAILED, ran.stdout
+        assert_token_absent(ran.stdout, ran.stderr)
+
+
+def test_a_lost_publish_answer_leaves_an_unknown_receipt_that_check_keeps_passing(
+    tmp_path: Path,
+) -> None:
+    # The client gives up after its 30 s timeout; the fake answers the publish only after that.
+    with fake_graph() as graph, fake_s3() as bucket:
+        _route_publish(graph)
+        graph.route(
+            "POST",
+            f"/v27.0/{USER_ID}/media_publish",
+            {"id": MEDIA},
+            delay_s=LOST_PUBLISH_DELAY_S,
+        )
+        env, _ = _scratch(tmp_path, graph.url)
+        _store_access(env, tmp_path)
+        store_storage_secrets(env, tmp_path, bucket.url)
+        piece = _piece(tmp_path)
+        ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path)
+        assert ran.returncode == EXIT_OK, ran.stderr
+        assert _read_receipt(piece)["state"] == "unknown"
+        checked = _check_receipt(env, tmp_path, piece)
+        assert checked.returncode == EXIT_OK, checked.stderr
+        assert _read_receipt(piece)["state"] == "unknown"
+        assert_token_absent(ran.stdout, checked.stdout, checked.stderr)
+
+
+def test_a_processing_receipt_older_than_a_day_fails_the_check_and_ends_unknown(
+    tmp_path: Path,
+) -> None:
+    with fake_graph() as graph, fake_s3() as bucket:
+        env, piece = _processing_publish(tmp_path, graph, bucket)
+        sent = datetime.now(UTC) - DAY_AND_A_HOUR
+        _edit_receipt(piece, sent_at=sent.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        checked = _check_receipt(env, tmp_path, piece)
+        assert checked.returncode == EXIT_VERIFICATION_FAILED, checked.stdout
+        assert _read_receipt(piece)["state"] == "unknown"
+        assert_token_absent(checked.stdout, checked.stderr)
