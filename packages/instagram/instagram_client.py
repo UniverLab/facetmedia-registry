@@ -1,0 +1,192 @@
+"""The instagram package's thin Instagram API client over ``urllib``.
+
+Stdlib only: the token renewal (``refresh_access_token``), the account read
+(``/me``) and the expiry format the doctor and the auth verb share. Every
+call names the endpoint it hits, sends the token as a bearer header (the
+renewal passes it as its documented query parameter over HTTPS), and
+returns the decoded JSON object, so a failure reads as Meta's own code and
+message. The token never appears in an error text: every message is
+scrubbed of the token, plain or percent-encoded.
+
+Requires: stdlib
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from typing import Any, NamedTuple
+
+#: How long one API call may take; the endpoints answer in well under a second.
+TIMEOUT_S = 30.0
+#: The host every call goes to; the fake server in the tests replaces it.
+API_BASE = "https://graph.instagram.com"
+#: The Graph API version every path is pinned to.
+API_VERSION = "v27.0"
+#: The format of the expiry the auth verb stores and the doctor reads (UTC).
+EXPIRY_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+#: The replacement every occurrence of the token becomes in an error text.
+MASK = "***"
+#: The account types Instagram publishing accepts.
+PROFESSIONAL_TYPES = ("BUSINESS", "MEDIA_CREATOR")
+#: The fields the account read asks for.
+ME_FIELDS = "user_id,username,account_type"
+
+
+class InstagramError(RuntimeError):
+    """One refused Instagram call: Meta's status, code, subcode and message."""
+
+    def __init__(self, status: int, code: int | None, subcode: int | None, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.subcode = subcode
+
+
+class Renewal(NamedTuple):
+    """A renewed token and its expiry, as the auth verb stores them."""
+
+    access_token: str
+    expires_at: str
+
+
+def scrub(text: str, token: str) -> str:
+    """The text with every form of the token replaced by ``***``.
+
+    The plain token, its ``quote`` form and its ``quote_plus`` form are all
+    masked, longest first, so a percent-encoded copy never survives.
+    """
+    if not token:
+        return text
+    forms = {token, urllib.parse.quote(token, safe=""), urllib.parse.quote_plus(token)}
+    for form in sorted(forms, key=len, reverse=True):
+        text = text.replace(form, MASK)
+    return text
+
+
+def _error_fields(body: object) -> tuple[int | None, int | None, str] | None:
+    """Meta's ``error`` object as code, subcode and message, or None when absent."""
+    if not isinstance(body, dict) or not isinstance(body.get("error"), dict):
+        return None
+    error = body["error"]
+    code = error.get("code")
+    subcode = error.get("error_subcode")
+    message = error.get("message")
+    return (
+        code if isinstance(code, int) else None,
+        subcode if isinstance(subcode, int) else None,
+        str(message) if message else "the request was refused",
+    )
+
+
+def _meta_error(status: int, body: object, token: str) -> InstagramError:
+    """A refusal from Meta's JSON error envelope, scrubbed of the token."""
+    fields = _error_fields(body)
+    code, subcode, message = fields if fields is not None else (None, None, f"HTTP {status}")
+    text = scrub(f"Instagram error {code}: {message}", token)
+    return InstagramError(status, code, subcode, text)
+
+
+def _decode(raw: bytes) -> dict[str, Any]:
+    """The JSON object of a body; anything else is a bad response."""
+    try:
+        decoded = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
+        raise RuntimeError("Instagram request failed: bad response") from exc
+    if not isinstance(decoded, dict):
+        raise RuntimeError("Instagram request failed: bad response")
+    return decoded
+
+
+def _transport_error(exc: BaseException) -> RuntimeError:
+    """A network failure as a timeout or a connection failure, never the URL."""
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    kind = "timeout" if isinstance(reason, TimeoutError) else "connection"
+    return RuntimeError(f"Instagram request failed: {kind}")
+
+
+def _read_answer(request: urllib.request.Request, token: str) -> dict[str, Any]:
+    """Send one request and return its JSON object, or raise the scrubbed error."""
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            body: object = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError, http.client.HTTPException):
+            body = None
+        if _error_fields(body) is None:
+            raise RuntimeError("Instagram request failed: bad response") from None
+        raise _meta_error(exc.code, body, token) from None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        raise _transport_error(exc) from None
+    answer = _decode(raw)
+    if _error_fields(answer) is not None:
+        raise _meta_error(200, answer, token) from None
+    return answer
+
+
+def _request(
+    method: str,
+    path: str,
+    token: str,
+    query: dict[str, str] | None = None,
+    token_in_query: bool = False,
+) -> dict[str, Any]:
+    """One call to ``{API_BASE}/{API_VERSION}{path}``, the token as bearer or query."""
+    params = dict(query or {})
+    if token_in_query:
+        params["access_token"] = token
+    url = f"{API_BASE}/{API_VERSION}{path}"
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(url, method=method)
+    if not token_in_query:
+        request.add_header("Authorization", f"Bearer {token}")
+    return _read_answer(request, token)
+
+
+def format_expiry(moment: datetime) -> str:
+    """A moment as the stored expiry: UTC in ``%Y-%m-%dT%H:%M:%SZ``."""
+    return moment.astimezone(UTC).strftime(EXPIRY_FORMAT)
+
+
+def parse_expiry(text: str) -> datetime | None:
+    """The moment a stored expiry names, or None when it does not parse."""
+    try:
+        return datetime.strptime(text, EXPIRY_FORMAT).replace(tzinfo=UTC)
+    except (ValueError, TypeError):
+        return None
+
+
+def _expires_in(value: object) -> int | None:
+    """The lifetime in seconds Meta answers, or None when it is not a number."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return int(value)
+
+
+def refresh(token: str, now: datetime) -> Renewal:
+    """Renew the long-lived token; the expiry is ``now`` plus Meta's ``expires_in``."""
+    answer = _request(
+        "GET",
+        "/refresh_access_token",
+        token,
+        query={"grant_type": "ig_refresh_token"},
+        token_in_query=True,
+    )
+    new_token = answer.get("access_token")
+    lifetime = _expires_in(answer.get("expires_in"))
+    if not isinstance(new_token, str) or not new_token or lifetime is None:
+        raise ValueError("the refresh answer is incomplete")
+    expires_at = format_expiry(now + timedelta(seconds=lifetime))
+    return Renewal(access_token=new_token, expires_at=expires_at)
+
+
+def me(token: str) -> dict[str, Any]:
+    """The signed-in account's user id, username and account type."""
+    return _request("GET", "/me", token, query={"fields": ME_FIELDS})

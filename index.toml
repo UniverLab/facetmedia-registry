@@ -171,6 +171,10 @@ name = "vtracer"
 name = "charts"
 
 [[packages]]
+name = "instagram"
+experimental = true
+
+[[packages]]
 name = "video-ops"
 
 [[packages]]

@@ -1,0 +1,104 @@
+name = "instagram"
+version = "0.3.0"
+requires_facet = ">=0.1.0b5,<0.2"
+protocol = 1
+provider = "Meta Platforms · Instagram API with Instagram Login"
+tool_name = "Instagram"
+description = "Publishes one image to the lab's Instagram professional account with the lab's own Meta app and a long-lived access token; reels and carousels follow in a later release."
+facet = "publish"
+experimental = true
+
+[engine]
+type = "python-env"
+python = "3.12"
+
+[transport]
+type = "cli"
+entry = "runner.py"
+
+[requirements]
+gpu = false
+ram_gb = 1
+disk_gb = 0.2
+exclusive = false
+platforms = ["linux"]
+
+[[licenses]]
+subject = "Instagram Platform (Meta Platforms)"
+spdx = "LicenseRef-Meta-Platform-Terms"
+
+[[secrets]]
+name = "access-token"
+description = "The long-lived Instagram User access token generated for the account in the Meta App Dashboard"
+required = true
+obtain = "In the Meta App Dashboard open Instagram > API setup with Instagram login > Generate access tokens, then run facet secret set instagram access-token."
+link = "https://developers.facebook.com/apps"
+
+[[secrets]]
+name = "token-expires-at"
+description = "When the access token expires (UTC), stored by facet auth login instagram after it renews the token"
+required = true
+obtain = "Produced by facet auth login instagram, never typed by hand"
+produced_by = "auth"
+
+[[secrets]]
+name = "storage-endpoint"
+description = "The S3-compatible API address of the bucket that stages the media for Meta (https only)"
+required = true
+obtain = "Cloudflare R2 is the documented example: the account's R2 API endpoint, https://<account-id>.r2.cloudflarestorage.com. Run facet secret set instagram storage-endpoint."
+
+[[secrets]]
+name = "storage-bucket"
+description = "The name of the private bucket that holds the staged media for the hour Meta fetches it"
+required = true
+obtain = "Create a private bucket in the Cloudflare R2 dashboard, then run facet secret set instagram storage-bucket. Keep it private: the package never makes objects public."
+
+[[secrets]]
+name = "storage-region"
+description = "The signing region of the bucket's S3 API"
+required = true
+obtain = "Cloudflare R2 uses the region auto. Run facet secret set instagram storage-region."
+
+[[secrets]]
+name = "storage-access-key"
+description = "The access key ID of an S3 API token that can read, write and delete in the one staging bucket"
+required = true
+obtain = "In Cloudflare R2 create an API token (Manage API tokens) with read, write and delete permission on that one bucket only, then run facet secret set instagram storage-access-key."
+
+[[secrets]]
+name = "storage-secret-key"
+description = "The secret access key paired with the storage access key"
+required = true
+obtain = "Shown once with the access key in the Cloudflare R2 token dialog, with read, write and delete permission on that one bucket only; run facet secret set instagram storage-secret-key."
+
+[capabilities.post]
+summary = "Publish one image to the lab's Instagram professional account, with a preview before the OK."
+kind = "post"
+outward = true
+
+[capabilities.post.i18n.es]
+summary = "Publica una imagen, un reel o un carrusel en la cuenta profesional de Instagram de la persona, con vista previa y comprobación posterior."
+
+[capabilities.post.preview]
+viewer = "post"
+
+[capabilities.post.inputs.caption]
+type = "string"
+required = true
+description = "The caption of the post, sent with the media as the account's own text; at most 2200 characters and 30 hashtags."
+
+[capabilities.post.inputs.media]
+type = "array"
+required = true
+min_items = 1
+max_items = 20
+description = "The media the post carries, each resolved relative to the piece; an optional alt text describes each item."
+
+[capabilities.post.inputs.media.items.path]
+type = "path"
+required = true
+description = "One image file for the post, resolved relative to the piece."
+
+[capabilities.post.inputs.media.items.alt]
+type = "string"
+description = "Alt text that describes the image for people who cannot see it, at most 1000 characters; required for an image that is the only item."

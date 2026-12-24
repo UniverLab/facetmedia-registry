@@ -1,0 +1,9 @@
+# Publish one reel to the account's feed: a short vertical video.
+# Dry-run only: facet run reel.toml --dry-run sends nothing and touches no network.
+capability = "instagram.post"
+
+[inputs]
+caption = "Un vistazo al taller, desde el banco. #taller"
+
+[[inputs.media]]
+path = "reel.mp4"
