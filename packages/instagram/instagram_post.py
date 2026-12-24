@@ -68,6 +68,8 @@ QUOTA_FIELDS = "quota_usage,config"
 FINISHED = "FINISHED"
 #: The container statuses that end the run without a post.
 FAILED_STATUSES = ("ERROR", "EXPIRED")
+#: The longest of Meta's status text a refusal carries, in characters.
+DETAIL_LIMIT = 500
 #: The transport failures whose publish answer may have been lost.
 LOST_ANSWERS = ("Instagram request failed: timeout", "Instagram request failed: connection")
 #: The presigned-URL query values that must never reach an error text.
@@ -385,13 +387,25 @@ def _child_query(path: Path, url: str) -> dict[str, str]:
     return {"image_url": url, "is_carousel_item": "true"}
 
 
-def _status(token: str, container: str) -> str:
-    """The container's status code, or an empty text when Meta names none."""
+def _status(token: str, container: str) -> tuple[str, str]:
+    """The container's status code and Meta's status text; empty texts when Meta names none."""
     answer = instagram_client._request(
-        "GET", f"/{container}", token, query={"fields": "status_code"}
+        "GET", f"/{container}", token, query={"fields": "status_code,status"}
     )
     status = answer.get("status_code")
-    return status if isinstance(status, str) else ""
+    detail = answer.get("status")
+    return (
+        status if isinstance(status, str) else "",
+        detail if isinstance(detail, str) else "",
+    )
+
+
+def _failure(status: str, detail: str) -> ValueError:
+    """The refusal for a failed container: its code and Meta's own message, cut to a safe length."""
+    reason = f": {detail[:DETAIL_LIMIT]}" if detail else ""
+    return ValueError(
+        f"Instagram could not process the media: {status}{reason}; nothing was published"
+    )
 
 
 def _wait_finished(token: str, container: str) -> None:
@@ -405,13 +419,11 @@ def _wait_finished(token: str, container: str) -> None:
     for index in range(POLL_COUNT):
         if index:
             SLEEP(max(0.0, start + index * POLL_INTERVAL_S - CLOCK()))
-        status = _status(token, container)
+        status, detail = _status(token, container)
         if status == FINISHED:
             return
         if status in FAILED_STATUSES:
-            raise ValueError(
-                f"Instagram could not process the media: {status}; nothing was published"
-            )
+            raise _failure(status, detail)
     raise ValueError(NOT_PUBLISHED)
 
 
