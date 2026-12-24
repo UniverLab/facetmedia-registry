@@ -1,16 +1,18 @@
-"""The instagram package runner: sign-in renewal and the doctor, posting to follow.
+"""The instagram package runner: sign-in renewal, the doctor and a single-image post.
 
 The ``auth`` verb renews the stored long-lived access token in place through
 Meta's refresh endpoint and stores its new expiry beside it. ``doctor``
 checks the two secrets at ``quick`` and, at ``full``, the account type
-Instagram publishing needs. The posting verbs (``dry-run``, ``run``,
-``verify``, ``preview``) are declared here and refuse until the posting
-release lands.
+Instagram publishing needs. ``dry-run`` validates one image and its caption
+and sends nothing; ``run`` publishes that image and answers the receipt's
+``post`` object. ``verify`` answers the receipt's own state and its one media
+entry; ``preview`` refuses until its release lands.
 """
 
 from __future__ import annotations
 
 import sys
+import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import instagram_client
+import instagram_post
 from facet_runner_sdk import Request, Runner, secret
 from instagram_client import InstagramError
 
@@ -47,6 +50,12 @@ STORAGE_SECRETS = (
 UNAVAILABLE = "instagram posting is not available in this version"
 
 
+def _tool() -> dict[str, str]:
+    """The tool identity a receipt names: the manifest's tool name and version."""
+    manifest = tomllib.loads((Path(__file__).parent / "package.toml").read_text(encoding="utf-8"))
+    return {"name": str(manifest["tool_name"]), "version": str(manifest["version"])}
+
+
 def _check(name: str, ok: bool, detail: str, fix: str = "") -> dict[str, Any]:
     """One doctor check; every failure names what fixes it."""
     return {"name": name, "ok": ok, "detail": detail, "fix": "" if ok else fix}
@@ -61,10 +70,10 @@ def _stored(name: str) -> str | None:
 
 
 def _stored_check(name: str, fix: str) -> dict[str, Any]:
-    """A secret check: passes when stored, otherwise names the fix that stores it."""
+    """A secret check named as the bare secret; passes when stored, else names the fix."""
     if _stored(name) is None:
-        return _check(f"secret {name}", False, f"{name} is not stored", fix)
-    return _check(f"secret {name}", True, f"{name} is stored")
+        return _check(name, False, f"{name} is not stored", fix)
+    return _check(name, True, f"{name} is stored")
 
 
 def _expiry_check(text: str, now: datetime) -> dict[str, Any]:
@@ -148,13 +157,36 @@ def doctor(req: Request) -> dict[str, Any]:
     return {"checks": checks}
 
 
-def _posting_unavailable(req: Request) -> dict[str, Any]:
-    """The posting verbs refuse until the posting release lands."""
+@runner.verb("dry-run")
+def dry_run(req: Request) -> dict[str, Any]:
+    return instagram_post.dry_run_answer(req)
+
+
+@runner.verb("run")
+def run(req: Request) -> dict[str, Any]:
+    return {"tool": _tool(), "post": instagram_post.publish(req)}
+
+
+@runner.verb("verify")
+def verify(req: Request) -> dict[str, Any]:
+    """The read-back of this version: the receipt's own state and its one media entry.
+
+    Facet calls verify after every real send. The next version reads the media
+    back from Instagram; until then this answers what the receipt claims.
+    """
+    posts = req.post.get("posts")
+    if not isinstance(posts, list) or not posts or not isinstance(posts[0], dict):
+        raise ValueError("the receipt names no posts")
+    return {
+        "state": req.post.get("state"),
+        "media": [{"file": posts[0].get("id"), "alt": None}],
+    }
+
+
+@runner.verb("preview")
+def _preview(req: Request) -> dict[str, Any]:
+    """The preview refuses until its release lands."""
     raise ValueError(UNAVAILABLE)
-
-
-for _verb in ("dry-run", "run", "verify", "preview"):
-    runner.verb(_verb)(_posting_unavailable)
 
 
 runner.main()

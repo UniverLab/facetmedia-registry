@@ -7,6 +7,9 @@ real token, and nothing under ~/.facet.
 
 from __future__ import annotations
 
+import json
+import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from byok_e2e_support import facet, facet_env
@@ -17,7 +20,17 @@ from instagram_e2e_support import (
     make_registry,
     store_storage_secrets,
 )
-from instagram_fakes import fake_graph
+from instagram_fakes import FakeGraph, fake_graph, fake_s3
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE_PIECE = ROOT / "packages" / "instagram" / "examples" / "image.toml"
+EXAMPLE_IMAGE = ROOT / "packages" / "instagram" / "examples" / "banco.png"
+CAPABILITY = "instagram.post"
+EXIT_NEEDS_APPROVAL = 11
+PERMALINK = "https://www.instagram.com/p/E2E-PERMALINK/"
+CONTAINER = "E2E-CONTAINER"
+MEDIA = "E2E-MEDIA"
+USER_ID = "17"
 
 PACKAGE = "instagram"
 EXIT_OK = 0
@@ -27,15 +40,19 @@ REFRESH = "/v27.0/refresh_access_token"
 RENEWAL_LIFETIME_S = 5184000
 
 
-def _scratch(tmp_path: Path, fake_url: str) -> tuple[dict[str, str], Path]:
-    """The scratch home and env, with the package pulled from the test's copy."""
+def _scratch(tmp_path: Path, fake_url: str, *, storage: bool = True) -> tuple[dict[str, str], Path]:
+    """The scratch home and env, with the package pulled from the test's copy.
+
+    ``storage=False`` leaves every secret unset, as a dry run with no secrets needs.
+    """
     home = tmp_path / LONG_HOME
     home.mkdir(exist_ok=True)
     registry = make_registry(tmp_path, fake_url)
     env = facet_env(home, registry)
     pulled = facet(["pull", "--package", PACKAGE, "--yes"], env, tmp_path)
     assert pulled.returncode == EXIT_OK, pulled.stderr
-    store_storage_secrets(env, tmp_path)
+    if storage:
+        store_storage_secrets(env, tmp_path)
     return env, home
 
 
@@ -51,7 +68,7 @@ def test_pull_then_store_the_token_and_the_doctor_reads_it(tmp_path: Path) -> No
         assert stored.returncode == EXIT_OK, stored.stderr
         assert_token_absent(stored.stdout, stored.stderr)
         doctor = facet(["doctor", PACKAGE], env, tmp_path)
-        assert "secret access-token" in doctor.stdout
+        assert "access-token is stored" in doctor.stdout
         assert_token_absent(doctor.stdout, doctor.stderr)
 
 
@@ -108,3 +125,90 @@ def test_the_full_doctor_reads_the_account_type(tmp_path: Path) -> None:
         assert "account" in full.stdout
         assert "@facetlab (BUSINESS)" in full.stdout
         assert_token_absent(full.stdout, full.stderr)
+
+
+def _store_access(env: dict[str, str], tmp_path: Path) -> None:
+    """Store the access token and an expiry sixty days out, as the sign-in leaves them."""
+    stored = facet(
+        ["secret", "set", PACKAGE, "access-token"], env, tmp_path, stdin=FAKE_TOKEN + "\n"
+    )
+    assert stored.returncode == EXIT_OK, stored.stderr
+    expiry = (datetime.now(UTC) + timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    dated = facet(
+        ["secret", "set", PACKAGE, "token-expires-at"], env, tmp_path, stdin=expiry + "\n"
+    )
+    assert dated.returncode == EXIT_OK, dated.stderr
+
+
+def _piece(tmp_path: Path) -> Path:
+    """The example piece copied beside its image, so the relative path resolves."""
+    piece = tmp_path / "piece"
+    piece.mkdir()
+    shutil.copy2(EXAMPLE_IMAGE, piece / "banco.png")
+    shutil.copy2(EXAMPLE_PIECE, piece / "image.toml")
+    return piece / "image.toml"
+
+
+def _route_publish(graph: FakeGraph) -> None:
+    """The fake Graph's answers for a whole publish of a professional account."""
+    graph.route(
+        "GET",
+        "/v27.0/me",
+        {"user_id": USER_ID, "username": "facetlab", "account_type": "BUSINESS"},
+    )
+    graph.route(
+        "GET",
+        f"/v27.0/{USER_ID}/content_publishing_limit",
+        {"data": [{"quota_usage": 1, "config": {"quota_total": 50}}]},
+    )
+    graph.route("POST", f"/v27.0/{USER_ID}/media", {"id": CONTAINER})
+    graph.route("GET", f"/v27.0/{CONTAINER}", {"status_code": "FINISHED"})
+    graph.route("POST", f"/v27.0/{USER_ID}/media_publish", {"id": MEDIA})
+    graph.route("GET", f"/v27.0/{MEDIA}", {"permalink": PERMALINK})
+
+
+def test_the_dry_run_answers_one_post_with_no_secrets_at_all(tmp_path: Path) -> None:
+    with fake_graph() as graph:
+        env, _ = _scratch(tmp_path, graph.url, storage=False)
+        piece = _piece(tmp_path)
+        dry = facet(["--json", "run", CAPABILITY, str(piece), "--dry-run"], env, tmp_path)
+        assert dry.returncode == EXIT_OK, dry.stderr
+        assert "@not-read" in dry.stdout
+        assert "secret access-token is not set" in dry.stdout
+        assert "secret storage-endpoint is not set" in dry.stdout
+        assert graph.requests == []
+        assert_token_absent(dry.stdout, dry.stderr)
+
+
+def test_a_real_run_without_yes_is_refused_and_uploads_nothing(tmp_path: Path) -> None:
+    with fake_graph() as graph, fake_s3() as bucket:
+        _route_publish(graph)
+        env, _ = _scratch(tmp_path, graph.url)
+        _store_access(env, tmp_path)
+        store_storage_secrets(env, tmp_path, bucket.url)
+        refused = facet(["--json", "run", CAPABILITY, str(_piece(tmp_path))], env, tmp_path)
+        assert refused.returncode == EXIT_NEEDS_APPROVAL, refused.stderr
+        assert graph.requests == []
+        assert bucket.requests == []
+        assert_token_absent(refused.stdout, refused.stderr)
+
+
+def test_a_real_run_with_yes_publishes_and_writes_the_receipt_with_the_permalink(
+    tmp_path: Path,
+) -> None:
+    with fake_graph() as graph, fake_s3() as bucket:
+        _route_publish(graph)
+        env, _ = _scratch(tmp_path, graph.url)
+        _store_access(env, tmp_path)
+        store_storage_secrets(env, tmp_path, bucket.url)
+        ran = facet(["--json", "run", CAPABILITY, str(_piece(tmp_path)), "--yes"], env, tmp_path)
+        assert ran.returncode == EXIT_OK, ran.stderr
+        assert PERMALINK in ran.stdout
+        receipt_path = tmp_path / "piece" / "image.post.json"
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        assert receipt["state"] == "published"
+        assert receipt["posts"] == [{"id": MEDIA, "url": PERMALINK}]
+        assert graph.seen(f"/v27.0/{USER_ID}/media_publish")
+        assert bucket.objects == {}
+        assert_token_absent(ran.stdout, ran.stderr)
+        assert_token_absent(receipt_path.read_text(encoding="utf-8"), "")

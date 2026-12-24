@@ -121,10 +121,10 @@ def test_a_stored_pair_with_a_long_expiry_passes_the_quick_doctor(
     _store(env, access_token=TOKEN, token_expires_at=_future(30))
     checks = _checks()
     assert set(checks) == {
-        "secret access-token",
-        "secret token-expires-at",
+        "access-token",
+        "token-expires-at",
         "token expiry",
-        *(f"secret {name.replace('_', '-')}" for name in STORAGE_VALUES),
+        *(name.replace("_", "-") for name in STORAGE_VALUES),
     }
     assert all(check["ok"] for check in checks.values())
     assert all(check["fix"] == "" for check in checks.values())
@@ -132,8 +132,8 @@ def test_a_stored_pair_with_a_long_expiry_passes_the_quick_doctor(
 
 def test_missing_secrets_fail_with_the_fix_that_stores_them(env: pytest.MonkeyPatch) -> None:
     checks = _checks()
-    token = checks["secret access-token"]
-    expiry = checks["secret token-expires-at"]
+    token = checks["access-token"]
+    expiry = checks["token-expires-at"]
     assert token["ok"] is False
     assert token["fix"] == ACCESS_FIX
     assert expiry["ok"] is False
@@ -156,7 +156,7 @@ def test_a_missing_storage_secret_fails_with_its_own_fix(
 ) -> None:
     _store(env, access_token=TOKEN, token_expires_at=_future(30))
     env.delenv(f"FACET_SECRET_{name.upper().replace('-', '_')}")
-    check = _checks()[f"secret {name}"]
+    check = _checks()[name]
     assert check["ok"] is False
     assert check["fix"] == f"facet secret set instagram {name}"
 
@@ -171,7 +171,7 @@ def test_the_storage_checks_pass_when_all_five_are_stored(env: pytest.MonkeyPatc
         "storage-access-key",
         "storage-secret-key",
     ):
-        assert checks[f"secret {name}"]["ok"] is True
+        assert checks[name]["ok"] is True
 
 
 def test_an_expiry_nine_days_away_fails_and_names_the_sign_in(env: pytest.MonkeyPatch) -> None:
@@ -326,11 +326,27 @@ def test_a_network_failure_during_the_renewal_is_not_rewritten(
         RUNNER.auth(Request())
 
 
-@pytest.mark.parametrize("verb", ["dry-run", "run", "verify", "preview"])
+@pytest.mark.parametrize("verb", ["preview"])
 def test_the_posting_verbs_refuse_until_the_posting_release(verb: str) -> None:
     with pytest.raises(ValueError) as caught:
         RUNNER.runner.verbs[verb](Request())
     assert str(caught.value) == "instagram posting is not available in this version"
+
+
+def test_verify_answers_the_receipts_own_state_and_its_one_media_entry() -> None:
+    request = Request()
+    request.post = {"state": "published", "posts": [{"id": "17", "url": "https://x"}]}
+    assert RUNNER.runner.verbs["verify"](request) == {
+        "state": "published",
+        "media": [{"file": "17", "alt": None}],
+    }
+
+
+def test_verify_refuses_a_receipt_that_names_no_post() -> None:
+    request = Request()
+    request.post = {"state": "published", "posts": []}
+    with pytest.raises(ValueError, match="the receipt names no posts"):
+        RUNNER.runner.verbs["verify"](request)
 
 
 def test_the_runner_declares_the_auth_doctor_and_posting_verbs() -> None:

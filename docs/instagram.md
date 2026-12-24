@@ -1,6 +1,6 @@
 # instagram
 
-The `instagram` package publishes to an Instagram professional account through the Instagram API with Instagram Login. This release covers the sign-in and the checks; posting follows in a later release.
+The `instagram` package publishes one image to an Instagram professional account through the Instagram API with Instagram Login. It also covers the sign-in and the checks. Reels and carousels follow in a later release.
 
 ## Requirements
 
@@ -20,6 +20,12 @@ The `instagram` package publishes to an Instagram professional account through t
 | `storage-secret-key` | The secret key paired with it, stored with `facet secret set instagram storage-secret-key` |
 
 No secret value is printed, logged or recorded.
+
+## Posting one image
+
+`instagram.post` takes a `caption` (at most 2200 characters and 30 hashtags) and one `media` item: a `path` resolved from the piece and `alt` text of at most 1000 characters, required for the only image. This version posts exactly one image; reels and carousels are refused until a later release.
+
+`facet run <piece> --dry-run` validates the caption and converts the image to the JPEG Instagram will take, then shows the post without sending anything or calling Instagram. A real `facet run <piece>` asks for the OK first, reads the account and its publishing quota, stages the JPEG in the private bucket, waits for Meta to finish the container, deletes the staged object, publishes and reads the permalink back. The account must be a business or creator account with quota left; the receipt is `published` with the permalink, `processing` when the permalink is not readable yet, or `unknown` when Instagram's answer to the publish was lost — check the account in the Instagram app before sending again.
 
 ## Signing in and renewing
 

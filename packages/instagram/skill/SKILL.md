@@ -1,13 +1,15 @@
 ---
 name: instagram
-description: Publish to the lab's Instagram professional account through the Instagram API with Instagram Login; this release signs in, renews the token and runs the doctor.
+description: Publish one image to the lab's Instagram professional account through the Instagram API with Instagram Login; also signs in, renews the token and runs the doctor.
 ---
 # instagram
 
-The `instagram` package will publish to an Instagram professional (business or
-creator) account with the lab's own Meta app and keys. This release covers the
-sign-in only: the access token, its renewal with `facet auth login instagram`,
-and `facet doctor instagram`. Posting arrives in a later release.
+The `instagram` package publishes to an Instagram professional (business or
+creator) account with the lab's own Meta app and keys. It publishes one image and
+covers the sign-in: the access token, its renewal with `facet auth login instagram`,
+and `facet doctor instagram`. It also posts one image: `facet run instagram.post --dry-run`
+shows the post before the OK, and `facet run instagram.post` publishes it. Reels and carousels
+follow in a later release.
 
 ## When to use
 
@@ -19,12 +21,14 @@ cannot publish through the API.
 
 ## Pieces
 
-`instagram.post` is declared but not yet available: every verb answers
-`instagram posting is not available in this version`.
+`instagram.post` publishes one image with its caption and alt text. `dry-run`
+validates them and sends nothing; `run` publishes after the explicit OK and writes
+the receipt with the permalink, `processing` or `unknown`. `preview` is not
+available in this version.
 
 ## Authentication
 
-Store the two secrets:
+Store the sign-in secrets:
 
 - `access-token`: the long-lived Instagram User token generated in the Meta App
   Dashboard under Instagram > API setup with Instagram login > Generate access
@@ -32,13 +36,19 @@ Store the two secrets:
 - `token-expires-at`: produced by `facet auth login instagram`, which renews the
   access token in place. Never type it by hand.
 
+A real post also needs the private bucket that stages the JPEG for Meta:
+
+- `storage-endpoint`, `storage-bucket`, `storage-region`,
+  `storage-access-key`, `storage-secret-key`: store each with
+  `facet secret set instagram <name>`.
+
 No secret value is printed, logged or recorded.
 
 ## Judging the result
 
-`facet doctor instagram` passes when both secrets are stored and the token lasts
-more than ten days. `facet doctor instagram --full` also reads the account and
-passes only for a business or creator account.
+`facet doctor instagram` passes when the sign-in and storage secrets are stored
+and the token lasts more than ten days. `facet doctor instagram --full` also
+reads the account and passes only for a business or creator account.
 
 ## Pitfalls
 

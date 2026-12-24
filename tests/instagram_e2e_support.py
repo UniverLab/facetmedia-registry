@@ -62,9 +62,15 @@ def assert_token_absent(*texts: str) -> None:
         assert RENEWED_TOKEN not in text
 
 
-def store_storage_secrets(env: dict[str, str], tmp: Path) -> None:
-    """Store the five fake storage secrets with ``facet secret set``, as the person would."""
-    for name, value in STORAGE_SECRETS.items():
+def store_storage_secrets(env: dict[str, str], tmp: Path, endpoint: str | None = None) -> None:
+    """Store the five fake storage secrets with ``facet secret set``, as the person would.
+
+    ``endpoint`` replaces the dead loopback address with a fake bucket's URL.
+    """
+    values = dict(STORAGE_SECRETS)
+    if endpoint is not None:
+        values["storage-endpoint"] = endpoint
+    for name, value in values.items():
         stored = facet(["secret", "set", "instagram", name], env, tmp, stdin=value + "\n")
         if stored.returncode != 0:
             raise AssertionError(f"storing {name} failed: {stored.stderr}")

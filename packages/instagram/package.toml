@@ -1,10 +1,10 @@
 name = "instagram"
-version = "0.2.0"
+version = "0.3.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Instagram Login"
 tool_name = "Instagram"
-description = "Publishes to the lab's Instagram professional account with the lab's own Meta app and a long-lived access token; this release signs in and checks the token, posting follows."
+description = "Publishes one image to the lab's Instagram professional account with the lab's own Meta app and a long-lived access token; reels and carousels follow in a later release."
 facet = "publish"
 experimental = true
 
@@ -72,12 +72,12 @@ required = true
 obtain = "Shown once with the access key in the Cloudflare R2 token dialog, with read, write and delete permission on that one bucket only; run facet secret set instagram storage-secret-key."
 
 [capabilities.post]
-summary = "Publish to the lab's Instagram professional account; this version only signs in and checks the token."
+summary = "Publish one image to the lab's Instagram professional account, with a preview before the OK."
 kind = "post"
 outward = true
 
 [capabilities.post.i18n.es]
-summary = "Publica en la cuenta profesional de Instagram del laboratorio; esta versión solo inicia sesión y comprueba el token."
+summary = "Publica una imagen, un reel o un carrusel en la cuenta profesional de Instagram de la persona, con vista previa y comprobación posterior."
 
 [capabilities.post.preview]
 viewer = "post"
@@ -85,10 +85,13 @@ viewer = "post"
 [capabilities.post.inputs.caption]
 type = "string"
 required = true
-description = "The caption of the post, sent with the media as the account's own text."
+description = "The caption of the post, sent with the media as the account's own text; at most 2200 characters and 30 hashtags."
 
 [capabilities.post.inputs.media]
 type = "array"
+required = true
+min_items = 1
+max_items = 20
 description = "The media the post carries, each resolved relative to the piece; an optional alt text describes each item."
 
 [capabilities.post.inputs.media.items.path]
@@ -98,4 +101,4 @@ description = "One image file for the post, resolved relative to the piece."
 
 [capabilities.post.inputs.media.items.alt]
 type = "string"
-description = "Alt text that describes the image for people who cannot see it."
+description = "Alt text that describes the image for people who cannot see it, at most 1000 characters; required for an image that is the only item."
