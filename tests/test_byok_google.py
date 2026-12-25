@@ -29,7 +29,7 @@ from byok_google_support import (
 MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 CAPABILITY = MANIFEST["capabilities"]["generate"]
 INPUTS = CAPABILITY["inputs"]
-#: The per-image output cost read 2026-12-23: model -> size -> USD.
+#: The per-image output cost, dated 2026-12-24 in prices.toml: model -> size -> USD.
 PRICES: dict[str, dict[str, float]] = {
     "gemini-nano-banana-3": {"1K": 0.0336, "2K": 0.0504, "4K": 0.113, "8K": 0.3402},
     "gemini-nano-banana-2.1": {"1K": 0.0336, "2K": 0.0504, "4K": 0.113},
@@ -96,7 +96,7 @@ def _verify(tmp_path: Path, receipt: dict[str, Any], inputs: dict[str, Any] | No
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-google"
-    assert MANIFEST["version"] == "0.4.0"
+    assert MANIFEST["version"] == "0.6.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -161,7 +161,7 @@ def test_the_size_enum_covers_every_priced_size_and_defaults_to_1k() -> None:
 
 def test_the_prices_table_holds_the_dated_quotes() -> None:
     prices = tomllib.loads((PACKAGE / "prices.toml").read_text(encoding="utf-8"))
-    assert prices["price_date"] == "2026-12-23"
+    assert prices["price_date"] == "2026-12-24"
     assert prices["currency"] == "USD"
     assert prices["unit"] == "image"
     table = {model: dict(prices["models"][model]) for model in prices["models"]}
@@ -209,7 +209,7 @@ def test_dry_run_quotes_each_model_and_size(
     assert cost["size"] == size
     assert cost["amount"] == amount
     assert cost["basis"] == "estimate"
-    assert cost["price_date"] == "2026-12-23"
+    assert cost["price_date"] == "2026-12-24"
     assert cost["currency"] == "USD"
 
 
@@ -226,7 +226,7 @@ def test_dry_run_quote_equals_the_recorded_estimate(
     quote = out["quote"]
     assert quote["amount"] == amount == out["images"][0]["cost"]["amount"]
     assert quote["currency"] == "USD"
-    assert "2026-12-23" in quote["basis"]
+    assert "2026-12-24" in quote["basis"]
     assert "prices.toml" in quote["basis"]
     assert "no key or network" in quote["basis"]
 
@@ -334,8 +334,12 @@ def test_each_page_lists_the_models_the_dated_prices_and_the_watermark(text: Any
         assert model in body
     for price in ("0.0336", "0.3402", "0.151"):
         assert price in body
-    assert "2026-12-23" in body
     assert "SynthID" in body
+
+
+@pytest.mark.parametrize("text", [_skill, _readme])
+def test_the_skill_and_readme_date_the_prices_as_prices_toml_does(text: Any) -> None:
+    assert "2026-12-24" in text()
 
 
 def test_the_skill_states_pricing_and_the_key_handoff_and_never_handles_a_secret() -> None:

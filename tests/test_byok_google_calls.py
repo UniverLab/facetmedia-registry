@@ -47,6 +47,24 @@ GENERATE_SECONDS = 300
 CHECK_SECONDS = 30
 #: The receipt file the run saves beside the piece.
 IMAGE_FILE = "image-1.png"
+FREE_TIER = (
+    "The vendor reports that this model is not available on the free tier. "
+    "Billing options are at https://aistudio.google.com/rate-limit; or use another model."
+)
+DAILY_QUOTA = (
+    "The vendor reports that the daily quota for this model is used up. "
+    "It resets once a day. Billing options are at https://aistudio.google.com/rate-limit."
+)
+NO_CREDIT = (
+    "The vendor reports that your Google account has no credit left. "
+    "Add credit at https://aistudio.google.com/rate-limit and run again."
+)
+REFUSED_KEY = "Google refused the key. Renew it with `facet auth` and run again."
+OTHER_400 = "Google answered HTTP 400. No image was returned."
+
+
+def _wait(seconds: int) -> str:
+    return f"Google says there are too many requests. Wait {seconds} seconds and run again."
 
 
 @pytest.fixture
@@ -75,6 +93,11 @@ RUN_PROMPT = "A workbench vice, three-quarter view."
 def _run(tmp_path: Path, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
     given = inputs or {"prompt": RUN_PROMPT}
     return RUNNER.run(request_for(tmp_path, "run", given))
+
+
+def _run_inner(tmp_path: Path) -> dict[str, Any]:
+    """The run verb's body, where a 4xx refusal is raised as RunFailedError rather than exiting."""
+    return RUNNER._run(request_for(tmp_path, "run", {"prompt": RUN_PROMPT}))
 
 
 def _image(out: dict[str, Any]) -> dict[str, Any]:
@@ -109,7 +132,7 @@ def test_run_saves_the_image_and_answers_the_receipt(
     assert image["state"] == "generated"
     assert image["files"] == [IMAGE_FILE]
     assert image["cost"]["amount"] == PRICES["gemini-nano-banana-3"]["1K"]
-    assert out["tool"] == {"name": "BYOK Google", "version": "0.4.0"}
+    assert out["tool"] == {"name": "BYOK Google", "version": "0.6.0"}
 
 
 def test_run_splits_the_receipt_into_the_estimate_and_the_reported_usage(
@@ -276,10 +299,9 @@ def test_run_shows_the_providers_message_on_a_4xx_without_the_charge_warning(
     tmp_path: Path, wire: Wire, stored_key: str
 ) -> None:
     wire.reply = http_error(GENERATE_URL, 400, b'{"error": {"message": "Prompt is empty"}}')
-    with pytest.raises(
-        RUNNER.RunFailedError, match="Google answered HTTP 400: Prompt is empty"
-    ) as caught:
-        _run(tmp_path)
+    with pytest.raises(RUNNER.RunFailedError) as caught:
+        _run_inner(tmp_path)
+    assert str(caught.value) == OTHER_400 + " (vendor said: Prompt is empty)"
     assert MAY_BE_CHARGED not in str(caught.value)
 
 
@@ -289,7 +311,7 @@ def test_run_scrubs_the_key_from_a_providers_echoed_message(
     echo = json.dumps({"error": {"message": f"bad key {KEY} sent"}}).encode()
     wire.reply = http_error(GENERATE_URL, 400, echo)
     with pytest.raises(RUNNER.RunFailedError) as caught:
-        _run(tmp_path)
+        _run_inner(tmp_path)
     assert KEY not in str(caught.value)
     assert "[key removed]" in str(caught.value)
 
@@ -302,9 +324,146 @@ def test_run_cuts_a_long_providers_message_to_200_characters(
         GENERATE_URL, 400, json.dumps({"error": {"message": long_message}}).encode()
     )
     with pytest.raises(RUNNER.RunFailedError) as caught:
+        _run_inner(tmp_path)
+    shown = str(caught.value).removeprefix(OTHER_400 + " (vendor said: ")
+    assert shown == "x" * 200 + "...)"
+
+
+_REFUSALS = [
+    pytest.param(
+        429,
+        b'{"error": {"message": "quota limit: 0, model x"}}',
+        None,
+        FREE_TIER + " (vendor said: quota limit: 0, model x)",
+        id="429-free-tier",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"message": "Billing: PerDay quota hit"}}',
+        None,
+        DAILY_QUOTA + " (vendor said: Billing: PerDay quota hit)",
+        id="429-per-day-upper-case",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"message": "per day, limit: 0"}}',
+        None,
+        FREE_TIER + " (vendor said: per day, limit: 0)",
+        id="429-free-tier-beats-daily",
+    ),
+    pytest.param(
+        402,
+        b'{"error": {"message": "Payment needed"}}',
+        None,
+        NO_CREDIT + " (vendor said: Payment needed)",
+        id="402-no-credit",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"message": "Credits are depleted"}}',
+        None,
+        NO_CREDIT + " (vendor said: Credits are depleted)",
+        id="429-credits-depleted",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"message": "Slow down"}}',
+        "12",
+        _wait(12) + " (vendor said: Slow down)",
+        id="429-retry-12",
+    ),
+    pytest.param(429, b"<html>busy</html>", None, _wait(60), id="429-non-json"),
+    pytest.param(429, b"{}", " 007 ", _wait(7), id="429-retry-padded-leading-zeros"),
+    pytest.param(429, b"{}", "0", _wait(60), id="429-retry-zero"),
+    pytest.param(429, b"{}", "5000", _wait(60), id="429-retry-above-3600"),
+    pytest.param(429, b"{}", "Wed, 21 Oct 2026 07:28:00 GMT", _wait(60), id="429-retry-date"),
+    pytest.param(
+        401,
+        b'{"error": {"message": "API key not valid"}}',
+        None,
+        REFUSED_KEY + " (vendor said: API key not valid)",
+        id="401",
+    ),
+    pytest.param(403, b"{}", None, REFUSED_KEY, id="403"),
+    pytest.param(
+        400,
+        b'{"error": {"message": "Prompt is empty"}}',
+        None,
+        OTHER_400 + " (vendor said: Prompt is empty)",
+        id="400",
+    ),
+    pytest.param(404, b"{}", None, "Google answered HTTP 404. No image was returned.", id="404"),
+]
+
+
+def test_no_credit_and_wait_refusals_differ() -> None:
+    no_credit = RUNNER._refusal(429, b'{"error": {"message": "Credits are depleted"}}', None, KEY)
+    wait = RUNNER._refusal(429, b'{"error": {"message": "Slow down"}}', "12", KEY)
+    assert no_credit == NO_CREDIT + " (vendor said: Credits are depleted)"
+    assert wait == _wait(12) + " (vendor said: Slow down)"
+    assert no_credit != wait
+
+
+@pytest.mark.parametrize(("status", "body", "retry_after", "expected"), _REFUSALS)
+def test_a_4xx_refusal_says_what_happened_and_what_to_do(
+    tmp_path: Path,
+    wire: Wire,
+    stored_key: str,
+    status: int,
+    body: bytes,
+    retry_after: str | None,
+    expected: str,
+) -> None:
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    wire.reply = http_error(GENERATE_URL, status, body, headers)
+    with pytest.raises(RUNNER.RunFailedError) as caught:
+        _run_inner(tmp_path)
+    assert str(caught.value) == expected
+    assert caught.value.status == status
+    assert MAY_BE_CHARGED not in str(caught.value)
+    assert len(wire.requests) == 1
+
+
+def test_a_4xx_refusal_is_one_stderr_line_and_exit_1(
+    tmp_path: Path, wire: Wire, stored_key: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wire.reply = http_error(GENERATE_URL, 402, b"{}")
+    with pytest.raises(SystemExit) as exit_info:
         _run(tmp_path)
-    shown = str(caught.value).removeprefix("Google answered HTTP 400: ")
-    assert shown == "x" * 200 + "..."
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 1
+    assert captured.err == f"refused: {NO_CREDIT}\n"
+    assert captured.out == ""
+    assert "Traceback" not in captured.err
+
+
+def test_the_whole_refusal_line_is_masked_around_its_sentence() -> None:
+    line = RUNNER._refusal(
+        429,
+        json.dumps({"error": {"message": f"Credits are depleted {KEY[4:12]}"}}).encode(),
+        None,
+        KEY,
+    )
+    assert line.startswith(NO_CREDIT)
+    assert "***" in line
+    for start in range(len(KEY) - 5):
+        assert KEY[start : start + 6] not in line
+
+
+def test_a_4xx_line_never_shows_six_characters_of_the_key(
+    tmp_path: Path, wire: Wire, stored_key: str
+) -> None:
+    echo = f"bad {KEY} and part {KEY[8:20]} echoed"
+    wire.reply = http_error(
+        GENERATE_URL, 400, json.dumps({"error": {"message": echo}}).encode(), {"X-Echo": KEY}
+    )
+    with pytest.raises(RUNNER.RunFailedError) as caught:
+        _run_inner(tmp_path)
+    line = str(caught.value)
+    assert KEY not in line
+    assert "***" in line
+    for start in range(len(KEY) - 5):
+        assert KEY[start : start + 6] not in line
 
 
 @pytest.mark.parametrize(

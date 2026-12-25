@@ -1,9 +1,16 @@
 # The price table the runner's per-image cost estimate is read from.
 # Read 2026-12-23 from each model's page on ai.google.dev/gemini-api/docs/models.
 # Per-image output cost in USD, by model and image size.
-price_date = "2026-12-23"
+price_date = "2026-12-24"
 currency = "USD"
 unit = "image"
+
+# Input price per million tokens in USD, by model; each reference or edit image sent counts as 1,120 tokens.
+[input_per_million]
+"gemini-nano-banana-3" = 1.50
+"gemini-nano-banana-2.1" = 1.50
+"gemini-3.1-flash-image" = 0.50
+"gemini-3.1-flash-lite-image" = 0.25
 
 [models."gemini-nano-banana-3"]
 "1K" = 0.0336

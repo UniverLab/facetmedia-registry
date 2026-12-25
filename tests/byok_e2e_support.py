@@ -34,6 +34,8 @@ FAKE_PASSPHRASE = "fake-passphrase-for-tests"
 CALL_TIMEOUT = 600
 #: The address the fake provider listens on: loopback only.
 LOOPBACK = "127.0.0.1"
+#: The run of key characters a 4xx line may never show.
+KEY_WINDOW = 6
 #: A PNG signature and IHDR header of the given size, enough for every reader here.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -51,6 +53,7 @@ class Answer:
 
     status: int = 200
     body: bytes = b""
+    headers: dict[str, str] = field(default_factory=dict)
     seen: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -70,6 +73,8 @@ def fake_provider(answer: Answer) -> Iterator[str]:
             )
             self.send_response(answer.status)
             self.send_header("Content-Type", "application/json")
+            for name, value in answer.headers.items():
+                self.send_header(name, value)
             self.send_header("Content-Length", str(len(answer.body)))
             self.end_headers()
             self.wfile.write(answer.body)
@@ -87,8 +92,14 @@ def fake_provider(answer: Answer) -> Iterator[str]:
         server.server_close()
 
 
-def make_registry(tmp: Path, package: str, endpoint: str, new_endpoint: str) -> Path:
-    """A scratch registry holding one package whose ENDPOINT constant points at the fake."""
+def make_registry(
+    tmp: Path,
+    package: str,
+    endpoint: str,
+    new_endpoint: str,
+    edits: tuple[str, str] | None = None,
+) -> Path:
+    """A scratch registry whose ENDPOINT points at the fake; edits repoints EDITS_ENDPOINT too."""
     registry = tmp / "registry"
     registry.mkdir()
     for part in REGISTRY_PARTS:
@@ -107,7 +118,14 @@ def make_registry(tmp: Path, package: str, endpoint: str, new_endpoint: str) -> 
     old = f'ENDPOINT = "{endpoint}"'
     if text.count(old) != 1:
         raise AssertionError(f"the runner must hold {old} exactly once")
-    runner.write_text(text.replace(old, f'ENDPOINT = "{new_endpoint}"'), encoding="utf-8")
+    text = text.replace(old, f'ENDPOINT = "{new_endpoint}"')
+    if edits is not None:
+        old_edits, new_edits = edits
+        edits_line = f'EDITS_ENDPOINT = "{old_edits}"'
+        if text.count(edits_line) != 1:
+            raise AssertionError(f"the runner must hold {edits_line} exactly once")
+        text = text.replace(edits_line, f'EDITS_ENDPOINT = "{new_edits}"')
+    runner.write_text(text, encoding="utf-8")
     return registry
 
 
@@ -155,6 +173,15 @@ def install(env: Mapping[str, str], cwd: Path, package: str, key_name: str) -> N
     assert stored.returncode == 0, stored.stderr
 
 
+def files_outside(tmp: Path, *skip: Path) -> list[Path]:
+    """Every file the run left under ``tmp`` except the ones under the skipped folders."""
+    return [
+        path
+        for path in tmp.rglob("*")
+        if path.is_file() and not any(path.is_relative_to(folder) for folder in skip)
+    ]
+
+
 def write_piece(folder: Path, capability: str, inputs: Mapping[str, Any]) -> Path:
     """A piece TOML naming the capability and its inputs, as facet example writes them."""
     lines = [f'capability = "{capability}"', "", "[inputs]"]
@@ -169,3 +196,10 @@ def assert_key_absent(*texts: str) -> None:
     """The fake key appears in no output, log or saved file the run left behind."""
     for text in texts:
         assert FAKE_KEY not in text
+        assert_no_key_window(text)
+
+
+def assert_no_key_window(text: str) -> None:
+    """No run of six characters of the fake key appears in the text."""
+    for start in range(len(FAKE_KEY) - KEY_WINDOW + 1):
+        assert FAKE_KEY[start : start + KEY_WINDOW] not in text

@@ -33,6 +33,14 @@ from typing import Any, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from facet_runner_sdk import Request, Runner, secret
+from openai_controls import (
+    Controls,
+    image_quote,
+    png_size,
+    read_controls,
+    record,
+    token_usage,
+)
 
 runner = Runner()
 
@@ -49,8 +57,6 @@ DEFAULT_SIZE = SIZES[0]
 MIME_TYPE = "image/png"
 SEED = 0
 VERIFIER = "byok-openai"
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-PNG_HEADER_BYTES = 24
 #: The most stills one call renders.
 MAX_IMAGES = 4
 #: Where the key is read from: the secrets store, never the environment directly.
@@ -59,13 +65,18 @@ SECRET_NAME = "byok-openai-api-key"
 UNREAD_ACCOUNT = "(not set)"
 #: The vendor's generation endpoint; the key rides its Authorization header.
 ENDPOINT = "https://api.openai.com/v1/images/generations"
+#: The vendor's edit endpoint: the request goes here when reference images are sent.
+EDITS_ENDPOINT = "https://api.openai.com/v1/images/edits"
 #: The vendor's key check; a GET that bills nothing.
 MODELS_ENDPOINT = "https://api.openai.com/v1/models"
 #: The vendor statuses the runner tells apart.
 HTTP_OK = 200
+HTTP_BAD_REQUEST = 400
+HTTP_PAYMENT_REQUIRED = 402
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
 HTTP_RATE_LIMITED = 429
+HTTP_CLIENT_ERROR_MAX = 499
 HTTP_SERVER_ERROR = 500
 #: Seconds one generation may take before the call gives up.
 GENERATE_TIMEOUT = 300
@@ -86,13 +97,40 @@ RAW_FILE = "raw-answer.json"
 KEY_REMOVED = "[key removed]"
 #: The longest provider error message an error may quote, in characters.
 MESSAGE_LIMIT = 200
+#: A run of this many key characters is hidden in a 4xx line, as KEY_MASK.
+KEY_WINDOW = 6
+KEY_MASK = "***"
+#: The Retry-After seconds a refusal names: 60 when the header is absent or unusable.
+DEFAULT_RETRY_SECONDS = 60
+MAX_RETRY_SECONDS = 3600
+#: The 4xx sentences, verbatim; the first matching case of each vendor's list wins.
+OPENAI_NO_CREDIT = (
+    "The vendor reports that your OpenAI account has no credit left. "
+    "Add credit at https://platform.openai.com/settings/organization/billing/ and run again."
+)
+OPENAI_TOO_MANY = "OpenAI says there are too many requests. Wait {seconds} seconds and run again."
+OPENAI_REFUSED_KEY = "OpenAI refused the key. Renew it with `facet auth` and run again."
+OTHER_REFUSAL = "{provider} answered HTTP {code}. No image was returned."
 
 
 class RunFailedError(RuntimeError):
     """A failure of a paid call or its answer: the runner exits 1, facet reports runner_failed (9).
 
     A ValueError would exit 2 as invalid_input, which is wrong once money may have moved.
+    ``status`` is the HTTP status of a vendor refusal, or None; ``line`` is the message.
     """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.line = message
+
+
+class _Fields(NamedTuple):
+    """The error.code and error.message strings of a vendor refusal; empty when absent."""
+
+    code: str
+    message: str
 
 
 class _Plan(NamedTuple):
@@ -103,6 +141,7 @@ class _Plan(NamedTuple):
     quality: str
     size: str
     count: int
+    controls: Controls
 
 
 @lru_cache(maxsize=1)
@@ -173,14 +212,15 @@ def _prompt(inputs: Mapping[str, Any]) -> str:
     return prompt
 
 
-def _plan(inputs: Mapping[str, Any]) -> _Plan:
-    """The validated inputs; every refusal names what to fix."""
+def _plan(inputs: Mapping[str, Any], piece_dir: Path) -> _Plan:
+    """The validated inputs and controls; every refusal names what to fix, before any call."""
     return _Plan(
         _prompt(inputs),
         _model(inputs),
         _quality(inputs),
         _size(inputs),
         _count(inputs),
+        read_controls(inputs, piece_dir, _prices()),
     )
 
 
@@ -213,14 +253,13 @@ def _cost_of(plan: _Plan) -> dict[str, Any]:
 def _quote(plan: _Plan) -> dict[str, Any]:
     """The dry-run quote for every still asked: the estimate run stores per asset."""
     cost = _cost_of(plan)
-    return {
-        "amount": cost["amount"],
-        "currency": cost["currency"],
-        "basis": (
-            f"prices.toml, price date {_prices()['price_date']}; estimate for "
-            f"{plan.count} still(s), no key or network; input tokens are billed on top"
-        ),
-    }
+    basis = (
+        f"prices.toml, price date {_prices()['price_date']}; estimate for "
+        f"{plan.count} still(s), no key or network; input tokens are billed on top"
+    )
+    if plan.controls.references:
+        basis += "; " + image_quote(_prices())
+    return {"amount": cost["amount"], "currency": cost["currency"], "basis": basis}
 
 
 def _headers(key: str) -> dict[str, str]:
@@ -264,8 +303,84 @@ def _provider_message(raw: bytes, key: str) -> str:
     return scrubbed
 
 
-def _http_failure(exc: urllib.error.HTTPError, key: str) -> ValueError:
-    """The refusal for one HTTP error; a 5xx may still have been charged."""
+def _mask(text: str, key: str) -> str:
+    """The text with the key removed and every KEY_WINDOW-long run of it hidden as KEY_MASK."""
+    if not key:
+        return text
+    masked = text.replace(key, KEY_REMOVED)
+    for start in range(len(key) - KEY_WINDOW + 1):
+        masked = masked.replace(key[start : start + KEY_WINDOW], KEY_MASK)
+    return masked
+
+
+def _vendor_fields(raw: bytes) -> _Fields:
+    """The error.code and error.message strings; any field that is missing or not text is empty."""
+    try:
+        parsed = json.loads(raw.decode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        return _Fields("", "")
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if not isinstance(error, dict):
+        return _Fields("", "")
+    code = error.get("code")
+    message = error.get("message")
+    return _Fields(
+        code if isinstance(code, str) else "",
+        message if isinstance(message, str) else "",
+    )
+
+
+def _retry_seconds(value: str | None) -> int:
+    """The Retry-After seconds when it is digits from 1 to 3600, else the default."""
+    text = (value or "").strip()
+    if text.isascii() and text.isdigit() and 1 <= int(text) <= MAX_RETRY_SECONDS:
+        return int(text)
+    return DEFAULT_RETRY_SECONDS
+
+
+def _openai_sentence(status: int, fields: _Fields, retry: int) -> str:
+    """The OpenAI refusal sentence for the status and fields; the first matching case wins."""
+    code = fields.code.lower()
+    message = fields.message.lower()
+    if status == HTTP_PAYMENT_REQUIRED or (
+        status == HTTP_RATE_LIMITED and (code == "insufficient_quota" or "no credits" in message)
+    ):
+        return OPENAI_NO_CREDIT
+    if status == HTTP_RATE_LIMITED:
+        return OPENAI_TOO_MANY.format(seconds=retry)
+    if status in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+        return OPENAI_REFUSED_KEY
+    return OTHER_REFUSAL.format(provider=PROVIDER, code=status)
+
+
+def _one_line_message(message: str) -> str:
+    """The vendor's message on one line, cut at MESSAGE_LIMIT; empty when there is none."""
+    line = " ".join(message.split())
+    if len(line) > MESSAGE_LIMIT:
+        return line[:MESSAGE_LIMIT] + "..."
+    return line
+
+
+def _refusal(status: int, raw: bytes, retry_after: str | None, key: str) -> str:
+    """The one-line refusal for a 4xx: the fixed sentence, then the masked vendor message if any."""
+    fields = _vendor_fields(raw)
+    sentence = _openai_sentence(status, fields, _retry_seconds(retry_after))
+    message = _one_line_message(fields.message)
+    line = f"{sentence} (vendor said: {message})" if message else sentence
+    return _mask(line, key)
+
+
+def _retry_header(exc: urllib.error.HTTPError) -> str | None:
+    """The Retry-After header of a vendor refusal, or none when it has none."""
+    headers = exc.headers
+    return headers.get("Retry-After") if headers is not None else None
+
+
+def _http_failure(exc: urllib.error.HTTPError, key: str) -> RunFailedError:
+    """The refusal for one HTTP error; a 4xx says what to do, a 5xx may still have been charged."""
+    if HTTP_BAD_REQUEST <= exc.code <= HTTP_CLIENT_ERROR_MAX:
+        line = _refusal(exc.code, _error_bytes(exc), _retry_header(exc), key)
+        return RunFailedError(line, status=exc.code)
     message = _provider_message(_error_bytes(exc), key)
     text = f"the vendor answered HTTP {exc.code}"
     if message:
@@ -312,7 +427,7 @@ def _stored_key() -> str:
 
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    plan = _plan(dict(req.inputs), req.piece_dir)
     rendered = {
         "prompt": plan.prompt,
         "model": plan.model,
@@ -344,23 +459,12 @@ def _stills(payload: Any) -> list[bytes]:
             still = base64.b64decode(item["b64_json"], validate=True)
         except ValueError:
             raise ValueError(f"still {position} does not decode") from None
-        if _png_size(still) is None:
+        if png_size(still) is None:
             raise ValueError(f"still {position} is not a PNG")
         stills.append(still)
     if not stills:
         raise ValueError("the answer holds no stills")
     return stills
-
-
-def _png_size(data: bytes) -> tuple[int, int] | None:
-    """The width and height of a PNG from its IHDR header, or none when it is not one."""
-    if len(data) < PNG_HEADER_BYTES or not data.startswith(PNG_SIGNATURE):
-        return None
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
-    if width < 1 or height < 1:
-        return None
-    return width, height
 
 
 def _raw_file(piece_dir: Path, raw: bytes, key: str) -> Path:
@@ -399,8 +503,8 @@ def _usage(payload: Any) -> dict[str, Any] | None:
 
 
 def _asset(plan: _Plan, position: int, data: bytes, usage: dict[str, Any] | None) -> dict[str, Any]:
-    """The asset record of one saved still: measured size, its cost estimate, the usage."""
-    width, height = _png_size(data) or (0, 0)
+    """The asset record of one saved still: its size, cost estimate, usage and the controls used."""
+    width, height = png_size(data) or (0, 0)
     name = f"still-{position}"
     params: dict[str, Any] = {
         "provider": PROVIDER,
@@ -411,8 +515,12 @@ def _asset(plan: _Plan, position: int, data: bytes, usage: dict[str, Any] | None
         "cost": _cost(plan.model, plan.quality, plan.size, 1),
         "prompt": plan.prompt,
     }
+    params.update(record(plan.controls))
     if usage is not None:
         params["usage"] = usage
+        tokens = token_usage(usage)
+        if tokens:
+            params["token_usage"] = tokens
     return {
         "file": f"{name}.png",
         "name": name,
@@ -427,19 +535,59 @@ def _asset(plan: _Plan, position: int, data: bytes, usage: dict[str, Any] | None
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    """The paid generation; a 4xx refusal is one stderr line and exit 1, with no receipt."""
+    try:
+        return _run(req)
+    except RunFailedError as exc:
+        if exc.status is None or not HTTP_BAD_REQUEST <= exc.status <= HTTP_CLIENT_ERROR_MAX:
+            raise
+        print(f"refused: {exc.line}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+def _generation_body(plan: _Plan) -> dict[str, Any]:
+    """The generations body today's runner sends, key order included."""
+    return {
+        "model": plan.model,
+        "prompt": plan.prompt,
+        "n": plan.count,
+        "size": plan.size,
+        "quality": plan.quality,
+    }
+
+
+def _edit_body(plan: _Plan) -> dict[str, Any]:
+    """The edits body: the references in order, then the mask and background when set."""
+    body: dict[str, Any] = {
+        "model": plan.model,
+        "prompt": plan.prompt,
+        "quality": plan.quality,
+        "size": plan.size,
+        "n": plan.count,
+        "images": [{"image_url": image.url} for image in plan.controls.references],
+    }
+    if plan.controls.background is not None:
+        body["background"] = plan.controls.background
+    if plan.controls.mask is not None:
+        body["mask"] = {"image_url": plan.controls.mask.url}
+    return body
+
+
+def _endpoint_and_body(plan: _Plan) -> tuple[str, dict[str, Any]]:
+    """The endpoint and body the controls call for; no control keeps today's request exactly."""
+    if plan.controls.references:
+        return EDITS_ENDPOINT, _edit_body(plan)
+    body = _generation_body(plan)
+    if plan.controls.background is not None:
+        body["background"] = plan.controls.background
+    return ENDPOINT, body
+
+
+def _run(req: Request) -> dict[str, Any]:
+    plan = _plan(dict(req.inputs), req.piece_dir)
     key = _stored_key()
-    raw = _post_json(
-        ENDPOINT,
-        key,
-        {
-            "model": plan.model,
-            "prompt": plan.prompt,
-            "n": plan.count,
-            "size": plan.size,
-            "quality": plan.quality,
-        },
-    )
+    url, body = _endpoint_and_body(plan)
+    raw = _post_json(url, key, body)
     stills, payload = _answer_stills(req.piece_dir, raw, key)
     usage = _usage(payload)
     assets = []
@@ -460,7 +608,7 @@ def _verify_asset(path: Path) -> dict[str, Any]:
     """The still is a PNG at one of the sizes the vendor renders, above the declared minimum."""
     thresholds = _thresholds()
     try:
-        measured = _png_size(path.read_bytes())
+        measured = png_size(path.read_bytes())
     except OSError:
         measured = None
     metrics: dict[str, Any] = {"format": "PNG" if measured is not None else "unknown"}
@@ -505,7 +653,7 @@ def _record_prompt(path: Path) -> str:
 def _preview_data(path: Path) -> dict[str, Any]:
     """The image schema's fields, measured from the saved PNG itself."""
     data = path.read_bytes()
-    measured = _png_size(data)
+    measured = png_size(data)
     if measured is None:
         raise ValueError(f"{path.name} is not a PNG")
     width, height = measured

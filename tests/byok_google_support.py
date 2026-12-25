@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import email.message
 import importlib.util
 import io
 import json
@@ -21,7 +22,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "byok-google"
-KEY = "AIza-byok-google-KEY-12345-never-log"
+KEY = "AIzaQ7xw2Lm9RtV4bNz8KdHe3Yp6Ca1Gs5Uj0"
 SECRET_ENV = "FACET_SECRET_BYOK_GOOGLE_API_KEY"
 SECRET_NAME = "byok-google-api-key"
 GENERATE_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -169,5 +170,10 @@ def headers_of(request: Any) -> dict[str, str]:
     return {name.lower(): str(value) for name, value in request.header_items()}
 
 
-def http_error(url: str, code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
-    return urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(body))  # type: ignore[arg-type]
+def http_error(
+    url: str, code: int, body: bytes = b"{}", headers: dict[str, str] | None = None
+) -> urllib.error.HTTPError:
+    message = email.message.Message()
+    for name, value in (headers or {}).items():
+        message[name] = value
+    return urllib.error.HTTPError(url, code, "x", message, io.BytesIO(body))  # type: ignore[arg-type]

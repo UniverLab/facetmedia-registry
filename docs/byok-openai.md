@@ -5,7 +5,7 @@
 > everywhere.
 
 User-facing notes for the `byok-openai` package (`facet = "image"`,
-provider `OpenAI`, version `0.5.0`): `byok-openai.generate` renders
+provider `OpenAI`, version `0.7.0`): `byok-openai.generate` renders
 stills with a GPT Image model on your own OpenAI key. The paid tier is
 billed to your own OpenAI account, not to facet. This package never
 replaces `comfy.still` and is explicit per call, never a silent fallback.
@@ -43,6 +43,9 @@ per million tokens; input tokens are billed on top of the image cost.
 | `quality` | enum | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
 | `size` | enum | `1024x1024`, `1536x1024`, `1024x1536` | `1024x1024` |
 | `n` | integer | 1 to 4 | `1` |
+| `references` | array of `{path}` | 1 to 16 PNG, JPEG or WebP files | none: no edit |
+| `mask` | path | a PNG with alpha, the first reference's size; needs `references` | none |
+| `background` | enum | `auto`, `transparent`, `opaque` | none: the vendor's default |
 
 Example piece fragment:
 
@@ -56,6 +59,35 @@ quality = "medium"
 size = "1024x1024"
 n = 1
 ```
+
+## Reference images, mask and background
+
+Three optional controls ride on the same call. A piece that sets none of them
+sends the same request as before.
+
+- `references`: one to 16 reference images, each `{path = "..."}` resolved
+  beside the piece. Each file must be a PNG, JPEG or WebP; the runner reads its
+  signature, not its name. With references the call goes to OpenAI's edit
+  endpoint, with the images in the order given.
+- `mask`: a PNG with an alpha channel (RGBA or grey with alpha), the same
+  pixel width and height as the first reference. A mask needs references, and
+  a WebP first reference is refused because its size cannot be read here.
+- `background`: `auto`, `transparent` or `opaque`. `transparent` needs the PNG
+  the asset is. It works with or without references.
+
+Each image's `image_url` string, with its data prefix and base64, may be at most
+20,971,520 characters, which is about 15 MB of raw bytes per file; a larger file is refused.
+
+Every refusal happens before any network call, any spend and any key read, and
+names what to fix. The quote says that input images are billed on top at the
+image-input rate in `prices.toml`, and it does not estimate their tokens:
+OpenAI documents no token count per input image. A real run records the image,
+text and output token counts the response states, when it states them. The
+record keeps SHA-256 digests of the references and the mask, never their paths
+or bytes.
+
+Reference images and the mask leave this computer and go to OpenAI. Send only
+images you have the right to send.
 
 ## Cost
 
@@ -105,9 +137,14 @@ Every network call has a timeout: 300 seconds for a generation, 30
 seconds for the key check. A generation is attempted once. When the
 connection drops or times out after the request was sent, the error says
 the generation may still have been charged, and the package does not
-retry on its own. An OpenAI answer with HTTP 5xx says the same. Any other
-HTTP error shows OpenAI's own error message, cut to 200 characters with
-the key removed.
+retry on its own. An OpenAI answer with HTTP 5xx says the same. An HTTP 4xx
+refusal is one line on stderr, `refused: <what happened, and what to do>
+(vendor said: <OpenAI's message>)`, and exits 1: no image and no receipt.
+No credit (HTTP 402, or a 429 with `insufficient_quota` or a message that says no credits), too many requests
+(other 429, with the `Retry-After` seconds, 60 when absent), and a refused
+key (401 or 403) each say something different. The vendor message is cut to
+200 characters with the key removed, and no run of six characters of the key
+is shown.
 
 When OpenAI answers success but no still can be read from the answer, the
 package saves the raw answer as `raw-answer.json` beside the piece, with

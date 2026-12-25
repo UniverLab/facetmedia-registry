@@ -33,3 +33,37 @@ piece, with the key removed, and the error says the generation was
 probably charged.
 
 The prompt is kept in the record next to the image (`<file>.facet.json`, under `provenance.params`), not inside the file: each saved PNG holds exactly the bytes the vendor returned. The record next to the image lists the model that made it, so facet's publishing counts the image as AI-generated (see the backend-owned models section of facet's adding-a-package guide).
+
+## Reference images, mask and background
+
+Three optional controls ride on the same call. A piece that sets none of them
+sends the same request as before.
+
+- `references`: one to 16 reference images, each `{path = "..."}` resolved
+  beside the piece. Each file must be a PNG, JPEG or WebP; the runner reads its
+  signature, not its name. With references the call goes to OpenAI's edit
+  endpoint, with the images in the order given.
+- `mask`: a PNG with an alpha channel (RGBA or grey with alpha), the same
+  pixel width and height as the first reference. A mask needs references, and
+  a WebP first reference is refused because its size cannot be read here.
+- `background`: `auto`, `transparent` or `opaque`. `transparent` needs the PNG
+  the asset is. It works with or without references.
+
+Each image's `image_url` string, with its data prefix and base64, may be at most
+20,971,520 characters, which is about 15 MB of raw bytes per file; a larger file is refused.
+
+Every refusal happens before any network call, any spend and any key read, and
+names what to fix. The quote says that input images are billed on top at the
+image-input rate in `prices.toml`, and it does not estimate their tokens:
+OpenAI documents no token count per input image. A real run records the image,
+text and output token counts the response states, when it states them. The
+record keeps SHA-256 digests of the references and the mask, never their paths
+or bytes.
+
+Reference images and the mask leave this computer and go to OpenAI. Send only
+images you have the right to send.
+
+## Changelog
+
+- 0.7.0: optional reference images, a mask and a background for OpenAI images, with the input-image cost stated and not estimated.
+- 0.6.0: HTTP 4xx refusals say what happened and what to do, on one line.

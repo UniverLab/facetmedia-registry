@@ -31,6 +31,17 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from controls import (
+    TOKENS_PER_IMAGE,
+    Controls,
+    body_extras,
+    format_extras,
+    image_count,
+    parts,
+    png_size,
+    read_controls,
+    record,
+)
 from facet_runner_sdk import Request, Runner, secret
 
 runner = Runner()
@@ -59,15 +70,14 @@ IMAGE_FILE = "image-1.png"
 ASSET_NAME = "image-1"
 SEED = 0
 VERIFIER = "byok-google"
-#: The PNG signature and the bytes its IHDR header needs to read the size.
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-PNG_HEADER_BYTES = 24
 #: The vendor statuses the runner tells apart.
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
+HTTP_PAYMENT_REQUIRED = 402
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
 HTTP_RATE_LIMITED = 429
+HTTP_CLIENT_ERROR_MAX = 499
 HTTP_SERVER_ERROR = 500
 #: Seconds one generation may take before the call gives up.
 GENERATE_TIMEOUT = 300
@@ -88,21 +98,57 @@ RAW_FILE = "raw-answer.json"
 KEY_REMOVED = "[key removed]"
 #: The longest provider error message an error may quote, in characters.
 MESSAGE_LIMIT = 200
+#: A run of this many key characters is hidden in a 4xx line, as KEY_MASK.
+KEY_WINDOW = 6
+KEY_MASK = "***"
+#: The Retry-After seconds a refusal names: 60 when the header is absent or unusable.
+DEFAULT_RETRY_SECONDS = 60
+MAX_RETRY_SECONDS = 3600
+#: The 4xx sentences, verbatim; the first matching case of each vendor's list wins.
+GOOGLE_FREE_TIER = (
+    "The vendor reports that this model is not available on the free tier. "
+    "Billing options are at https://aistudio.google.com/rate-limit; or use another model."
+)
+GOOGLE_DAILY_QUOTA = (
+    "The vendor reports that the daily quota for this model is used up. "
+    "It resets once a day. Billing options are at https://aistudio.google.com/rate-limit."
+)
+GOOGLE_NO_CREDIT = (
+    "The vendor reports that your Google account has no credit left. "
+    "Add credit at https://aistudio.google.com/rate-limit and run again."
+)
+GOOGLE_TOO_MANY = "Google says there are too many requests. Wait {seconds} seconds and run again."
+GOOGLE_REFUSED_KEY = "Google refused the key. Renew it with `facet auth` and run again."
+OTHER_REFUSAL = "{provider} answered HTTP {code}. No image was returned."
 
 
 class RunFailedError(RuntimeError):
     """A failure of a paid call or its answer: the runner exits 1, facet reports runner_failed (9).
 
     A ValueError would exit 2 as invalid_input, which is wrong once money may have moved.
+    ``status`` is the HTTP status of a vendor refusal, or None; ``line`` is the message.
     """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.line = message
+
+
+class _Fields(NamedTuple):
+    """The error.code and error.message strings of a vendor refusal; empty when absent."""
+
+    code: str
+    message: str
 
 
 class _Plan(NamedTuple):
-    """The validated inputs one call needs: the prompt, the model and the size."""
+    """The validated inputs one call needs: the prompt, the model, the size and the controls."""
 
     prompt: str
     model: str
     size: str
+    controls: Controls
 
 
 @lru_cache(maxsize=1)
@@ -157,10 +203,11 @@ def _prompt(inputs: Mapping[str, Any]) -> str:
     return prompt
 
 
-def _plan(inputs: Mapping[str, Any]) -> _Plan:
+def _plan(inputs: Mapping[str, Any], piece_dir: Path) -> _Plan:
     """The validated inputs; every refusal names what to fix."""
     model = _model(inputs)
-    return _Plan(_prompt(inputs), model, _size(inputs, model))
+    controls = read_controls(inputs, piece_dir, model)
+    return _Plan(_prompt(inputs), model, _size(inputs, model), controls)
 
 
 def _price(model: str, size: str) -> float:
@@ -168,15 +215,21 @@ def _price(model: str, size: str) -> float:
     return float(_prices()["models"][model][size])
 
 
-def _cost(model: str, size: str) -> dict[str, Any]:
-    """The cost estimate of one image, from the price table and the inputs."""
+def _input_rate(model: str) -> float:
+    """The input price per million tokens of one model, from the price table."""
+    return float(_prices()["input_per_million"][model])
+
+
+def _cost(model: str, size: str, images: int = 0) -> dict[str, Any]:
+    """The cost estimate of one image and its input images, from the price table and the inputs."""
     prices = _prices()
+    amount = _price(model, size) + images * TOKENS_PER_IMAGE * _input_rate(model) / 1_000_000
     return {
         "model": model,
         "size": size,
         "units": 1,
         "unit": str(prices["unit"]),
-        "amount": round(_price(model, size), 6),
+        "amount": round(amount, 6),
         "currency": str(prices["currency"]),
         "basis": "estimate",
         "price_date": str(prices["price_date"]),
@@ -184,19 +237,27 @@ def _cost(model: str, size: str) -> dict[str, Any]:
 
 
 def _cost_of(plan: _Plan) -> dict[str, Any]:
-    """The cost estimate of one validated plan."""
-    return _cost(plan.model, plan.size)
+    """The cost estimate of one validated plan, its input images included."""
+    return _cost(plan.model, plan.size, image_count(plan.controls))
 
 
 def _quote(plan: _Plan) -> dict[str, Any]:
     """The dry-run quote: the same estimate run stores in each asset's params."""
+    prices = _prices()
+    if image_count(plan.controls):
+        basis = (
+            f"prices.toml, price date {prices['price_date']}; estimate; "
+            f"{TOKENS_PER_IMAGE:,} input tokens per image; "
+            "text input and thinking tokens are billed on top"
+        )
+    else:
+        basis = (
+            f"prices.toml, price date {prices['price_date']}; estimate per image, no key or network"
+        )
     return {
         "amount": _cost_of(plan)["amount"],
-        "currency": str(_prices()["currency"]),
-        "basis": (
-            f"prices.toml, price date {_prices()['price_date']}; "
-            "estimate per image, no key or network"
-        ),
+        "currency": str(prices["currency"]),
+        "basis": basis,
     }
 
 
@@ -210,11 +271,21 @@ def _headers(key: str) -> dict[str, str]:
 
 
 def _body(plan: _Plan) -> dict[str, Any]:
-    """The Interactions request: one text input and the image format it asks for."""
+    """The Interactions request: the text, then any images, and the image format it asks for.
+
+    With no control set the request is exactly the one this adapter always sent.
+    """
+    response_format: dict[str, Any] = {
+        "type": "image",
+        "mime_type": MIME_TYPE,
+        "image_size": plan.size,
+        **format_extras(plan.controls),
+    }
     return {
         "model": plan.model,
-        "input": [{"type": "text", "text": plan.prompt}],
-        "response_format": {"type": "image", "mime_type": MIME_TYPE, "image_size": plan.size},
+        "input": [{"type": "text", "text": plan.prompt}, *parts(plan.controls)],
+        "response_format": response_format,
+        **body_extras(plan.controls),
     }
 
 
@@ -254,8 +325,87 @@ def _provider_message(raw: bytes, key: str) -> str:
     return scrubbed
 
 
+def _mask(text: str, key: str) -> str:
+    """The text with the key removed and every KEY_WINDOW-long run of it hidden as KEY_MASK."""
+    if not key:
+        return text
+    masked = text.replace(key, KEY_REMOVED)
+    for start in range(len(key) - KEY_WINDOW + 1):
+        masked = masked.replace(key[start : start + KEY_WINDOW], KEY_MASK)
+    return masked
+
+
+def _vendor_fields(raw: bytes) -> _Fields:
+    """The error.code and error.message strings; any field that is missing or not text is empty."""
+    try:
+        parsed = json.loads(raw.decode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        return _Fields("", "")
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if not isinstance(error, dict):
+        return _Fields("", "")
+    code = error.get("code")
+    message = error.get("message")
+    return _Fields(
+        code if isinstance(code, str) else "",
+        message if isinstance(message, str) else "",
+    )
+
+
+def _retry_seconds(value: str | None) -> int:
+    """The Retry-After seconds when it is digits from 1 to 3600, else the default."""
+    text = (value or "").strip()
+    if text.isascii() and text.isdigit() and 1 <= int(text) <= MAX_RETRY_SECONDS:
+        return int(text)
+    return DEFAULT_RETRY_SECONDS
+
+
+def _google_sentence(status: int, fields: _Fields, retry: int) -> str:
+    """The Google refusal sentence for the status and fields; the first matching case wins."""
+    message = fields.message.lower()
+    if status == HTTP_RATE_LIMITED and "limit: 0" in message:
+        return GOOGLE_FREE_TIER
+    if status == HTTP_RATE_LIMITED and ("per day" in message or "perday" in message):
+        return GOOGLE_DAILY_QUOTA
+    if status == HTTP_PAYMENT_REQUIRED or (
+        status == HTTP_RATE_LIMITED and "credits are depleted" in message
+    ):
+        return GOOGLE_NO_CREDIT
+    if status == HTTP_RATE_LIMITED:
+        return GOOGLE_TOO_MANY.format(seconds=retry)
+    if status in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+        return GOOGLE_REFUSED_KEY
+    return OTHER_REFUSAL.format(provider=PROVIDER, code=status)
+
+
+def _one_line_message(message: str) -> str:
+    """The vendor's message on one line, cut at MESSAGE_LIMIT; empty when there is none."""
+    line = " ".join(message.split())
+    if len(line) > MESSAGE_LIMIT:
+        return line[:MESSAGE_LIMIT] + "..."
+    return line
+
+
+def _refusal(status: int, raw: bytes, retry_after: str | None, key: str) -> str:
+    """The one-line refusal for a 4xx: the fixed sentence, then the masked vendor message if any."""
+    fields = _vendor_fields(raw)
+    sentence = _google_sentence(status, fields, _retry_seconds(retry_after))
+    message = _one_line_message(fields.message)
+    line = f"{sentence} (vendor said: {message})" if message else sentence
+    return _mask(line, key)
+
+
+def _retry_header(exc: urllib.error.HTTPError) -> str | None:
+    """The Retry-After header of a vendor refusal, or none when it has none."""
+    headers = exc.headers
+    return headers.get("Retry-After") if headers is not None else None
+
+
 def _http_failure(exc: urllib.error.HTTPError, key: str) -> RunFailedError:
-    """The refusal for one HTTP error; a 5xx may still have been charged."""
+    """The refusal for one HTTP error; a 4xx says what to do, a 5xx may still have been charged."""
+    if HTTP_BAD_REQUEST <= exc.code <= HTTP_CLIENT_ERROR_MAX:
+        line = _refusal(exc.code, _error_bytes(exc), _retry_header(exc), key)
+        return RunFailedError(line, status=exc.code)
     message = _provider_message(_error_bytes(exc), key)
     text = f"Google answered HTTP {exc.code}"
     if message:
@@ -302,7 +452,7 @@ def _stored_key() -> str:
 
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    plan = _plan(dict(req.inputs), req.piece_dir)
     rendered = {
         "prompt": plan.prompt,
         "model": plan.model,
@@ -339,17 +489,6 @@ def _model_images(payload: Any) -> list[str]:
     return found
 
 
-def _png_size(data: bytes) -> tuple[int, int] | None:
-    """The width and height of a PNG from its IHDR header, or none when it is not one."""
-    if len(data) < PNG_HEADER_BYTES or not data.startswith(PNG_SIGNATURE):
-        return None
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
-    if width < 1 or height < 1:
-        return None
-    return width, height
-
-
 def _last_image(payload: Any) -> bytes:
     """The PNG bytes of the answer's last model image, refused when none decodes."""
     images = _model_images(payload)
@@ -359,7 +498,7 @@ def _last_image(payload: Any) -> bytes:
         image = base64.b64decode(images[-1], validate=True)
     except ValueError:
         raise ValueError("the image does not decode") from None
-    if _png_size(image) is None:
+    if png_size(image) is None:
         raise ValueError("the image is not a PNG")
     return image
 
@@ -401,7 +540,7 @@ def _usage(payload: Any) -> dict[str, Any] | None:
 
 def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, Any]:
     """The asset record of the saved image: measured size, the cost estimate, the usage."""
-    width, height = _png_size(data) or (0, 0)
+    width, height = png_size(data) or (0, 0)
     params: dict[str, Any] = {
         "provider": PROVIDER,
         "model": plan.model,
@@ -409,6 +548,7 @@ def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, 
         "state": "generated",
         "cost": _cost_of(plan),
         "prompt": plan.prompt,
+        **record(plan.controls),
     }
     if usage is not None:
         params["usage"] = usage
@@ -426,7 +566,18 @@ def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, 
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    """The paid generation; a 4xx refusal is one stderr line and exit 1, with no receipt."""
+    try:
+        return _run(req)
+    except RunFailedError as exc:
+        if exc.status is None or not HTTP_BAD_REQUEST <= exc.status <= HTTP_CLIENT_ERROR_MAX:
+            raise
+        print(f"refused: {exc.line}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+def _run(req: Request) -> dict[str, Any]:
+    plan = _plan(dict(req.inputs), req.piece_dir)
     key = _stored_key()
     raw = _post_json(ENDPOINT, key, _body(plan))
     image, payload = _answer_image(req.piece_dir, raw, key)
@@ -444,7 +595,7 @@ def _verify_asset(path: Path) -> dict[str, Any]:
     """The saved file re-opens as a PNG, and its shorter side meets the declared minimum."""
     thresholds = _thresholds()
     try:
-        size = _png_size(path.read_bytes())
+        size = png_size(path.read_bytes())
     except OSError:
         size = None
     metrics: dict[str, Any] = {"format": "PNG" if size is not None else "unknown"}
@@ -484,7 +635,7 @@ def _record_prompt(path: Path) -> str:
 def _preview_data(path: Path) -> dict[str, Any]:
     """The image schema's fields, measured from the saved PNG itself."""
     data = path.read_bytes()
-    measured = _png_size(data)
+    measured = png_size(data)
     if measured is None:
         raise ValueError(f"{path.name} is not a PNG")
     width, height = measured

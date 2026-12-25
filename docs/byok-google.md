@@ -5,7 +5,7 @@
 > everywhere.
 
 User-facing notes for the `byok-google` package (`facet = "image"`,
-provider `Google`, version `0.4.0`): `byok-google.generate` renders images
+provider `Google`, version `0.6.0`): `byok-google.generate` renders images
 with a Gemini image model on your own Google key. The paid tier is billed
 to your own Google account, not to facet. This package never replaces
 `comfy.still` and is explicit per call, never a silent fallback.
@@ -19,8 +19,8 @@ The adapter uses Python 3.12 stdlib HTTPS only (no vendor SDK), licensed
 
 ## Models and prices
 
-Prices are per image in USD, read 2026-12-23 from each model's page on
-ai.google.dev/gemini-api/docs/models and stored in
+Prices are per image in USD, with price date 2026-12-24, taken from each
+model's page on ai.google.dev/gemini-api/docs/models and stored in
 `packages/byok-google/prices.toml`.
 
 | Model | Default | Size | USD per image |
@@ -37,6 +37,11 @@ ai.google.dev/gemini-api/docs/models and stored in
 | `prompt` | string | the scene to render | — (required) |
 | `model` | enum | the four models above | `gemini-nano-banana-3` |
 | `size` | enum | `0.5K`, `1K`, `2K`, `4K`, `8K` | `1K` |
+| `references` | array of paths | 0 to 14 PNG or JPEG files, read by signature, resolved relative to the piece; 12 at most with `edit` | none (no reference sent) |
+| `aspect-ratio` | enum | per model, see Controls below | model default |
+| `background` | enum | `auto`, `transparent`, `opaque`; `gemini-nano-banana-3` only | model default |
+| `edit` | object | `base-image` and `mask`, both PNG paths of the same size; `gemini-nano-banana-3` only | none (no edit) |
+| `thinking-level` | enum | `minimal`, `medium`, `high`, per model, see Controls below | model default |
 
 A size the chosen model does not offer is refused before anything is sent:
 `gemini-3.1-flash-image` has no 8K, and `gemini-3.1-flash-lite-image`
@@ -53,11 +58,42 @@ model = "gemini-nano-banana-3"
 size = "1K"
 ```
 
+### Controls
+
+The five optional inputs above are all unset by default. A piece that sets
+none of them sends the same request as before and quotes the same amount.
+
+- `references`: sent after the prompt, in the order given. Up to 14 images
+  in total, counting references, base image and mask together.
+- `aspect-ratio`: `gemini-nano-banana-3`, `gemini-nano-banana-2.1` and
+  `gemini-3.1-flash-image` take 1:1, 1:4, 1:8, 2:3, 3:2, 3:4, 4:1, 4:3,
+  4:5, 5:4, 8:1, 9:16, 16:9, 21:9. `gemini-3.1-flash-lite-image` takes
+  1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9.
+- `background`: only `gemini-nano-banana-3`.
+- `edit`: only `gemini-nano-banana-3`. The base image needs at least 512
+  pixels on each side and no side ratio above 8:1. White mask pixels
+  (above 127) are the area the model may change. The base image and the
+  mask must be the same width and height.
+- `thinking-level`: `gemini-nano-banana-3` and `gemini-nano-banana-2.1`
+  take `minimal`, `medium`, `high`; `gemini-3.1-flash-image` and
+  `gemini-3.1-flash-lite-image` take `minimal` and `high`.
+
+Reference images, the base image and the mask leave the computer and go to
+Google, so send only images you have the right to send. Each image sent
+counts as 1,120 input tokens in the quote. A value the model does not
+support, a file that is not PNG or JPEG, or a limit exceeded is refused
+before anything is sent, and the refusal names the model and what it allows.
+The record keeps the SHA-256 of each image, never its path or bytes.
+
 ## Cost
 
 The cost is the per-image price for the model and size, from the price
 table `prices.toml` in the package. Read it there before you run: each
 image bills to your own Google account, and facet never sees the charge.
+With reference images or an edit, the estimate adds the input images at
+1,120 tokens each, priced per million input tokens from `prices.toml`; the
+quote then says that text input and thinking tokens are billed on top.
+With no images the estimate is the per-image price alone.
 The run records that price as an estimate (`basis = "estimate"`, with the
 price date); it is never labelled as provider-reported.
 
@@ -99,9 +135,14 @@ Every network call has a timeout: 300 seconds for a generation, 30
 seconds for the key check. A generation is attempted once. When the
 connection drops or times out after the request was sent, the error says
 the generation may still have been charged, and the package does not
-retry on its own. A Google answer with HTTP 5xx says the same. Any other
-HTTP error shows Google's own error message, cut to 200 characters with
-the key removed.
+retry on its own. A Google answer with HTTP 5xx says the same. An HTTP 4xx
+refusal is one line on stderr, `refused: <what happened, and what to do>
+(vendor said: <Google's message>)`, and exits 1: no image and no receipt.
+The cases are told apart: no free tier for the model, the daily quota used
+up, no credit, too many requests (other 429, with the `Retry-After` seconds,
+60 when absent), and a refused key (401 or 403). The vendor message is cut to
+200 characters with the key removed, and no run of six characters of the key
+is shown.
 
 When Google answers success but no image can be read from the answer, the
 package saves the raw answer as `raw-answer.json` beside the piece, with
@@ -118,6 +159,11 @@ and `height` measured from the file, and `format = "PNG"`) and `params`:
 from `prices.toml`, with its basis and price date), and `usage` as the
 response reports it, only when it reports any. The cost estimate and the
 provider usage are separate fields.
+
+The record also keeps the controls you used, and only those: `references`
+(the SHA-256 of each reference file, in order), `edit` (the SHA-256 of
+`base_image` and of `mask`), `aspect_ratio`, `background` and
+`thinking_level`. File paths and image bytes are never recorded.
 
 `verify` re-checks each asset: the file is still there, re-opens as a
 PNG, and its shorter side meets the manifest's `side_min` threshold.
