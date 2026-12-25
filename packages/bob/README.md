@@ -1,3 +1,5 @@
+Retired from the index: the pinned download answers 404. Not installable until a release exists at the pinned URL.
+
 # bob
 
 PBR path-traced stills and light animations from Sculta-Pipe scripts with the

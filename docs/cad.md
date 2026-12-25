@@ -128,15 +128,3 @@ The bundled demo `packages/cad/examples/extrude-demo.toml` extrudes the walls, d
 - The engine resolves through `SCULTA_EXE`, then `PATH`; `facet pull sculta` installs the pinned per-platform binary, and `doctor` probes `sculta --version`.
 
 The bundled demo `packages/sculta/examples/bracket.toml` exports the bracket plate drawn by `packages/sculta/examples/bracket.pipe`.
-
-## Bob renders (`bob.render`, experimental)
-
-`bob.render` turns a Sculta-Pipe script (`script`, a `.pipe` file) into `<name>.png` (PBR path-traced still, required) and `<name>.gif` or `<name>.y4m` (light animation, required), with `kind = "cad"` and `viewer = "cad"`. The pinned Bob 0.1.0 engine (pure CPU path-tracing, no GPU) renders the pipe twice per run; every run lints first and refuses to ship lint errors or zero solids.
-
-- Bob is experimental and Linux x86_64 only: the piece must pass `experimental = true` (no default), and any other platform is refused even then. Every error names the experimental status.
-- Inputs: `script` (path), `name` (`^[a-z0-9][a-z0-9-]*$`), `experimental` (boolean, required), `frames` (default 24, 1–240), `format` (`gif` | `y4m`, default `gif`). Units are millimetres.
-- `verify` re-runs lint plus the geometric `--json` checks with no Blender import, then checks each container's magic (PNG, GIF, YUV4MPEG2).
-- `preview` shapes the still into the `cad` preview document.
-- The engine resolves through `BOB_EXE`, then `PATH`; `facet pull bob` (experimental) installs the pinned Linux x86_64 binary, and `doctor` probes the opt-in flag, the platform and `bob --version`.
-
-The bundled demo `packages/bob/examples/anim.toml` renders the bracket plate drawn by `packages/bob/examples/still.pipe`.

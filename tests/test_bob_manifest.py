@@ -5,8 +5,8 @@ read the manifest as data and through ``load_registry``: facet ``cad`` with
 the ``cad`` viewer, CPU only, the MIT license record like every package,
 the still plus animation the runner writes, the one pinned Linux x86_64
 binary with its URL and SHA-256, the experimental opt-in input with no
-default, the Spanish summary every capability carries, and the index entry
-that makes the package loadable.
+default, the Spanish summary every capability carries, and the retirement:
+bob is absent from the index while its package folder still loads.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from facet_registry import facet_capability
+from facetmedia.registry import load_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "bob"
@@ -76,7 +76,7 @@ def test_the_single_linux_pin_has_url_and_sha256() -> None:
 
 
 def test_the_render_is_declared_with_the_cad_viewer() -> None:
-    assert facet_capability("bob.render").kind == "cad"
+    assert "bob" not in load_registry(ROOT).packages
     assert CAPABILITY["kind"] == "cad"
     assert CAPABILITY["preview"] == {"viewer": "cad"}
 
@@ -116,19 +116,17 @@ def test_the_capability_carries_a_spanish_summary() -> None:
 
 def test_the_index_carries_the_package() -> None:
     names = [entry["name"] for entry in INDEX["packages"]]
-    assert "bob" in names
+    assert "bob" not in names
     assert (PACKAGE / "package.toml").is_file()
 
 
-def test_the_root_readme_lists_bob_under_cad() -> None:
+def test_the_root_readme_lists_no_bob_row_under_cad() -> None:
     rows = [
         line
         for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
         if line.startswith("| cad | bob |")
     ]
-    assert len(rows) == 1
-    assert "experimental" in rows[0]
-    assert "Linux x86_64" in rows[0]
+    assert rows == []
 
 
 def test_the_skill_validates_in_the_core_format() -> None:
