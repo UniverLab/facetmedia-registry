@@ -238,7 +238,7 @@ def _http_error(
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.6.0"
+    assert MANIFEST["version"] == "0.7.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"

@@ -1,5 +1,5 @@
 name = "byok-openai"
-version = "0.6.0"
+version = "0.7.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "OpenAI"
@@ -89,6 +89,29 @@ default = 1
 min = 1
 max = 4
 description = "How many stills to render, at most four."
+
+[capabilities.generate.inputs.references]
+type = "array"
+required = false
+min_items = 1
+max_items = 16
+description = "Up to 16 reference images (PNG, JPEG or WebP), sent with the prompt in the given order and resolved relative to the piece; with references the request is an edit. Reference images leave the computer and go to OpenAI."
+
+[capabilities.generate.inputs.references.items.path]
+type = "path"
+required = true
+description = "A PNG, JPEG or WebP file; the runner reads its signature, not its extension."
+
+[capabilities.generate.inputs.mask]
+type = "path"
+required = false
+description = "A PNG with an alpha channel, the same size as the first reference; it needs references. The mask leaves the computer and goes to OpenAI."
+
+[capabilities.generate.inputs.background]
+type = "enum"
+values = ["auto", "transparent", "opaque"]
+required = false
+description = "The background of the still; transparent needs the PNG the asset is."
 
 [capabilities.generate.verify]
 thresholds = { side_min = 64.0 }

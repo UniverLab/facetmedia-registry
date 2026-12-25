@@ -92,8 +92,14 @@ def fake_provider(answer: Answer) -> Iterator[str]:
         server.server_close()
 
 
-def make_registry(tmp: Path, package: str, endpoint: str, new_endpoint: str) -> Path:
-    """A scratch registry holding one package whose ENDPOINT constant points at the fake."""
+def make_registry(
+    tmp: Path,
+    package: str,
+    endpoint: str,
+    new_endpoint: str,
+    edits: tuple[str, str] | None = None,
+) -> Path:
+    """A scratch registry whose ENDPOINT points at the fake; edits repoints EDITS_ENDPOINT too."""
     registry = tmp / "registry"
     registry.mkdir()
     for part in REGISTRY_PARTS:
@@ -112,7 +118,14 @@ def make_registry(tmp: Path, package: str, endpoint: str, new_endpoint: str) -> 
     old = f'ENDPOINT = "{endpoint}"'
     if text.count(old) != 1:
         raise AssertionError(f"the runner must hold {old} exactly once")
-    runner.write_text(text.replace(old, f'ENDPOINT = "{new_endpoint}"'), encoding="utf-8")
+    text = text.replace(old, f'ENDPOINT = "{new_endpoint}"')
+    if edits is not None:
+        old_edits, new_edits = edits
+        edits_line = f'EDITS_ENDPOINT = "{old_edits}"'
+        if text.count(edits_line) != 1:
+            raise AssertionError(f"the runner must hold {edits_line} exactly once")
+        text = text.replace(edits_line, f'EDITS_ENDPOINT = "{new_edits}"')
+    runner.write_text(text, encoding="utf-8")
     return registry
 
 

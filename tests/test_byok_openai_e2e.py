@@ -32,6 +32,8 @@ CAPABILITY = "byok-openai.generate"
 SECRET = "byok-openai-api-key"
 ENDPOINT = "https://api.openai.com/v1/images/generations"
 IMAGES_PATH = "/v1/images/generations"
+EDITS_ENDPOINT = "https://api.openai.com/v1/images/edits"
+EDITS_PATH = "/v1/images/edits"
 RAW_NAME = "raw-answer.json"
 IMAGE = "still-1.png"
 EXIT_OK = 0
@@ -202,6 +204,43 @@ def test_a_run_with_yes_prints_the_quote_and_records_the_selected_model(tmp_path
     assert record["provenance"]["models"] == [{"id": SELECTED["model"], "provider": "OpenAI"}]
     assert record["provenance"]["params"]["cost"]["amount"] == SELECTED_AMOUNT
     assert_key_absent(ran.stdout, ran.stderr, json.dumps(record))
+
+
+def test_references_reach_the_edits_path_of_the_provider_through_facet(tmp_path: Path) -> None:
+    answer = Answer(body=_answer_with_image())
+    with fake_provider(answer) as url:
+        home = tmp_path / LONG_HOME
+        home.mkdir(exist_ok=True)
+        registry = make_registry(
+            tmp_path,
+            PACKAGE,
+            ENDPOINT,
+            url + IMAGES_PATH,
+            edits=(EDITS_ENDPOINT, url + EDITS_PATH),
+        )
+        env = facet_env(home, registry)
+        pulled = facet(["pull", "--package", PACKAGE, "--yes"], env, tmp_path)
+        assert pulled.returncode == EXIT_OK, pulled.stderr
+        stored = facet(["secret", "set", PACKAGE, SECRET], env, tmp_path, stdin=FAKE_KEY + "\n")
+        assert stored.returncode == EXIT_OK, stored.stderr
+        folder = tmp_path / "piece"
+        folder.mkdir()
+        (folder / "ref.png").write_bytes(png_bytes(8, 8))
+        piece = folder / "talk.toml"
+        piece.write_text(
+            f'capability = "{CAPABILITY}"\n\n[inputs]\nprompt = "A vice."\nn = 1\n'
+            'references = [{path = "ref.png"}]\n',
+            encoding="utf-8",
+        )
+        out = tmp_path / "out"
+        ran = facet(
+            ["run", CAPABILITY, str(piece), "--out", str(out), "--yes"], env, tmp_path, stdin=""
+        )
+    assert ran.returncode == EXIT_OK, ran.stderr
+    assert [item["path"] for item in answer.seen] == [EDITS_PATH]
+    sent = json.loads(answer.seen[0]["body"])
+    assert sent["images"][0]["image_url"].startswith("data:image/png;base64,")
+    assert_key_absent(ran.stdout, ran.stderr, answer.seen[0]["body"])
 
 
 def test_a_second_run_into_the_same_folder_is_refused_before_the_provider(tmp_path: Path) -> None:

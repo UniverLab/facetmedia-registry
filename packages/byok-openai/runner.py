@@ -33,6 +33,14 @@ from typing import Any, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from facet_runner_sdk import Request, Runner, secret
+from openai_controls import (
+    Controls,
+    image_quote,
+    png_size,
+    read_controls,
+    record,
+    token_usage,
+)
 
 runner = Runner()
 
@@ -49,8 +57,6 @@ DEFAULT_SIZE = SIZES[0]
 MIME_TYPE = "image/png"
 SEED = 0
 VERIFIER = "byok-openai"
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-PNG_HEADER_BYTES = 24
 #: The most stills one call renders.
 MAX_IMAGES = 4
 #: Where the key is read from: the secrets store, never the environment directly.
@@ -59,6 +65,8 @@ SECRET_NAME = "byok-openai-api-key"
 UNREAD_ACCOUNT = "(not set)"
 #: The vendor's generation endpoint; the key rides its Authorization header.
 ENDPOINT = "https://api.openai.com/v1/images/generations"
+#: The vendor's edit endpoint: the request goes here when reference images are sent.
+EDITS_ENDPOINT = "https://api.openai.com/v1/images/edits"
 #: The vendor's key check; a GET that bills nothing.
 MODELS_ENDPOINT = "https://api.openai.com/v1/models"
 #: The vendor statuses the runner tells apart.
@@ -133,6 +141,7 @@ class _Plan(NamedTuple):
     quality: str
     size: str
     count: int
+    controls: Controls
 
 
 @lru_cache(maxsize=1)
@@ -203,14 +212,15 @@ def _prompt(inputs: Mapping[str, Any]) -> str:
     return prompt
 
 
-def _plan(inputs: Mapping[str, Any]) -> _Plan:
-    """The validated inputs; every refusal names what to fix."""
+def _plan(inputs: Mapping[str, Any], piece_dir: Path) -> _Plan:
+    """The validated inputs and controls; every refusal names what to fix, before any call."""
     return _Plan(
         _prompt(inputs),
         _model(inputs),
         _quality(inputs),
         _size(inputs),
         _count(inputs),
+        read_controls(inputs, piece_dir, _prices()),
     )
 
 
@@ -243,14 +253,13 @@ def _cost_of(plan: _Plan) -> dict[str, Any]:
 def _quote(plan: _Plan) -> dict[str, Any]:
     """The dry-run quote for every still asked: the estimate run stores per asset."""
     cost = _cost_of(plan)
-    return {
-        "amount": cost["amount"],
-        "currency": cost["currency"],
-        "basis": (
-            f"prices.toml, price date {_prices()['price_date']}; estimate for "
-            f"{plan.count} still(s), no key or network; input tokens are billed on top"
-        ),
-    }
+    basis = (
+        f"prices.toml, price date {_prices()['price_date']}; estimate for "
+        f"{plan.count} still(s), no key or network; input tokens are billed on top"
+    )
+    if plan.controls.references:
+        basis += "; " + image_quote(_prices())
+    return {"amount": cost["amount"], "currency": cost["currency"], "basis": basis}
 
 
 def _headers(key: str) -> dict[str, str]:
@@ -418,7 +427,7 @@ def _stored_key() -> str:
 
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    plan = _plan(dict(req.inputs), req.piece_dir)
     rendered = {
         "prompt": plan.prompt,
         "model": plan.model,
@@ -450,23 +459,12 @@ def _stills(payload: Any) -> list[bytes]:
             still = base64.b64decode(item["b64_json"], validate=True)
         except ValueError:
             raise ValueError(f"still {position} does not decode") from None
-        if _png_size(still) is None:
+        if png_size(still) is None:
             raise ValueError(f"still {position} is not a PNG")
         stills.append(still)
     if not stills:
         raise ValueError("the answer holds no stills")
     return stills
-
-
-def _png_size(data: bytes) -> tuple[int, int] | None:
-    """The width and height of a PNG from its IHDR header, or none when it is not one."""
-    if len(data) < PNG_HEADER_BYTES or not data.startswith(PNG_SIGNATURE):
-        return None
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
-    if width < 1 or height < 1:
-        return None
-    return width, height
 
 
 def _raw_file(piece_dir: Path, raw: bytes, key: str) -> Path:
@@ -505,8 +503,8 @@ def _usage(payload: Any) -> dict[str, Any] | None:
 
 
 def _asset(plan: _Plan, position: int, data: bytes, usage: dict[str, Any] | None) -> dict[str, Any]:
-    """The asset record of one saved still: measured size, its cost estimate, the usage."""
-    width, height = _png_size(data) or (0, 0)
+    """The asset record of one saved still: its size, cost estimate, usage and the controls used."""
+    width, height = png_size(data) or (0, 0)
     name = f"still-{position}"
     params: dict[str, Any] = {
         "provider": PROVIDER,
@@ -517,8 +515,12 @@ def _asset(plan: _Plan, position: int, data: bytes, usage: dict[str, Any] | None
         "cost": _cost(plan.model, plan.quality, plan.size, 1),
         "prompt": plan.prompt,
     }
+    params.update(record(plan.controls))
     if usage is not None:
         params["usage"] = usage
+        tokens = token_usage(usage)
+        if tokens:
+            params["token_usage"] = tokens
     return {
         "file": f"{name}.png",
         "name": name,
@@ -543,20 +545,49 @@ def run(req: Request) -> dict[str, Any]:
         raise SystemExit(1) from None
 
 
+def _generation_body(plan: _Plan) -> dict[str, Any]:
+    """The generations body today's runner sends, key order included."""
+    return {
+        "model": plan.model,
+        "prompt": plan.prompt,
+        "n": plan.count,
+        "size": plan.size,
+        "quality": plan.quality,
+    }
+
+
+def _edit_body(plan: _Plan) -> dict[str, Any]:
+    """The edits body: the references in order, then the mask and background when set."""
+    body: dict[str, Any] = {
+        "model": plan.model,
+        "prompt": plan.prompt,
+        "quality": plan.quality,
+        "size": plan.size,
+        "n": plan.count,
+        "images": [{"image_url": image.url} for image in plan.controls.references],
+    }
+    if plan.controls.background is not None:
+        body["background"] = plan.controls.background
+    if plan.controls.mask is not None:
+        body["mask"] = {"image_url": plan.controls.mask.url}
+    return body
+
+
+def _endpoint_and_body(plan: _Plan) -> tuple[str, dict[str, Any]]:
+    """The endpoint and body the controls call for; no control keeps today's request exactly."""
+    if plan.controls.references:
+        return EDITS_ENDPOINT, _edit_body(plan)
+    body = _generation_body(plan)
+    if plan.controls.background is not None:
+        body["background"] = plan.controls.background
+    return ENDPOINT, body
+
+
 def _run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    plan = _plan(dict(req.inputs), req.piece_dir)
     key = _stored_key()
-    raw = _post_json(
-        ENDPOINT,
-        key,
-        {
-            "model": plan.model,
-            "prompt": plan.prompt,
-            "n": plan.count,
-            "size": plan.size,
-            "quality": plan.quality,
-        },
-    )
+    url, body = _endpoint_and_body(plan)
+    raw = _post_json(url, key, body)
     stills, payload = _answer_stills(req.piece_dir, raw, key)
     usage = _usage(payload)
     assets = []
@@ -577,7 +608,7 @@ def _verify_asset(path: Path) -> dict[str, Any]:
     """The still is a PNG at one of the sizes the vendor renders, above the declared minimum."""
     thresholds = _thresholds()
     try:
-        measured = _png_size(path.read_bytes())
+        measured = png_size(path.read_bytes())
     except OSError:
         measured = None
     metrics: dict[str, Any] = {"format": "PNG" if measured is not None else "unknown"}
@@ -622,7 +653,7 @@ def _record_prompt(path: Path) -> str:
 def _preview_data(path: Path) -> dict[str, Any]:
     """The image schema's fields, measured from the saved PNG itself."""
     data = path.read_bytes()
-    measured = _png_size(data)
+    measured = png_size(data)
     if measured is None:
         raise ValueError(f"{path.name} is not a PNG")
     width, height = measured

@@ -43,6 +43,35 @@ n = 2
 of `1024x1024`, `1536x1024`, `1024x1536`. `n` renders one to four
 stills, saved beside the piece as `still-1.png` and on.
 
+## Reference images, mask and background
+
+Three optional controls ride on the same call. A piece that sets none of them
+sends the same request as before.
+
+- `references`: one to 16 reference images, each `{path = "..."}` resolved
+  beside the piece. Each file must be a PNG, JPEG or WebP; the runner reads its
+  signature, not its name. With references the call goes to OpenAI's edit
+  endpoint, with the images in the order given.
+- `mask`: a PNG with an alpha channel (RGBA or grey with alpha), the same
+  pixel width and height as the first reference. A mask needs references, and
+  a WebP first reference is refused because its size cannot be read here.
+- `background`: `auto`, `transparent` or `opaque`. `transparent` needs the PNG
+  the asset is. It works with or without references.
+
+Each image's `image_url` string, with its data prefix and base64, may be at most
+20,971,520 characters, which is about 15 MB of raw bytes per file; a larger file is refused.
+
+Every refusal happens before any network call, any spend and any key read, and
+names what to fix. The quote says that input images are billed on top at the
+image-input rate in `prices.toml`, and it does not estimate their tokens:
+OpenAI documents no token count per input image. A real run records the image,
+text and output token counts the response states, when it states them. The
+record keeps SHA-256 digests of the references and the mask, never their paths
+or bytes.
+
+Reference images and the mask leave this computer and go to OpenAI. Send only
+images you have the right to send.
+
 The bundled `examples/workbench.toml` is the same shape; copy it with
 `facet example byok-openai.generate` and run it through facet.
 
