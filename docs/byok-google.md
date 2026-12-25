@@ -90,6 +90,10 @@ The record keeps the SHA-256 of each image, never its path or bytes.
 The cost is the per-image price for the model and size, from the price
 table `prices.toml` in the package. Read it there before you run: each
 image bills to your own Google account, and facet never sees the charge.
+With reference images or an edit, the estimate adds the input images at
+1,120 tokens each, priced per million input tokens from `prices.toml`; the
+quote then says that text input and thinking tokens are billed on top.
+With no images the estimate is the per-image price alone.
 The run records that price as an estimate (`basis = "estimate"`, with the
 price date); it is never labelled as provider-reported.
 
@@ -155,6 +159,11 @@ and `height` measured from the file, and `format = "PNG"`) and `params`:
 from `prices.toml`, with its basis and price date), and `usage` as the
 response reports it, only when it reports any. The cost estimate and the
 provider usage are separate fields.
+
+The record also keeps the controls you used, and only those: `references`
+(the SHA-256 of each reference file, in order), `edit` (the SHA-256 of
+`base_image` and of `mask`), `aspect_ratio`, `background` and
+`thinking_level`. File paths and image bytes are never recorded.
 
 `verify` re-checks each asset: the file is still there, re-opens as a
 PNG, and its shorter side meets the manifest's `side_min` threshold.
