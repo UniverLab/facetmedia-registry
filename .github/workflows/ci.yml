@@ -121,3 +121,19 @@ jobs:
 
       - name: Check package versions
         run: uv run scripts/check-versions.py --base "origin/${{ github.base_ref }}"
+
+  # Fails when a download pinned by a listed package answers 404 or 410.
+  # setup-uv does not put python on PATH, so uv provides the 3.12 interpreter.
+  downloads:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Check pinned downloads
+        run: uv run --no-project --python 3.12 python scripts/check-downloads.py
