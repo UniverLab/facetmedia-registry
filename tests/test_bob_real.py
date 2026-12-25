@@ -59,7 +59,7 @@ def _call(verb: str, root: Path, inputs: dict[str, object], assets: list[Path] |
     env = {"PATH": os.environ.get("PATH", "")}
     if importlib.util.find_spec("facet_runner_sdk") is None:
         sdk = root / "sdk"
-        sdk.mkdir()
+        sdk.mkdir(exist_ok=True)
         (sdk / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
         env["PYTHONPATH"] = str(sdk)
     proc = subprocess.run(
