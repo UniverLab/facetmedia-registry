@@ -139,6 +139,6 @@ The bundled demo `packages/sculta/examples/bracket.toml` exports the bracket pla
 - The language reference is `bob spec` on the pinned binary.
 - `verify` re-checks the engine's geometry, the PNG (a fresh render of the same script gives the same bytes) and the animation's frame count (GIF graphic control blocks, or the Y4M frame size).
 - `preview` shapes the still into the `cad` preview document.
-- The engine is found only as the pinned download: `doctor` checks the platform, the model's SHA-256 and `bob 1.3` from `--version`, and at full depth one smoke render.
+- The engine is found only as the pinned download: `doctor` checks the platform, the model's SHA-256 and `bob 1.3` from `--version`, and at full depth one smoke render. A failed check names the fix `facet pull bob`.
 
 The bundled demo `packages/bob/examples/spin.toml` renders a turning steel plate from `packages/bob/examples/spin.pipe`; `packages/bob/examples/plate.pipe` is the still.
