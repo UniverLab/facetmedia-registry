@@ -5,7 +5,7 @@
 > everywhere.
 
 User-facing notes for the `byok-google` package (`facet = "image"`,
-provider `Google`, version `0.5.0`): `byok-google.generate` renders images
+provider `Google`, version `0.6.0`): `byok-google.generate` renders images
 with a Gemini image model on your own Google key. The paid tier is billed
 to your own Google account, not to facet. This package never replaces
 `comfy.still` and is explicit per call, never a silent fallback.
@@ -19,8 +19,8 @@ The adapter uses Python 3.12 stdlib HTTPS only (no vendor SDK), licensed
 
 ## Models and prices
 
-Prices are per image in USD, read 2026-12-23 from each model's page on
-ai.google.dev/gemini-api/docs/models and stored in
+Prices are per image in USD, with price date 2026-12-24, taken from each
+model's page on ai.google.dev/gemini-api/docs/models and stored in
 `packages/byok-google/prices.toml`.
 
 | Model | Default | Size | USD per image |
@@ -37,6 +37,11 @@ ai.google.dev/gemini-api/docs/models and stored in
 | `prompt` | string | the scene to render | — (required) |
 | `model` | enum | the four models above | `gemini-nano-banana-3` |
 | `size` | enum | `0.5K`, `1K`, `2K`, `4K`, `8K` | `1K` |
+| `references` | array of paths | 0 to 14 PNG or JPEG files, read by signature, resolved relative to the piece; 12 at most with `edit` | none (no reference sent) |
+| `aspect-ratio` | enum | per model, see Controls below | model default |
+| `background` | enum | `auto`, `transparent`, `opaque`; `gemini-nano-banana-3` only | model default |
+| `edit` | object | `base-image` and `mask`, both PNG paths of the same size; `gemini-nano-banana-3` only | none (no edit) |
+| `thinking-level` | enum | `minimal`, `medium`, `high`, per model, see Controls below | model default |
 
 A size the chosen model does not offer is refused before anything is sent:
 `gemini-3.1-flash-image` has no 8K, and `gemini-3.1-flash-lite-image`
@@ -52,6 +57,33 @@ prompt = "A workbench vice in cast aluminium, three-quarter view, soft daylight.
 model = "gemini-nano-banana-3"
 size = "1K"
 ```
+
+### Controls
+
+The five optional inputs above are all unset by default. A piece that sets
+none of them sends the same request as before and quotes the same amount.
+
+- `references`: sent after the prompt, in the order given. Up to 14 images
+  in total, counting references, base image and mask together.
+- `aspect-ratio`: `gemini-nano-banana-3`, `gemini-nano-banana-2.1` and
+  `gemini-3.1-flash-image` take 1:1, 1:4, 1:8, 2:3, 3:2, 3:4, 4:1, 4:3,
+  4:5, 5:4, 8:1, 9:16, 16:9, 21:9. `gemini-3.1-flash-lite-image` takes
+  1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9.
+- `background`: only `gemini-nano-banana-3`.
+- `edit`: only `gemini-nano-banana-3`. The base image needs at least 512
+  pixels on each side and no side ratio above 8:1. White mask pixels
+  (above 127) are the area the model may change. The base image and the
+  mask must be the same width and height.
+- `thinking-level`: `gemini-nano-banana-3` and `gemini-nano-banana-2.1`
+  take `minimal`, `medium`, `high`; `gemini-3.1-flash-image` and
+  `gemini-3.1-flash-lite-image` take `minimal` and `high`.
+
+Reference images, the base image and the mask leave the computer and go to
+Google, so send only images you have the right to send. Each image sent
+counts as 1,120 input tokens in the quote. A value the model does not
+support, a file that is not PNG or JPEG, or a limit exceeded is refused
+before anything is sent, and the refusal names the model and what it allows.
+The record keeps the SHA-256 of each image, never its path or bytes.
 
 ## Cost
 

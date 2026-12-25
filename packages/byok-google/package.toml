@@ -1,5 +1,5 @@
 name = "byok-google"
-version = "0.5.0"
+version = "0.6.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Google"
@@ -94,6 +94,52 @@ type = "enum"
 values = ["0.5K", "1K", "2K", "4K", "8K"]
 default = "1K"
 description = "The image size; each model offers only some sizes, and the quote follows the size."
+
+[capabilities.generate.inputs.references]
+type = "array"
+required = false
+default = []
+min_items = 0
+max_items = 14
+description = "Up to 14 reference images (PNG or JPEG), sent after the prompt in the given order and resolved relative to the piece; with edit set, at most 12. Every image counts as 1,120 input tokens in the quote."
+
+[capabilities.generate.inputs.references.items.path]
+type = "path"
+required = true
+description = "A PNG or JPEG file; the runner reads its signature, not its extension. Reference images leave the computer and go to Google."
+
+[capabilities.generate.inputs.aspect-ratio]
+type = "enum"
+values = ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"]
+required = false
+description = "The output aspect ratio. Each model allows only some values: gemini-3.1-flash-lite-image lacks 1:4, 1:8, 4:1 and 8:1. Unset keeps the model's default."
+
+[capabilities.generate.inputs.background]
+type = "enum"
+values = ["auto", "transparent", "opaque"]
+required = false
+description = "The background of the image. Only gemini-nano-banana-3 takes it."
+
+[capabilities.generate.inputs.edit]
+type = "object"
+required = false
+description = "Edit a base image inside a white mask (white pixels above 127 are editable). Only gemini-nano-banana-3 takes it; the base image and mask leave the computer and go to Google, so send only images you have the right to send. Base image and mask must be PNG files of the same width and height."
+
+[capabilities.generate.inputs.edit.fields.base-image]
+type = "path"
+required = true
+description = "The PNG base image, at least 512 pixels on each side and no side ratio above 8:1."
+
+[capabilities.generate.inputs.edit.fields.mask]
+type = "path"
+required = true
+description = "The PNG mask of the same width and height as the base image."
+
+[capabilities.generate.inputs.thinking-level]
+type = "enum"
+values = ["minimal", "medium", "high"]
+required = false
+description = "How much the model thinks before it draws. gemini-nano-banana-3 and gemini-nano-banana-2.1 take minimal, medium and high; gemini-3.1-flash-image and gemini-3.1-flash-lite-image take minimal and high."
 
 [capabilities.generate.verify]
 thresholds = { side_min = 64.0 }

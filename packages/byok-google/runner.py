@@ -31,6 +31,17 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from controls import (
+    TOKENS_PER_IMAGE,
+    Controls,
+    body_extras,
+    format_extras,
+    image_count,
+    parts,
+    png_size,
+    read_controls,
+    record,
+)
 from facet_runner_sdk import Request, Runner, secret
 
 runner = Runner()
@@ -59,9 +70,6 @@ IMAGE_FILE = "image-1.png"
 ASSET_NAME = "image-1"
 SEED = 0
 VERIFIER = "byok-google"
-#: The PNG signature and the bytes its IHDR header needs to read the size.
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-PNG_HEADER_BYTES = 24
 #: The vendor statuses the runner tells apart.
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
@@ -135,11 +143,12 @@ class _Fields(NamedTuple):
 
 
 class _Plan(NamedTuple):
-    """The validated inputs one call needs: the prompt, the model and the size."""
+    """The validated inputs one call needs: the prompt, the model, the size and the controls."""
 
     prompt: str
     model: str
     size: str
+    controls: Controls
 
 
 @lru_cache(maxsize=1)
@@ -194,10 +203,11 @@ def _prompt(inputs: Mapping[str, Any]) -> str:
     return prompt
 
 
-def _plan(inputs: Mapping[str, Any]) -> _Plan:
+def _plan(inputs: Mapping[str, Any], piece_dir: Path) -> _Plan:
     """The validated inputs; every refusal names what to fix."""
     model = _model(inputs)
-    return _Plan(_prompt(inputs), model, _size(inputs, model))
+    controls = read_controls(inputs, piece_dir, model)
+    return _Plan(_prompt(inputs), model, _size(inputs, model), controls)
 
 
 def _price(model: str, size: str) -> float:
@@ -205,15 +215,21 @@ def _price(model: str, size: str) -> float:
     return float(_prices()["models"][model][size])
 
 
-def _cost(model: str, size: str) -> dict[str, Any]:
-    """The cost estimate of one image, from the price table and the inputs."""
+def _input_rate(model: str) -> float:
+    """The input price per million tokens of one model, from the price table."""
+    return float(_prices()["input_per_million"][model])
+
+
+def _cost(model: str, size: str, images: int = 0) -> dict[str, Any]:
+    """The cost estimate of one image and its input images, from the price table and the inputs."""
     prices = _prices()
+    amount = _price(model, size) + images * TOKENS_PER_IMAGE * _input_rate(model) / 1_000_000
     return {
         "model": model,
         "size": size,
         "units": 1,
         "unit": str(prices["unit"]),
-        "amount": round(_price(model, size), 6),
+        "amount": round(amount, 6),
         "currency": str(prices["currency"]),
         "basis": "estimate",
         "price_date": str(prices["price_date"]),
@@ -221,19 +237,27 @@ def _cost(model: str, size: str) -> dict[str, Any]:
 
 
 def _cost_of(plan: _Plan) -> dict[str, Any]:
-    """The cost estimate of one validated plan."""
-    return _cost(plan.model, plan.size)
+    """The cost estimate of one validated plan, its input images included."""
+    return _cost(plan.model, plan.size, image_count(plan.controls))
 
 
 def _quote(plan: _Plan) -> dict[str, Any]:
     """The dry-run quote: the same estimate run stores in each asset's params."""
+    prices = _prices()
+    if image_count(plan.controls):
+        basis = (
+            f"prices.toml, price date {prices['price_date']}; estimate; "
+            f"{TOKENS_PER_IMAGE:,} input tokens per image; "
+            "text input and thinking tokens are billed on top"
+        )
+    else:
+        basis = (
+            f"prices.toml, price date {prices['price_date']}; estimate per image, no key or network"
+        )
     return {
         "amount": _cost_of(plan)["amount"],
-        "currency": str(_prices()["currency"]),
-        "basis": (
-            f"prices.toml, price date {_prices()['price_date']}; "
-            "estimate per image, no key or network"
-        ),
+        "currency": str(prices["currency"]),
+        "basis": basis,
     }
 
 
@@ -247,11 +271,21 @@ def _headers(key: str) -> dict[str, str]:
 
 
 def _body(plan: _Plan) -> dict[str, Any]:
-    """The Interactions request: one text input and the image format it asks for."""
+    """The Interactions request: the text, then any images, and the image format it asks for.
+
+    With no control set the request is exactly the one this adapter always sent.
+    """
+    response_format: dict[str, Any] = {
+        "type": "image",
+        "mime_type": MIME_TYPE,
+        "image_size": plan.size,
+        **format_extras(plan.controls),
+    }
     return {
         "model": plan.model,
-        "input": [{"type": "text", "text": plan.prompt}],
-        "response_format": {"type": "image", "mime_type": MIME_TYPE, "image_size": plan.size},
+        "input": [{"type": "text", "text": plan.prompt}, *parts(plan.controls)],
+        "response_format": response_format,
+        **body_extras(plan.controls),
     }
 
 
@@ -418,7 +452,7 @@ def _stored_key() -> str:
 
 @runner.verb("dry-run")
 def dry_run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    plan = _plan(dict(req.inputs), req.piece_dir)
     rendered = {
         "prompt": plan.prompt,
         "model": plan.model,
@@ -455,17 +489,6 @@ def _model_images(payload: Any) -> list[str]:
     return found
 
 
-def _png_size(data: bytes) -> tuple[int, int] | None:
-    """The width and height of a PNG from its IHDR header, or none when it is not one."""
-    if len(data) < PNG_HEADER_BYTES or not data.startswith(PNG_SIGNATURE):
-        return None
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
-    if width < 1 or height < 1:
-        return None
-    return width, height
-
-
 def _last_image(payload: Any) -> bytes:
     """The PNG bytes of the answer's last model image, refused when none decodes."""
     images = _model_images(payload)
@@ -475,7 +498,7 @@ def _last_image(payload: Any) -> bytes:
         image = base64.b64decode(images[-1], validate=True)
     except ValueError:
         raise ValueError("the image does not decode") from None
-    if _png_size(image) is None:
+    if png_size(image) is None:
         raise ValueError("the image is not a PNG")
     return image
 
@@ -517,7 +540,7 @@ def _usage(payload: Any) -> dict[str, Any] | None:
 
 def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, Any]:
     """The asset record of the saved image: measured size, the cost estimate, the usage."""
-    width, height = _png_size(data) or (0, 0)
+    width, height = png_size(data) or (0, 0)
     params: dict[str, Any] = {
         "provider": PROVIDER,
         "model": plan.model,
@@ -525,6 +548,7 @@ def _asset(plan: _Plan, data: bytes, usage: dict[str, Any] | None) -> dict[str, 
         "state": "generated",
         "cost": _cost_of(plan),
         "prompt": plan.prompt,
+        **record(plan.controls),
     }
     if usage is not None:
         params["usage"] = usage
@@ -553,7 +577,7 @@ def run(req: Request) -> dict[str, Any]:
 
 
 def _run(req: Request) -> dict[str, Any]:
-    plan = _plan(dict(req.inputs))
+    plan = _plan(dict(req.inputs), req.piece_dir)
     key = _stored_key()
     raw = _post_json(ENDPOINT, key, _body(plan))
     image, payload = _answer_image(req.piece_dir, raw, key)
@@ -571,7 +595,7 @@ def _verify_asset(path: Path) -> dict[str, Any]:
     """The saved file re-opens as a PNG, and its shorter side meets the declared minimum."""
     thresholds = _thresholds()
     try:
-        size = _png_size(path.read_bytes())
+        size = png_size(path.read_bytes())
     except OSError:
         size = None
     metrics: dict[str, Any] = {"format": "PNG" if size is not None else "unknown"}
@@ -611,7 +635,7 @@ def _record_prompt(path: Path) -> str:
 def _preview_data(path: Path) -> dict[str, Any]:
     """The image schema's fields, measured from the saved PNG itself."""
     data = path.read_bytes()
-    measured = _png_size(data)
+    measured = png_size(data)
     if measured is None:
         raise ValueError(f"{path.name} is not a PNG")
     width, height = measured
