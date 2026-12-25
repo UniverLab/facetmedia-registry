@@ -144,3 +144,11 @@ core at `FACETMEDIA_REF`), per package `uv lock --check` and `pip-audit` on
 its locked set, and the lab quality gate
 ([UniverLab/workflows](https://github.com/UniverLab/workflows)). A pull
 request must be green before it merges.
+
+## Checking pinned downloads
+
+`scripts/check-downloads.py` requests every URL pinned in a package listed in
+`index.toml` and fails on a 404 or 410. Run it from the repository root with
+`uv run --no-project --python 3.12 python scripts/check-downloads.py` (add
+`--root DIR` to check another registry tree). A 404 or 410 means the file is
+gone: re-pin the package to a live URL or drop the package.
