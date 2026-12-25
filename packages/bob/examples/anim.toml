@@ -1,8 +1,0 @@
-capability = "bob.render"
-
-[inputs]
-script = "still.pipe"
-name = "still"
-experimental = true
-frames = 24
-format = "gif"

@@ -1,0 +1,8 @@
+capability = "bob.render"
+
+[inputs]
+script = "spin.pipe"
+name = "spin"
+frames = 12
+fps = 12
+format = "gif"

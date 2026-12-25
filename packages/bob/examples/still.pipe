@@ -1,4 +1,0 @@
-# Bracket plate 60 x 40 x 5 mm with a central M6 clearance hole.
-# Pure Sculta-Pipe: one watertight solid, CPU only, no GPU.
-# Feed to: bob render --still still.png (pipe on stdin, experimental, Linux x86_64 only)
-bracket = box(60, 40, 5) | cut(cyl(3.25, 5))

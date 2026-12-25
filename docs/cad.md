@@ -128,3 +128,17 @@ The bundled demo `packages/cad/examples/extrude-demo.toml` extrudes the walls, d
 - The engine resolves through `SCULTA_EXE`, then `PATH`; `facet pull sculta` installs the pinned per-platform binary, and `doctor` probes `sculta --version`.
 
 The bundled demo `packages/sculta/examples/bracket.toml` exports the bracket plate drawn by `packages/sculta/examples/bracket.pipe`.
+
+## Bob renders (`bob.render`, experimental)
+
+`bob.render` turns a Sculta-Pipe script (`script`, a `.pipe` file) and a `name` into `<name>.png` (the path-traced still, one frame, required) and `<name>.gif` or `<name>.y4m` (the animation, required), with `kind = "cad"` and `viewer = "cad"`. It runs the pinned Bob 1.3 engine on the CPU, and it is experimental: Linux x86_64 only, with no installer beyond `facet pull bob`, which downloads the one pinned executable.
+
+- Inputs: `script` (path), `name` (`^[a-z0-9][a-z0-9-]*$`), `frames` (1–240, default 24), `fps` (1–60, default 24), `format` (`gif` | `y4m`, default `gif`), `size` (`WxH`, at most 8192x4096; unset keeps the script's own `render(size=...)`).
+- Numbers are in the script's units: `units("mm")`, `"cm"`, `"m"` or `"in"`; a script with no `units(...)` call is in metres. Other units are refused before the engine starts. The record and the preview report millimetres.
+- The still is `bob eval --json --frames 1 [--size WxH] --render <out>/<name>.png <script>`; the animation is `bob eval --json --frames <N> --fps <fps> [--size WxH] --render <out>/<name>.<gif|y4m> <script>`. The engine answers one JSON line; a part that is not watertight refuses the run, naming the part.
+- The language reference is `bob spec` on the pinned binary.
+- `verify` re-checks the engine's geometry, the PNG (a fresh render of the same script gives the same bytes) and the animation's frame count (GIF graphic control blocks, or the Y4M frame size).
+- `preview` shapes the still into the `cad` preview document.
+- The engine is found only as the pinned download: `doctor` checks the platform, the model's SHA-256 and `bob 1.3` from `--version`, and at full depth one smoke render. A failed check names the fix `facet pull bob`.
+
+The bundled demo `packages/bob/examples/spin.toml` renders a turning steel plate from `packages/bob/examples/spin.pipe`; `packages/bob/examples/plate.pipe` is the still.
