@@ -1,7 +1,7 @@
 [project]
 name = "facet-bob"
-version = "0.1.0"
-description = "PBR path-traced stills and light animations from Sculta-Pipe scripts with the pinned Bob engine, checked by lint and geometry."
+version = "0.2.0"
+description = "PBR path-traced stills and light animations from Sculta-Pipe scripts with the pinned Bob engine, checked by geometry and animation verify."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
