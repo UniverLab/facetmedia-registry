@@ -108,7 +108,7 @@ the generation may still have been charged, and the package does not
 retry on its own. An OpenAI answer with HTTP 5xx says the same. An HTTP 4xx
 refusal is one line on stderr, `refused: <what happened, and what to do>
 (vendor said: <OpenAI's message>)`, and exits 1: no image and no receipt.
-No credit (HTTP 402, or a 429 with `insufficient_quota`), too many requests
+No credit (HTTP 402, or a 429 with `insufficient_quota` or a message that says no credits), too many requests
 (other 429, with the `Retry-After` seconds, 60 when absent), and a refused
 key (401 or 403) each say something different. The vendor message is cut to
 200 characters with the key removed, and no run of six characters of the key
