@@ -63,9 +63,12 @@ ENDPOINT = "https://api.openai.com/v1/images/generations"
 MODELS_ENDPOINT = "https://api.openai.com/v1/models"
 #: The vendor statuses the runner tells apart.
 HTTP_OK = 200
+HTTP_BAD_REQUEST = 400
+HTTP_PAYMENT_REQUIRED = 402
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
 HTTP_RATE_LIMITED = 429
+HTTP_CLIENT_ERROR_MAX = 499
 HTTP_SERVER_ERROR = 500
 #: Seconds one generation may take before the call gives up.
 GENERATE_TIMEOUT = 300
@@ -86,13 +89,40 @@ RAW_FILE = "raw-answer.json"
 KEY_REMOVED = "[key removed]"
 #: The longest provider error message an error may quote, in characters.
 MESSAGE_LIMIT = 200
+#: A run of this many key characters is hidden in a 4xx line, as KEY_MASK.
+KEY_WINDOW = 6
+KEY_MASK = "***"
+#: The Retry-After seconds a refusal names: 60 when the header is absent or unusable.
+DEFAULT_RETRY_SECONDS = 60
+MAX_RETRY_SECONDS = 3600
+#: The 4xx sentences, verbatim; the first matching case of each vendor's list wins.
+OPENAI_NO_CREDIT = (
+    "The vendor reports that your OpenAI account has no credit left. "
+    "Add credit at https://platform.openai.com/settings/organization/billing/ and run again."
+)
+OPENAI_TOO_MANY = "OpenAI says there are too many requests. Wait {seconds} seconds and run again."
+OPENAI_REFUSED_KEY = "OpenAI refused the key. Renew it with `facet auth` and run again."
+OTHER_REFUSAL = "{provider} answered HTTP {code}. No image was returned."
 
 
 class RunFailedError(RuntimeError):
     """A failure of a paid call or its answer: the runner exits 1, facet reports runner_failed (9).
 
     A ValueError would exit 2 as invalid_input, which is wrong once money may have moved.
+    ``status`` is the HTTP status of a vendor refusal, or None; ``line`` is the message.
     """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.line = message
+
+
+class _Fields(NamedTuple):
+    """The error.code and error.message strings of a vendor refusal; empty when absent."""
+
+    code: str
+    message: str
 
 
 class _Plan(NamedTuple):
@@ -264,8 +294,84 @@ def _provider_message(raw: bytes, key: str) -> str:
     return scrubbed
 
 
-def _http_failure(exc: urllib.error.HTTPError, key: str) -> ValueError:
-    """The refusal for one HTTP error; a 5xx may still have been charged."""
+def _mask(text: str, key: str) -> str:
+    """The text with the key removed and every KEY_WINDOW-long run of it hidden as KEY_MASK."""
+    if not key:
+        return text
+    masked = text.replace(key, KEY_REMOVED)
+    for start in range(len(key) - KEY_WINDOW + 1):
+        masked = masked.replace(key[start : start + KEY_WINDOW], KEY_MASK)
+    return masked
+
+
+def _vendor_fields(raw: bytes) -> _Fields:
+    """The error.code and error.message strings; any field that is missing or not text is empty."""
+    try:
+        parsed = json.loads(raw.decode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        return _Fields("", "")
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if not isinstance(error, dict):
+        return _Fields("", "")
+    code = error.get("code")
+    message = error.get("message")
+    return _Fields(
+        code if isinstance(code, str) else "",
+        message if isinstance(message, str) else "",
+    )
+
+
+def _retry_seconds(value: str | None) -> int:
+    """The Retry-After seconds when it is digits from 1 to 3600, else the default."""
+    text = (value or "").strip()
+    if text.isascii() and text.isdigit() and 1 <= int(text) <= MAX_RETRY_SECONDS:
+        return int(text)
+    return DEFAULT_RETRY_SECONDS
+
+
+def _openai_sentence(status: int, fields: _Fields, retry: int) -> str:
+    """The OpenAI refusal sentence for the status and fields; the first matching case wins."""
+    code = fields.code.lower()
+    message = fields.message.lower()
+    if status == HTTP_PAYMENT_REQUIRED or (
+        status == HTTP_RATE_LIMITED and (code == "insufficient_quota" or "no credits" in message)
+    ):
+        return OPENAI_NO_CREDIT
+    if status == HTTP_RATE_LIMITED:
+        return OPENAI_TOO_MANY.format(seconds=retry)
+    if status in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+        return OPENAI_REFUSED_KEY
+    return OTHER_REFUSAL.format(provider=PROVIDER, code=status)
+
+
+def _one_line_message(message: str) -> str:
+    """The vendor's message on one line, cut at MESSAGE_LIMIT; empty when there is none."""
+    line = " ".join(message.split())
+    if len(line) > MESSAGE_LIMIT:
+        return line[:MESSAGE_LIMIT] + "..."
+    return line
+
+
+def _refusal(status: int, raw: bytes, retry_after: str | None, key: str) -> str:
+    """The one-line refusal for a 4xx: the fixed sentence, then the masked vendor message if any."""
+    fields = _vendor_fields(raw)
+    sentence = _openai_sentence(status, fields, _retry_seconds(retry_after))
+    message = _one_line_message(fields.message)
+    line = f"{sentence} (vendor said: {message})" if message else sentence
+    return _mask(line, key)
+
+
+def _retry_header(exc: urllib.error.HTTPError) -> str | None:
+    """The Retry-After header of a vendor refusal, or none when it has none."""
+    headers = exc.headers
+    return headers.get("Retry-After") if headers is not None else None
+
+
+def _http_failure(exc: urllib.error.HTTPError, key: str) -> RunFailedError:
+    """The refusal for one HTTP error; a 4xx says what to do, a 5xx may still have been charged."""
+    if HTTP_BAD_REQUEST <= exc.code <= HTTP_CLIENT_ERROR_MAX:
+        line = _refusal(exc.code, _error_bytes(exc), _retry_header(exc), key)
+        return RunFailedError(line, status=exc.code)
     message = _provider_message(_error_bytes(exc), key)
     text = f"the vendor answered HTTP {exc.code}"
     if message:
@@ -427,6 +533,17 @@ def _asset(plan: _Plan, position: int, data: bytes, usage: dict[str, Any] | None
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    """The paid generation; a 4xx refusal is one stderr line and exit 1, with no receipt."""
+    try:
+        return _run(req)
+    except RunFailedError as exc:
+        if exc.status is None or not HTTP_BAD_REQUEST <= exc.status <= HTTP_CLIENT_ERROR_MAX:
+            raise
+        print(f"refused: {exc.line}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+def _run(req: Request) -> dict[str, Any]:
     plan = _plan(dict(req.inputs))
     key = _stored_key()
     raw = _post_json(

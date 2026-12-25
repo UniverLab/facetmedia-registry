@@ -5,7 +5,7 @@
 > everywhere.
 
 User-facing notes for the `byok-google` package (`facet = "image"`,
-provider `Google`, version `0.4.0`): `byok-google.generate` renders images
+provider `Google`, version `0.5.0`): `byok-google.generate` renders images
 with a Gemini image model on your own Google key. The paid tier is billed
 to your own Google account, not to facet. This package never replaces
 `comfy.still` and is explicit per call, never a silent fallback.
@@ -99,9 +99,14 @@ Every network call has a timeout: 300 seconds for a generation, 30
 seconds for the key check. A generation is attempted once. When the
 connection drops or times out after the request was sent, the error says
 the generation may still have been charged, and the package does not
-retry on its own. A Google answer with HTTP 5xx says the same. Any other
-HTTP error shows Google's own error message, cut to 200 characters with
-the key removed.
+retry on its own. A Google answer with HTTP 5xx says the same. An HTTP 4xx
+refusal is one line on stderr, `refused: <what happened, and what to do>
+(vendor said: <Google's message>)`, and exits 1: no image and no receipt.
+The cases are told apart: no free tier for the model, the daily quota used
+up, no credit, too many requests (other 429, with the `Retry-After` seconds,
+60 when absent), and a refused key (401 or 403). The vendor message is cut to
+200 characters with the key removed, and no run of six characters of the key
+is shown.
 
 When Google answers success but no image can be read from the answer, the
 package saves the raw answer as `raw-answer.json` beside the piece, with

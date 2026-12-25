@@ -32,3 +32,7 @@ piece, with the key removed, and the error says the generation was
 probably charged.
 
 The prompt is kept in the record next to the image (`<file>.facet.json`, under `provenance.params`), not inside the file: the saved PNG holds exactly the bytes the vendor returned. The record next to the image lists the model that made it, so facet's publishing counts the image as AI-generated (see the backend-owned models section of facet's adding-a-package guide).
+
+## Changelog
+
+- 0.5.0: HTTP 4xx refusals say what happened and what to do, on one line.

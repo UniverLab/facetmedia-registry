@@ -12,13 +12,16 @@ import base64
 import json
 from pathlib import Path
 
+import pytest
 from byok_e2e_support import (
     FAKE_KEY,
     Answer,
     assert_key_absent,
+    assert_no_key_window,
     facet,
     facet_env,
     fake_provider,
+    files_outside,
     make_registry,
     png_bytes,
     write_piece,
@@ -214,3 +217,71 @@ def test_a_second_run_into_the_same_folder_is_refused_before_the_provider(tmp_pa
     assert second.returncode != EXIT_OK
     assert len(answer.seen) == 1
     assert_key_absent(second.stdout, second.stderr)
+
+
+NO_CREDIT_OA = (
+    "The vendor reports that your OpenAI account has no credit left. "
+    "Add credit at https://platform.openai.com/settings/organization/billing/ and run again."
+)
+REFUSED_OA = "OpenAI refused the key. Renew it with `facet auth` and run again."
+WAIT_OA = "OpenAI says there are too many requests. Wait {n} seconds and run again."
+OTHER_OA = "OpenAI answered HTTP 400. No image was returned."
+
+
+def _j(error: dict[str, str]) -> bytes:
+    return json.dumps({"error": error}).encode("utf-8")
+
+
+_REFUSED = [
+    (
+        402,
+        _j({"message": f"no card on file for {FAKE_KEY}"}),
+        {},
+        NO_CREDIT_OA + " (vendor said: no card on file for [key removed])",
+    ),
+    (
+        429,
+        _j({"code": "insufficient_quota", "message": "quota used"}),
+        {},
+        NO_CREDIT_OA + " (vendor said: quota used)",
+    ),
+    (429, _j({"code": "INSUFFICIENT_QUOTA"}), {}, NO_CREDIT_OA),
+    (429, _j({"code": "insufficient_quota"}), {"Retry-After": "7"}, NO_CREDIT_OA),
+    (
+        429,
+        _j({"code": "rate_limit_exceeded", "message": f"slow, echo {FAKE_KEY}"}),
+        {"Retry-After": "7", "X-Echo": FAKE_KEY},
+        WAIT_OA.format(n=7) + " (vendor said: slow, echo [key removed])",
+    ),
+    (429, b"<html>busy</html>", {}, WAIT_OA.format(n=60)),
+    (429, _j({}), {"Retry-After": "0"}, WAIT_OA.format(n=60)),
+    (429, _j({}), {"Retry-After": "5000"}, WAIT_OA.format(n=60)),
+    (429, _j({}), {"Retry-After": " 007 "}, WAIT_OA.format(n=7)),
+    (429, _j({}), {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, WAIT_OA.format(n=60)),
+    (
+        401,
+        _j({"message": "Incorrect API key provided"}),
+        {},
+        REFUSED_OA + " (vendor said: Incorrect API key provided)",
+    ),
+    (403, _j({}), {}, REFUSED_OA),
+    (400, _j({"message": "Prompt is empty"}), {}, OTHER_OA + " (vendor said: Prompt is empty)"),
+]
+
+
+@pytest.mark.parametrize(("status", "body", "headers", "sentence"), _REFUSED)
+def test_a_4xx_refusal_exits_9_with_one_refused_line_and_no_receipt(
+    tmp_path: Path, status: int, body: bytes, headers: dict[str, str], sentence: str
+) -> None:
+    with fake_provider(Answer(status=status, body=body, headers=headers)) as url:
+        env, home = _installed(tmp_path, url)
+        piece = _piece(tmp_path)
+        ran = facet(["run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
+    assert ran.returncode == EXIT_RUNNER_FAILED
+    assert f"refused: {sentence}" in ran.stderr
+    assert "Traceback" not in ran.stdout + ran.stderr
+    left = files_outside(tmp_path, home, tmp_path / "registry")
+    assert not [path for path in left if path.suffix in {".png", ".json"}]
+    assert_key_absent(ran.stdout, ran.stderr)
+    for path in left:
+        assert_no_key_window(path.read_text(encoding="utf-8", errors="replace"))

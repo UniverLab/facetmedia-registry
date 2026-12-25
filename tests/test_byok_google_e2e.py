@@ -12,13 +12,16 @@ import base64
 import json
 from pathlib import Path
 
+import pytest
 from byok_e2e_support import (
     FAKE_KEY,
     Answer,
     assert_key_absent,
+    assert_no_key_window,
     facet,
     facet_env,
     fake_provider,
+    files_outside,
     make_registry,
     png_bytes,
     write_piece,
@@ -222,3 +225,84 @@ def test_a_second_run_into_the_same_folder_is_refused_before_the_provider(tmp_pa
     assert second.returncode != EXIT_OK
     assert len(answer.seen) == 1
     assert_key_absent(second.stdout, second.stderr)
+
+
+FREE_TIER_G = (
+    "The vendor reports that this model is not available on the free tier. "
+    "Billing options are at https://aistudio.google.com/rate-limit; or use another model."
+)
+DAILY_G = (
+    "The vendor reports that the daily quota for this model is used up. "
+    "It resets once a day. Billing options are at https://aistudio.google.com/rate-limit."
+)
+NO_CREDIT_G = (
+    "The vendor reports that your Google account has no credit left. "
+    "Add credit at https://aistudio.google.com/rate-limit and run again."
+)
+REFUSED_G = "Google refused the key. Renew it with `facet auth` and run again."
+WAIT_G = "Google says there are too many requests. Wait {n} seconds and run again."
+OTHER_G = "Google answered HTTP 400. No image was returned."
+
+
+def _j(error: dict[str, str]) -> bytes:
+    return json.dumps({"error": error}).encode("utf-8")
+
+
+_REFUSED = [
+    (
+        429,
+        _j({"message": "Quota exceeded: limit: 0, model gemini"}),
+        {},
+        FREE_TIER_G + " (vendor said: Quota exceeded: limit: 0, model gemini)",
+    ),
+    (
+        429,
+        _j({"message": "Billing: PerDay quota hit"}),
+        {},
+        DAILY_G + " (vendor said: Billing: PerDay quota hit)",
+    ),
+    (402, _j({"message": "Payment needed"}), {}, NO_CREDIT_G + " (vendor said: Payment needed)"),
+    (
+        429,
+        _j({"message": "Credits are depleted"}),
+        {},
+        NO_CREDIT_G + " (vendor said: Credits are depleted)",
+    ),
+    (
+        429,
+        _j({"message": f"slow, echo {FAKE_KEY}"}),
+        {"Retry-After": "7", "X-Echo": FAKE_KEY},
+        WAIT_G.format(n=7) + " (vendor said: slow, echo [key removed])",
+    ),
+    (429, b"<html>busy</html>", {}, WAIT_G.format(n=60)),
+    (429, _j({}), {"Retry-After": "0"}, WAIT_G.format(n=60)),
+    (429, _j({}), {"Retry-After": "5000"}, WAIT_G.format(n=60)),
+    (429, _j({}), {"Retry-After": " 007 "}, WAIT_G.format(n=7)),
+    (429, _j({}), {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, WAIT_G.format(n=60)),
+    (
+        401,
+        _j({"message": "API key not valid"}),
+        {},
+        REFUSED_G + " (vendor said: API key not valid)",
+    ),
+    (403, _j({}), {}, REFUSED_G),
+    (400, _j({"message": "Prompt is empty"}), {}, OTHER_G + " (vendor said: Prompt is empty)"),
+]
+
+
+@pytest.mark.parametrize(("status", "body", "headers", "sentence"), _REFUSED)
+def test_a_4xx_refusal_exits_9_with_one_refused_line_and_no_receipt(
+    tmp_path: Path, status: int, body: bytes, headers: dict[str, str], sentence: str
+) -> None:
+    with fake_provider(Answer(status=status, body=body, headers=headers)) as url:
+        env, home = _installed(tmp_path, url)
+        piece = _piece(tmp_path)
+        ran = facet(["run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
+    assert ran.returncode == EXIT_RUNNER_FAILED
+    assert f"refused: {sentence}" in ran.stderr
+    assert "Traceback" not in ran.stdout + ran.stderr
+    left = files_outside(tmp_path, home, tmp_path / "registry")
+    assert not [path for path in left if path.suffix in {".png", ".json"}]
+    assert_key_absent(ran.stdout, ran.stderr)
+    for path in left:
+        assert_no_key_window(path.read_text(encoding="utf-8", errors="replace"))

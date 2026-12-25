@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import email.message
 import http.client
 import importlib.util
 import io
@@ -33,12 +34,18 @@ MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
 INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 CAPABILITY = MANIFEST["capabilities"]["generate"]
 INPUTS = CAPABILITY["inputs"]
-KEY = "sk-byok-openai-KEY-12345-never-log"
+KEY = "sk-Q7xw2Lm9RtV4bNz8KdHe3Yp6Ca1Gs5Uj0Fi"
 SECRET_ENV = "FACET_SECRET_BYOK_OPENAI_API_KEY"
 SECRET_NAME = "byok-openai-api-key"
 MODELS_ENDPOINT = "https://api.openai.com/v1/models"
 ENDPOINT = "https://api.openai.com/v1/images/generations"
 MAY_BE_CHARGED = "may still have been charged"
+NO_CREDIT = (
+    "The vendor reports that your OpenAI account has no credit left. "
+    "Add credit at https://platform.openai.com/settings/organization/billing/ and run again."
+)
+REFUSED_KEY = "OpenAI refused the key. Renew it with `facet auth` and run again."
+OTHER_400 = "OpenAI answered HTTP 400. No image was returned."
 #: The per-image output cost read 2026-12-23: quality -> (1024x1024, 1024x1536 or 1536x1024).
 PRICES = {
     "low": (0.00588, 0.00474),
@@ -217,8 +224,13 @@ def _check(out: dict[str, Any], name: str) -> dict[str, Any]:
     return next(item for item in out["checks"] if item["name"] == name)
 
 
-def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
-    return urllib.error.HTTPError(ENDPOINT, code, "x", {}, io.BytesIO(body))  # type: ignore[arg-type]
+def _http_error(
+    code: int, body: bytes = b"{}", headers: dict[str, str] | None = None
+) -> urllib.error.HTTPError:
+    message = email.message.Message()
+    for name, value in (headers or {}).items():
+        message[name] = value
+    return urllib.error.HTTPError(ENDPOINT, code, "x", message, io.BytesIO(body))  # type: ignore[arg-type]
 
 
 # The manifest: a paid, experimental image adapter beside the local default.
@@ -226,7 +238,7 @@ def _http_error(code: int, body: bytes = b"{}") -> urllib.error.HTTPError:
 
 def test_the_package_is_an_experimental_light_python_env() -> None:
     assert MANIFEST["name"] == "byok-openai"
-    assert MANIFEST["version"] == "0.5.0"
+    assert MANIFEST["version"] == "0.6.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -601,10 +613,162 @@ def test_run_shows_the_providers_own_message_on_a_4xx_without_the_charge_warning
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = _http_error(400, b'{"error": {"message": "Prompt is empty"}}')
-    with pytest.raises(RUNNER.RunFailedError, match="HTTP 400: Prompt is empty") as excinfo:
-        RUNNER.run(_request(tmp_path, _inputs()))
+    with pytest.raises(RUNNER.RunFailedError) as excinfo:
+        RUNNER._run(_request(tmp_path, _inputs()))
+    assert str(excinfo.value) == OTHER_400 + " (vendor said: Prompt is empty)"
     assert MAY_BE_CHARGED not in str(excinfo.value)
     assert len(wire.requests) == 1
+
+
+def _wait(seconds: int) -> str:
+    return f"OpenAI says there are too many requests. Wait {seconds} seconds and run again."
+
+
+_REFUSALS = [
+    pytest.param(
+        402,
+        b'{"error": {"message": "Payment needed"}}',
+        None,
+        NO_CREDIT + " (vendor said: Payment needed)",
+        id="402-no-credit",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"code": "insufficient_quota", "message": "Over quota"}}',
+        None,
+        NO_CREDIT + " (vendor said: Over quota)",
+        id="429-insufficient-quota",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"code": "INSUFFICIENT_QUOTA"}}',
+        None,
+        NO_CREDIT,
+        id="429-insufficient-quota-upper-case",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"message": "Account has No Credits left"}}',
+        None,
+        NO_CREDIT + " (vendor said: Account has No Credits left)",
+        id="429-no-credits-message",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"code": "insufficient_quota"}}',
+        "7",
+        NO_CREDIT,
+        id="429-insufficient-quota-ignores-retry-after",
+    ),
+    pytest.param(
+        429,
+        b'{"error": {"code": "rate_limit_exceeded", "message": "Slow"}}',
+        "7",
+        _wait(7) + " (vendor said: Slow)",
+        id="429-rate-limit-retry-7",
+    ),
+    pytest.param(429, b"<html>busy</html>", None, _wait(60), id="429-non-json"),
+    pytest.param(429, b"{}", "0", _wait(60), id="429-retry-zero"),
+    pytest.param(429, b"{}", "5000", _wait(60), id="429-retry-above-3600"),
+    pytest.param(429, b"{}", " 007 ", _wait(7), id="429-retry-padded-leading-zeros"),
+    pytest.param(429, b"{}", "Wed, 21 Oct 2026 07:28:00 GMT", _wait(60), id="429-retry-date"),
+    pytest.param(429, b"{}", "3600", _wait(3600), id="429-retry-max"),
+    pytest.param(
+        429, b'{"error": {"code": 5, "message": ["x"]}}', None, _wait(60), id="429-fields-not-text"
+    ),
+    pytest.param(
+        429, b'{"error": "insufficient_quota"}', None, _wait(60), id="429-error-not-object"
+    ),
+    pytest.param(
+        401,
+        b'{"error": {"message": "Incorrect API key"}}',
+        None,
+        REFUSED_KEY + " (vendor said: Incorrect API key)",
+        id="401",
+    ),
+    pytest.param(403, b"{}", None, REFUSED_KEY, id="403"),
+    pytest.param(
+        400,
+        b'{"error": {"message": "Prompt is empty"}}',
+        None,
+        OTHER_400 + " (vendor said: Prompt is empty)",
+        id="400",
+    ),
+    pytest.param(404, b"{}", None, "OpenAI answered HTTP 404. No image was returned.", id="404"),
+]
+
+
+def test_no_credit_and_wait_refusals_differ() -> None:
+    no_credit = RUNNER._refusal(429, b'{"error": {"code": "insufficient_quota"}}', "7", KEY)
+    wait = RUNNER._refusal(429, b'{"error": {"code": "rate_limit_exceeded"}}', "7", KEY)
+    assert no_credit == NO_CREDIT
+    assert wait == _wait(7)
+    assert no_credit != wait
+
+
+@pytest.mark.parametrize(("status", "body", "retry_after", "expected"), _REFUSALS)
+def test_a_4xx_refusal_says_what_happened_and_what_to_do(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    wire: _Wire,
+    status: int,
+    body: bytes,
+    retry_after: str | None,
+    expected: str,
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    wire.reply = _http_error(status, body, headers)
+    with pytest.raises(RUNNER.RunFailedError) as excinfo:
+        RUNNER._run(_request(tmp_path, _inputs()))
+    assert str(excinfo.value) == expected
+    assert excinfo.value.status == status
+    assert MAY_BE_CHARGED not in str(excinfo.value)
+    assert len(wire.requests) == 1
+
+
+def test_a_4xx_refusal_is_one_stderr_line_and_exit_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    wire.reply = _http_error(402, b"{}")
+    with pytest.raises(SystemExit) as exit_info:
+        RUNNER.run(_request(tmp_path, _inputs()))
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 1
+    assert captured.err == f"refused: {NO_CREDIT}\n"
+    assert captured.out == ""
+    assert "Traceback" not in captured.err
+
+
+def test_the_whole_refusal_line_is_masked_around_its_sentence() -> None:
+    line = RUNNER._refusal(
+        429,
+        json.dumps({"error": {"code": "insufficient_quota", "message": KEY[4:12]}}).encode(),
+        None,
+        KEY,
+    )
+    assert line.startswith(NO_CREDIT)
+    assert "***" in line
+    for start in range(len(KEY) - 5):
+        assert KEY[start : start + 6] not in line
+
+
+def test_a_4xx_line_never_shows_six_characters_of_the_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wire: _Wire
+) -> None:
+    monkeypatch.setenv(SECRET_ENV, KEY)
+    echo = f"bad {KEY} and part {KEY[8:20]} echoed"
+    wire.reply = _http_error(
+        400, json.dumps({"error": {"message": echo}}).encode(), {"X-Echo": KEY}
+    )
+    with pytest.raises(RUNNER.RunFailedError) as excinfo:
+        RUNNER._run(_request(tmp_path, _inputs()))
+    line = str(excinfo.value)
+    assert KEY not in line
+    assert "***" in line
+    for start in range(len(KEY) - 5):
+        assert KEY[start : start + 6] not in line
 
 
 def test_run_says_a_5xx_may_have_been_charged_and_shows_the_message(
@@ -626,7 +790,7 @@ def test_run_scrubs_the_key_from_a_providers_echoed_message(
     echo = json.dumps({"error": {"message": f"bad key {KEY} sent"}}).encode()
     wire.reply = _http_error(400, echo)
     with pytest.raises(RUNNER.RunFailedError) as excinfo:
-        RUNNER.run(_request(tmp_path, _inputs()))
+        RUNNER._run(_request(tmp_path, _inputs()))
     assert KEY not in str(excinfo.value)
     assert "[key removed]" in str(excinfo.value)
 
@@ -637,9 +801,9 @@ def test_run_cuts_a_long_providers_message_to_200_characters(
     monkeypatch.setenv(SECRET_ENV, KEY)
     wire.reply = _http_error(400, json.dumps({"error": {"message": "y" * 500}}).encode())
     with pytest.raises(RUNNER.RunFailedError) as excinfo:
-        RUNNER.run(_request(tmp_path, _inputs()))
-    shown = str(excinfo.value).removeprefix("the vendor answered HTTP 400: ")
-    assert shown == "y" * 200 + "..."
+        RUNNER._run(_request(tmp_path, _inputs()))
+    shown = str(excinfo.value).removeprefix(OTHER_400 + " (vendor said: ")
+    assert shown == "y" * 200 + "...)"
 
 
 @pytest.mark.parametrize(

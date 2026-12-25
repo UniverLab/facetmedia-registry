@@ -1,5 +1,5 @@
 name = "byok-openai"
-version = "0.5.0"
+version = "0.6.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "OpenAI"
