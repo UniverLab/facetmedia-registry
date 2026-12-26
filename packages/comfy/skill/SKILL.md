@@ -9,6 +9,8 @@ one by instruction from a reference image, and animate a still into a short
 clip. The capabilities write the `image` and `video` kinds and are checked by
 pixel size and by probing the MP4.
 
+**AMD Radeon on Linux.** On a native Linux machine with an AMD Radeon card and the amdgpu driver, the server installs PyTorch for ROCm 7.2 from its hashed `rocm.lock` instead of the NVIDIA build. The supported card for now is the RX 7900 XTX class with 24 GB. Windows and WSL are not supported, and this path has not been verified on a card yet.
+
 ## When to use
 
 - `comfy.still` for illustration, backgrounds or mood: a scene, an object,

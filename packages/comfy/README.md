@@ -12,6 +12,8 @@ video viewer. A GPU is required: one model at a time, about 10 s per
 flux2-klein-4b, about 30 s per edit, and about 7 minutes per two-second
 clip on wan22-i2v, about half that on its `wan22-i2v-fast` draft variant.
 
+**AMD Radeon on Linux.** On a native Linux machine with an AMD Radeon card and the amdgpu driver, the server installs PyTorch for ROCm 7.2 from its hashed `rocm.lock` instead of the NVIDIA build. The supported card for now is the RX 7900 XTX class with 24 GB. Windows and WSL are not supported, and this path has not been verified on a card yet. `rocm.lock` uses PyTorch 2.14.1 for ROCm 7.2 from pytorch.org; AMD does not test those wheels, and its official PyTorch for Radeon (gfx1100 included) is 2.9.1 for ROCm 7.2.1 from repo.radeon.com. `rocm-official.lock` pins AMD's wheels as a fallback; it is not used until a package's `[engine.server.amd] lock` points to it.
+
 ComfyUI 0.48.0 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned
 revision `96489a738aa2b10cf8505d63348543d5d9e0595a` into the facet home,

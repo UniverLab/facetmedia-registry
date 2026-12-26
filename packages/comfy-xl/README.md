@@ -20,6 +20,8 @@ This package has not yet been run on a 24 GB GPU by the lab: the flows
 mirror the official ComfyUI templates, and they ship marked as not yet run
 on such hardware. On an 8 GB card, use `comfy` instead.
 
+**AMD Radeon on Linux.** On a native Linux machine with an AMD Radeon card and the amdgpu driver, the server installs PyTorch for ROCm 7.2 from its hashed `rocm.lock` instead of the NVIDIA build. The supported card for now is the RX 7900 XTX class with 24 GB. This package is experimental on AMD. Windows and WSL are not supported, and this path has not been verified on a card yet. AMD does not test the pytorch.org ROCm wheels the lock uses (torch 2.14.1); its official PyTorch for Radeon is 2.9.1 for ROCm 7.2.1 from repo.radeon.com, pinned in the unused `rocm-official.lock`.
+
 ComfyUI is the lab's own tool and facet treats it as an `[engine.server]`:
 `facet pull comfy-xl` clones the pinned revision
 `3c1b7a17fdf239d35ce98cc777756f572d089795` into the facet home, builds its
