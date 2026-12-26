@@ -24,7 +24,9 @@ import argparse
 import json
 import re
 import sys
+import time
 import tomllib
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -36,15 +38,50 @@ SUPPORTED_PATH = "comfy/supported_models.py"
 RAW_URL = "https://raw.githubusercontent.com/comfyanonymous/ComfyUI/{rev}/" + SUPPORTED_PATH
 FETCH_TIMEOUT = 30.0
 USER_AGENT = "facetmedia-registry-check-comfy-classes"
+ATTEMPTS = 4
+RETRY_DELAYS = (2, 5, 10)
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVER_ERROR_FIRST = 500
+HTTP_SERVER_ERROR_LAST = 599
 
 Fetch = Callable[[str], str]
 
 
-def fetch_supported(rev: str) -> str:
-    """Return ``comfy/supported_models.py`` as it is at the commit ``rev``."""
-    request = urllib.request.Request(RAW_URL.format(rev=rev), headers={"User-Agent": USER_AGENT})
+def _is_retryable(error: OSError) -> bool:
+    """Return True for a transient failure: HTTP 429 or 5xx, or a network error."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == HTTP_TOO_MANY_REQUESTS or (
+            HTTP_SERVER_ERROR_FIRST <= error.code <= HTTP_SERVER_ERROR_LAST
+        )
+    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
+def _fetch_once(url: str) -> str:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
         return response.read().decode("utf-8")
+
+
+def fetch_supported(rev: str) -> str:
+    """Return ``comfy/supported_models.py`` as it is at the commit ``rev``.
+
+    Transient failures are retried up to ``ATTEMPTS`` times in total; any other
+    failure is raised at once. After the last failed attempt the error is raised
+    again, its text ending with the attempt count.
+    """
+    url = RAW_URL.format(rev=rev)
+    last_error: OSError | None = None
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(RETRY_DELAYS[attempt - 1])
+        try:
+            return _fetch_once(url)
+        except OSError as error:
+            if not _is_retryable(error):
+                raise
+            last_error = error
+    assert last_error is not None
+    raise OSError(f"{last_error} (after {ATTEMPTS} attempts)") from last_error
 
 
 def _load_toml(path: Path) -> dict[str, Any] | None:
