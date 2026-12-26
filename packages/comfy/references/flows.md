@@ -14,17 +14,18 @@ byte-identical except the edit flows, whose params open to
 | Flow file | Capability | Models loaded |
 |-----------|------------|---------------|
 | `z-image-turbo.json` | `still` | Z-Image Turbo unet, Qwen clip, Z-Image VAE |
-| `flux3-klein.json` | `still` | FLUX 3 Image Klein unet, Qwen clip, FLUX.2 VAE |
+| `flux3-klein.json` | `still` | FLUX 3 Image Klein unet, Qwen3-VL 4B clip, FLUX.2 VAE |
 | `flux2-klein-4b.json` | `still` | FLUX.2 klein 4B unet, Qwen clip, FLUX.2 VAE |
-| `flux3-klein-edit.json` | `edit` | FLUX 3 Image Klein unet, Qwen clip, FLUX.2 VAE |
+| `flux3-klein-edit.json` | `edit` | FLUX 3 Image Klein unet, Qwen3-VL 4B clip, FLUX.2 VAE |
 | `flux2-klein-img2img.json` | `edit` | FLUX.2 klein 4B unet, Qwen clip, FLUX.2 VAE |
 | `wan22-i2v.json` | `clip` | Wan 2.2 TI2V 5B unet, UMT5 clip, Wan 2.2 VAE |
 | `wan22-i2v-fast.json` | `clip` | Wan 2.2 TI2V 5B unet, UMT5 clip, Wan 2.2 VAE, FastWan LoRA |
 
 The unet, clip, vae and LoRA load by the filenames of the manifest models;
-the still and edit flows share the one Qwen clip file (`qwen_3_4b_fp8_mixed.safetensors`,
+the z-image-turbo and FLUX.2 flows share the one Qwen clip file (`qwen_3_4b_fp8_mixed.safetensors`,
 listed twice in the manifest as `z-image-qwen-clip` and `flux2-qwen-clip`),
-the two FLUX 3 flows load `flux3-image-klein-int8-convrot.safetensors` with
+the two FLUX 3 flows load `qwen3vl_4b_fp8_scaled.safetensors` (CLIPLoader type `flux3`,
+manifest model `flux3-qwen3vl-clip`) and `flux3-image-klein-int8-convrot.safetensors` with
 the same `flux2-vae.safetensors` the FLUX.2 flows load,
 while both Wan flows load the one UMT5 clip and VAE and the rapido draft
 adds `Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors`.

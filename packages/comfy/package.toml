@@ -1,5 +1,5 @@
 name = "comfy"
-version = "0.5.1"
+version = "0.5.2"
 requires_facet = ">=0.1.0b7,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -134,6 +134,16 @@ bytes = 5631994051
 path = "z-image-qwen-clip/qwen_3_4b_fp8_mixed.safetensors"
 
 [[models]]
+id = "flux3-qwen3vl-clip"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/6676014092425d9eb192d4f2974b5f04d5d6ca02/text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+sha256 = "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094"
+bytes = 5242467968
+path = "flux3-qwen3vl-clip/qwen3vl_4b_fp8_scaled.safetensors"
+
+[[models]]
 id = "wan2v2-unet"
 spdx = "Apache-2.0"
 commercial_use = true
@@ -262,7 +272,7 @@ description = "Still flow: flux2-klein-4b for uncapped commercial use under Apac
 
 [capabilities.still.flow_models]
 z-image-turbo = ["z-image-turbo-unet", "z-image-qwen-clip", "z-image-vae"]
-flux3-klein = ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"]
+flux3-klein = ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"]
 flux2-klein-4b = ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"]
 
 [capabilities.still.inputs.flow]
@@ -362,7 +372,7 @@ default = "flux2-klein-img2img"
 description = "Edit flow: flux2-klein-img2img for edits under Apache-2.0 with uncapped commercial use (it has no denoise control, the default); flux3-klein-edit for the strongest edits under the FLUX Kommunity licence. Omitting it uses flux2-klein-img2img."
 
 [capabilities.edit.flow_models]
-flux3-klein-edit = ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"]
+flux3-klein-edit = ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"]
 flux2-klein-img2img = ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"]
 
 [capabilities.edit.inputs.flow]

@@ -41,6 +41,7 @@ MODEL_DIRS = {
     "flux2-klein-vae": "models/vae",
     "flux3-klein-unet": "models/diffusion_models",
     "flux3-klein-vae": "models/vae",
+    "flux3-qwen3vl-clip": "models/text_encoders",
     "wan2v2-unet": "models/diffusion_models",
     "wan2v2-clip": "models/text_encoders",
     "wan2v2-vae": "models/vae",
@@ -77,7 +78,7 @@ FLUX3_CFG = 1
 FLUX3_SAMPLER = "euler"
 FLUX3_UNET = "flux3-image-klein-int8-convrot.safetensors"
 FLUX3_VAE = "flux2-vae.safetensors"
-FLUX3_CLIP = "qwen_3_4b_fp8_mixed.safetensors"
+FLUX3_CLIP = "qwen3vl_4b_fp8_scaled.safetensors"
 FLUX3_BBOX = "[120, 300, 480, 700] pond"
 CLIP_STEPS = 20
 CLIP_CFG = 5
