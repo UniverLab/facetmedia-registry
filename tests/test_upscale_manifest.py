@@ -41,7 +41,7 @@ def test_upscale_is_registered_in_index_and_readme() -> None:
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "upscale"
-    assert MANIFEST["version"] == "0.3.1"
+    assert MANIFEST["version"] == "0.3.2"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"
@@ -55,12 +55,30 @@ def test_package_metadata_and_requirements() -> None:
     assert server["health_url"] == "http://127.0.0.1:{{port}}/system_stats"
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
     assert MANIFEST["requirements"] == {
-        "gpu": False,
+        "gpu": True,
         "ram_gb": EXPECTED_RAM_GB,
         "disk_gb": EXPECTED_DISK_GB,
         "exclusive": True,
         "platforms": ["linux"],
     }
+
+
+def test_server_launch_without_cpu_declares_gpu() -> None:
+    """A ComfyUI server without --cpu dies on a host with no GPU, so it must declare gpu = true."""
+    violators: list[str] = []
+    for package in sorted((ROOT / "packages").iterdir()):
+        manifest = package / "package.toml"
+        if not manifest.is_file():
+            continue
+        parsed = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        server = parsed.get("engine", {}).get("server")
+        if not server or "main.py" not in server.get("launch", []):
+            continue
+        if "--cpu" in server["launch"]:
+            continue
+        if parsed.get("requirements", {}).get("gpu") is not True:
+            violators.append(package.name)
+    assert violators == [], f"server launch lacks --cpu but gpu is not true: {violators}"
 
 
 def test_licenses_and_pinned_model() -> None:

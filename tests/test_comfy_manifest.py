@@ -328,7 +328,7 @@ def test_the_server_is_the_pinned_comfyui_launched_on_the_free_port() -> None:
     assert engine["python"] == "3.12"
     server = engine["server"]
     assert server["repo"] == "https://github.com/comfyanonymous/ComfyUI.git"
-    assert server["rev"] == "3c1b7a17fdf239d35ce98cc777756f572d089795"
+    assert server["rev"] == "96489a738aa2b10cf8505d63348543d5d9e0595a"
     assert server["requirements"] == "requirements.txt"
     assert server["launch"][:2] == ["python", "main.py"]
     assert "--listen" in server["launch"]
@@ -385,8 +385,8 @@ def test_the_twelve_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_5_0() -> None:
-    assert MANIFEST["version"] == "0.5.0"
+def test_the_package_is_at_version_0_5_1() -> None:
+    assert MANIFEST["version"] == "0.5.1"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
 

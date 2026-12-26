@@ -12,9 +12,9 @@ video viewer. A GPU is required: one model at a time, about 10 s per
 flux2-klein-4b, about 30 s per edit, and about 7 minutes per two-second
 clip on wan22-i2v, about half that on its `wan22-i2v-fast` draft variant.
 
-ComfyUI 0.39.2 runs as a facet-pinned checkout under an `[engine.server]`:
+ComfyUI 0.48.0 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned
-revision `3c1b7a17fdf239d35ce98cc777756f572d089795` into the facet home,
+revision `96489a738aa2b10cf8505d63348543d5d9e0595a` into the facet home,
 builds its venv from its `requirements.txt`, and downloads the twelve models
 next to it. For the duration of a verb facet starts
 `main.py --listen 127.0.0.1 --port <free> --disable-pinned-memory`; the
@@ -97,9 +97,10 @@ first for another framing.
 The entries take the same name, prompt, seed, width and height as `still`,
 plus the edit flow's steps, cfg, sampler and bbox — not the scheduler or
 shift, which the klein flows do not carry — so `verify` and `preview` work
-unchanged. `workflow` picks the edit flow: `flux3-klein-edit` by default,
-the free one and the default, whose models are Apache-2.0 with uncapped
-commercial use; `flux3-klein-edit` needs the FLUX Kommunity licence accepted.
+unchanged. `workflow` picks the edit flow: `flux2-klein-img2img` by default,
+the free one, whose models are Apache-2.0 with uncapped commercial use;
+`flux3-klein-edit` is the licence-gated option and needs the FLUX Kommunity
+licence accepted.
 The edit also takes `flow`, an own flow file beside the piece, exclusive
 with `workflow`. The references upload once per run and guide every entry.
 
@@ -393,6 +394,15 @@ The wait for a ComfyUI job is at least 900 s and grows with the work asked:
 `length` for clips and 1 for stills and edits. A 1280 × 704, 49-frame, 20-step
 clip waits 2020 s. Above 10800 s the request is refused before anything is sent,
 so ask for fewer frames or steps, or a smaller size.
+
+## Version 0.5.1
+
+The pinned ComfyUI moves from v0.39.2 to v0.48.0 (`96489a738aa2b10cf8505d63348543d5d9e0595a`).
+v0.39.2 has no `Flux3` model class, so `flux3-klein-edit` failed with "Could not
+detect model type" while `facet doctor comfy` passed. The new `comfy-classes.toml`
+maps each diffusion model to the ComfyUI class that detects it, and the
+`comfy-classes` CI job fails when a mapped class is missing from the pinned
+`comfy/supported_models.py`. `requires_facet` stays `>=0.1.0b7,<0.2`.
 
 ## Version 0.5.0
 

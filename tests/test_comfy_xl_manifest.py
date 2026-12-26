@@ -345,7 +345,16 @@ def test_the_package_is_the_image_facet_with_still_edit_clip_and_restore() -> No
 
 
 def test_the_server_is_the_pinned_comfyui_shared_with_comfy() -> None:
-    assert MANIFEST["engine"] == COMFY_MANIFEST["engine"]
+    # comfy moved to ComfyUI v0.48.0 for FLUX 3; comfy-xl keeps its own pin.
+    xl_engine = {
+        **MANIFEST["engine"],
+        "server": {k: v for k, v in MANIFEST["engine"]["server"].items() if k != "rev"},
+    }
+    comfy_engine = {
+        **COMFY_MANIFEST["engine"],
+        "server": {k: v for k, v in COMFY_MANIFEST["engine"]["server"].items() if k != "rev"},
+    }
+    assert xl_engine == comfy_engine
     server = MANIFEST["engine"]["server"]
     assert server["repo"] == "https://github.com/comfyanonymous/ComfyUI.git"
     assert server["rev"] == "3c1b7a17fdf239d35ce98cc777756f572d089795"
@@ -1026,7 +1035,7 @@ def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
 
 
 def test_the_package_version_rose_for_ltx() -> None:
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.2.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b4,<0.2"
 
 

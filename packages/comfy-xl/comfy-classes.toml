@@ -1,0 +1,12 @@
+# The ComfyUI class (comfy/supported_models.py) that detects each diffusion
+# model a flow loads through UNETLoader. scripts/check-comfy-classes.py proves
+# every class named here exists in the pinned ComfyUI; it does not prove the
+# class detects a given file, which the real acceptance run covers.
+
+[models]
+z-image-unet = "ZImage"
+wan14b-high-unet = "WAN21_I2V"
+wan14b-low-unet = "WAN21_I2V"
+qwen-edit-unet = "QwenImage"
+seedvr2-unet = "SeedVR2"
+ltx25-unet = "LTXAV"
