@@ -25,6 +25,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "bob"
 RUNNER = PACKAGE / "runner.py"
 STUB = ROOT / "tests" / "bob_engine_stub.py"
+#: facet runs a runner with ``python -I``, which ignores PYTHONPATH. The launcher puts
+#: the SDK folder given as argv[1] (empty when none is needed) first on sys.path.
+LAUNCHER = (
+    "import runpy, sys; sys.path[:0] = [p for p in sys.argv[1].split(':') if p]; "
+    "sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+)
 MODEL_ID = "bob-linux-x86_64"
 PLATE = "plate = box(4.0, 2.0, 0.4)\n"
 #: The facts the stub engine and the frame counts are built around.
@@ -150,10 +156,22 @@ class World:
             ),
             encoding="utf-8",
         )
-        run_env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(self.sdk)}
+        run_env = {"PATH": "/usr/bin:/bin"}
         run_env.update(env or {})
         proc = subprocess.run(
-            [sys.executable, str(RUNNER), verb, "--input", str(req), "--result", str(res)],
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                LAUNCHER,
+                str(self.sdk),
+                str(RUNNER),
+                verb,
+                "--input",
+                str(req),
+                "--result",
+                str(res),
+            ],
             capture_output=True,
             text=True,
             env=run_env,

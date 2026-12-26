@@ -226,7 +226,7 @@ def test_run_video_upscales_2x_with_license_and_tool_version(
     calls = _stub_server(monkeypatch, clip_dirs)
     result = backend.runner.run(_request(clip_dirs))
     assert calls["uploaded"] == "clip.mp4"
-    assert result["tool"] == {"name": "Real-ESRGAN", "version": "0.3.0"}
+    assert result["tool"] == {"name": "Real-ESRGAN", "version": "0.3.1"}
     assert len(result["assets"]) == 1
     asset = result["assets"][0]
     assert asset["kind"] == "video"

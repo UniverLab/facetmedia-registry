@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_bob_runner import STUB_SDK
+from test_bob_runner import LAUNCHER, STUB_SDK
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "bob"
@@ -57,13 +57,26 @@ def _call(verb: str, root: Path, inputs: dict[str, object], assets: list[Path] |
         encoding="utf-8",
     )
     env = {"PATH": os.environ.get("PATH", "")}
+    sdk_dir = ""
     if importlib.util.find_spec("facet_runner_sdk") is None:
         sdk = root / "sdk"
         sdk.mkdir(exist_ok=True)
         (sdk / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
-        env["PYTHONPATH"] = str(sdk)
+        sdk_dir = str(sdk)
     proc = subprocess.run(
-        [sys.executable, str(RUNNER), verb, "--input", str(req), "--result", str(res)],
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            LAUNCHER,
+            sdk_dir,
+            str(RUNNER),
+            verb,
+            "--input",
+            str(req),
+            "--result",
+            str(res),
+        ],
         capture_output=True,
         text=True,
         env=env,
