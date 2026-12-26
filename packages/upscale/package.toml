@@ -1,5 +1,5 @@
 name = "upscale"
-version = "0.3.1"
+version = "0.3.2"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Xintao Wang · Real-ESRGAN ncnn Vulkan"
@@ -24,7 +24,7 @@ type = "cli"
 entry = "runner.py"
 
 [requirements]
-gpu = false
+gpu = true
 ram_gb = 4
 disk_gb = 6
 exclusive = true

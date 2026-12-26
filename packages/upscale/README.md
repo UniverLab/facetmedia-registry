@@ -10,6 +10,9 @@ Single-step 2x video super-resolution runs through ComfyUI with the pinned
 [RelayVSR X2](https://github.com/Comfy-Org/RelayVSR) INT8 weights
 (Apache-2.0): `facet run upscale.video` upscales one MP4 clip to
 `<name>.mp4` at twice the width and height.
+The package needs a CUDA GPU because `facet run` starts ComfyUI for the
+RelayVSR video model, even though the still upscale runs on the ncnn
+binary; on a host without a GPU, doctor and run refuse it.
 
 ## Capabilities and pieces
 

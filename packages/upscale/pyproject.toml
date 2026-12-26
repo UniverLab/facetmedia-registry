@@ -1,6 +1,6 @@
 [project]
 name = "facet-upscale"
-version = "0.3.1"
+version = "0.3.2"
 description = "Deterministic 2x and 4x image super-resolution with Real-ESRGAN ncnn Vulkan and Pillow; single-step video super-resolution with RelayVSR X2 via ComfyUI."
 readme = "README.md"
 license = "Apache-2.0"

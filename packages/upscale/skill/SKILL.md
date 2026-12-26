@@ -102,6 +102,10 @@ the single-step flow. Each output's `params.backend` records `spandrel`,
 
 ## Pitfalls
 
+- **CUDA GPU required.** The package needs a CUDA GPU because `facet
+  run` starts ComfyUI for the RelayVSR video model, even though the
+  still upscale runs on the ncnn binary; on a host without a GPU,
+  doctor and run refuse it.
 - **Vulkan required at runtime.** Headless machines without a Vulkan ICD
   fail `doctor --depth full` and `run`; check `facet doctor upscale`
   before batching jobs.
