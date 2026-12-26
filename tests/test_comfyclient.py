@@ -214,6 +214,60 @@ def test_history_polls_history_id(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen == [f"{BASE}/history/{PROMPT_ID}"]
 
 
+DONE_AT_S = 1500.0
+
+
+class _FakeClock:
+    """A clock that only moves when the poll sleeps, so no real time passes."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _finishing_at(monkeypatch: pytest.MonkeyPatch, clock: _FakeClock, done_at: float) -> None:
+    """A server whose job completes once the fake clock reaches ``done_at``."""
+
+    def fake_open(url: str, payload: object = None, timeout: float = 30.0) -> _JsonResponse:
+        if clock.now < done_at:
+            return _JsonResponse({})
+        entry = {"status": {"completed": True, "status_str": "success"}, "outputs": {}}
+        return _JsonResponse({PROMPT_ID: entry})
+
+    monkeypatch.setattr(comfyclient, "open_url", fake_open)
+    monkeypatch.setattr(comfyclient.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(comfyclient.time, "sleep", clock.sleep)
+    monkeypatch.setenv("FACET_SERVER_URL", BASE)
+
+
+def test_history_honours_a_longer_timeout_s(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _FakeClock()
+    _finishing_at(monkeypatch, clock, done_at=DONE_AT_S)
+    answer = comfyclient.history(PROMPT_ID, timeout_s=2000.0)
+    assert answer["status"]["status_str"] == "success"
+    assert clock.now >= DONE_AT_S
+
+
+def test_history_gives_up_at_the_default_900_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _FakeClock()
+    _finishing_at(monkeypatch, clock, done_at=1500.0)
+    with pytest.raises(RuntimeError, match="did not finish within 900 s"):
+        comfyclient.history(PROMPT_ID)
+    assert clock.now == pytest.approx(900.0, abs=comfyclient.HISTORY_POLL_S)
+
+
+def test_history_names_the_seconds_it_waited(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _FakeClock()
+    _finishing_at(monkeypatch, clock, done_at=5000.0)
+    with pytest.raises(RuntimeError, match="did not finish within 2020 s"):
+        comfyclient.history(PROMPT_ID, timeout_s=2020.0)
+
+
 def test_upload_posts_the_file_to_upload_image(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

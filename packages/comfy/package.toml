@@ -1,6 +1,6 @@
 name = "comfy"
-version = "0.3.0"
-requires_facet = ">=0.1.0b4,<0.2"
+version = "0.5.0"
+requires_facet = ">=0.1.0b7,<0.2"
 protocol = 1
 provider = "ComfyUI project"
 tool_name = "ComfyUI"
@@ -29,6 +29,13 @@ entry = "runner.py"
 gpu = true
 ram_gb = 16
 disk_gb = 48
+
+[[secrets]]
+name = "huggingface-token"
+required = false
+description = "Your own Hugging Face access token, needed only to download the gated FLUX 3 klein files; it never lives in the repo"
+obtain = "On huggingface.co open the FLUX 3 klein model page and accept its licence, then in Settings, Access Tokens create a token with Read access"
+link = "https://huggingface.co/settings/tokens"
 
 [[licenses]]
 subject = "ComfyUI"
@@ -169,6 +176,8 @@ path = "wan2v2-fastwan-lora/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safeten
 [capabilities.still]
 summary = "Still illustration with the flux3-klein (~10 s), z-image-turbo (~8 s) or flux2-klein-4b (~6 s) flow, per 1344x768 image."
 kind = "image"
+flow_input = "workflow"
+own_flow_input = "flow"
 
 [capabilities.still.i18n.es]
 summary = "Ilustración fija con el flujo flux3-klein (~10 s), z-image-turbo (~8 s) o flux2-klein-4b (~6 s), por imagen de 1344x768."
@@ -248,7 +257,8 @@ description = "Bounding boxes on the 0-1000 grid naming what goes where, e.g. [1
 [capabilities.still.inputs.workflow]
 type = "enum"
 values = ["z-image-turbo", "flux3-klein", "flux2-klein-4b"]
-description = "Still flow: flux3-klein for composed scenes, z-image-turbo for photographic realism, flux2-klein-4b for uncapped commercial use under Apache-2.0. Omitting it uses flux3-klein."
+default = "flux2-klein-4b"
+description = "Still flow: flux2-klein-4b for uncapped commercial use under Apache-2.0 (the default), z-image-turbo for photographic realism, flux3-klein for composed scenes under the FLUX Kommunity licence. Omitting it uses flux2-klein-4b."
 
 [capabilities.still.flow_models]
 z-image-turbo = ["z-image-turbo-unet", "z-image-qwen-clip", "z-image-vae"]
@@ -266,6 +276,8 @@ viewer = "image"
 [capabilities.edit]
 summary = "Reference-guided edit by instruction with the flux3-klein-edit flow (~30 s); output size follows source aspect."
 kind = "image"
+flow_input = "workflow"
+own_flow_input = "flow"
 
 [capabilities.edit.i18n.es]
 summary = "Edición guiada por referencia según instrucciones con el flujo flux3-klein-edit (~30 s); el tamaño de salida sigue la proporción del origen."
@@ -343,10 +355,20 @@ type = "string"
 required = false
 description = "Bounding boxes on the 0-1000 grid naming what goes where, e.g. [120, 300, 480, 700] pond; folded into the prompt. Omitting it keeps the flow's own (no layout guidance)."
 
+[capabilities.edit.inputs.workflow]
+type = "enum"
+values = ["flux3-klein-edit", "flux2-klein-img2img"]
+default = "flux2-klein-img2img"
+description = "Edit flow: flux2-klein-img2img for edits under Apache-2.0 with uncapped commercial use (it has no denoise control, the default); flux3-klein-edit for the strongest edits under the FLUX Kommunity licence. Omitting it uses flux2-klein-img2img."
+
+[capabilities.edit.flow_models]
+flux3-klein-edit = ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"]
+flux2-klein-img2img = ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"]
+
 [capabilities.edit.inputs.flow]
 type = "path"
 required = false
-description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the edit flow needs uploads). Copy packages/comfy/flows/flux3-klein-edit.json and change its knobs. Every model file it loads must be one of facet's pinned models."
+description = "Own flow beside the piece: the package shape (about, params with defaults, graph with $key placeholders; the edit flow needs uploads). Copy packages/comfy/flows/flux3-klein-edit.json and change its knobs. Exclusive with workflow; every model file it loads must be one of facet's pinned models."
 
 [capabilities.edit.preview]
 viewer = "image"
@@ -354,6 +376,8 @@ viewer = "image"
 [capabilities.clip]
 summary = "Micro video from a still with the wan22-i2v flow (~7 min); output size follows source aspect."
 kind = "video"
+flow_input = "workflow"
+own_flow_input = "flow"
 
 [capabilities.clip.i18n.es]
 summary = "Microvideo a partir de una imagen fija con el flujo wan22-i2v (~7 min); el tamaño de salida sigue la proporción del origen."

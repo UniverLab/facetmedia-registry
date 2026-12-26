@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import zipfile
@@ -36,13 +37,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-import PIL
-import relayvsr_backend
-from facet_runner_sdk import Request, Runner
-from PIL import Image
-from spandrel_backend import BACKEND_MODELS, BACKEND_NAME
-from spandrel_backend import available as spandrel_available
-from spandrel_backend import upscale as spandrel_upscale
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import PIL  # noqa: E402
+import relayvsr_backend  # noqa: E402
+from facet_runner_sdk import Request, Runner  # noqa: E402
+from PIL import Image  # noqa: E402
+from spandrel_backend import BACKEND_MODELS, BACKEND_NAME  # noqa: E402
+from spandrel_backend import available as spandrel_available  # noqa: E402
+from spandrel_backend import upscale as spandrel_upscale  # noqa: E402
 
 runner = Runner()
 

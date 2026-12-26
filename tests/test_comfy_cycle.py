@@ -454,7 +454,11 @@ def test_the_cycle_links_the_models_returns_bare_names_and_verifies(tmp_path: Pa
         assert _wait_healthy(f"{url}/system_stats"), "the stub ComfyUI never became healthy"
         env = _environment(stub_dir, home, url)
         result, printed = _call(
-            stub_dir, "run", _request("run", out, tmp_path, models), tmp_path, env
+            stub_dir,
+            "run",
+            _request("run", out, tmp_path, models, inputs={"workflow": "flux3-klein"}),
+            tmp_path,
+            env,
         )
         assert "foto-producto.png ok" in printed
         asset = result["assets"][0]
@@ -589,7 +593,7 @@ def test_an_edit_uploads_the_reference_and_fills_the_img2img_flow(tmp_path: Path
             out,
             tmp_path,
             models,
-            inputs={"source": str(reference)},
+            inputs={"source": str(reference), "workflow": "flux3-klein-edit"},
             capability="comfy.edit",
         )
         result, printed = _call(stub_dir, "run", request, tmp_path, env)
@@ -702,7 +706,12 @@ def test_an_edit_with_two_references_and_a_bbox_posts_both(tmp_path: Path) -> No
             out,
             tmp_path,
             models,
-            inputs={"source": str(first), "images": [str(second)], "image": [entry]},
+            inputs={
+                "source": str(first),
+                "images": [str(second)],
+                "image": [entry],
+                "workflow": "flux3-klein-edit",
+            },
             capability="comfy.edit",
         )
         result, printed = _call(stub_dir, "run", request, tmp_path, env)

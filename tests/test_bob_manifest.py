@@ -39,7 +39,7 @@ HEADINGS = ("## When to use", "## Pieces", "## Judging the result", "## Pitfalls
 
 def test_the_package_is_the_experimental_cad_facet_with_a_cli_runner() -> None:
     assert MANIFEST["name"] == "bob"
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.2.1"
     assert MANIFEST["experimental"] is True
     assert MANIFEST["requires_facet"] == ">=0.1.0b1,<0.2"
     assert MANIFEST["facet"] == "cad"

@@ -18,14 +18,17 @@ from __future__ import annotations
 import json
 import platform
 import re
+import sys
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import bob_verify
-from bob_engine import (
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import bob_verify  # noqa: E402
+from bob_engine import (  # noqa: E402
     MODEL_ID,
     MODEL_SHA256,
     VERSION_LINE,
@@ -33,8 +36,14 @@ from bob_engine import (
     sha256_of,
     staged_engine,
 )
-from bob_measure import measure, parse_size, png_size, require_watertight, script_factor
-from facet_runner_sdk import Request, Runner
+from bob_measure import (  # noqa: E402
+    measure,
+    parse_size,
+    png_size,
+    require_watertight,
+    script_factor,
+)
+from facet_runner_sdk import Request, Runner  # noqa: E402
 
 runner = Runner()
 

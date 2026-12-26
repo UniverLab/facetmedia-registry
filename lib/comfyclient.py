@@ -270,17 +270,20 @@ def submit(graph: dict[str, Any]) -> str:
     return prompt_id
 
 
-def history(prompt_id: str) -> dict[str, Any]:
-    """Poll /history until the job is complete, as the lab's script does."""
+def history(prompt_id: str, timeout_s: float = HISTORY_TIMEOUT_S) -> dict[str, Any]:
+    """Poll /history until the job is complete, as the lab's script does.
+
+    The deadline is ``timeout_s`` seconds of total wait from this call.
+    """
     path = f"/history/{urllib.parse.quote(prompt_id)}"
-    deadline = time.monotonic() + HISTORY_TIMEOUT_S
+    deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         answer = get_json(path)
         entry = answer.get(prompt_id) if isinstance(answer, dict) else None
         if isinstance(entry, dict) and entry.get("status", {}).get("completed") is not None:
             return entry
         time.sleep(HISTORY_POLL_S)
-    raise RuntimeError(f"{prompt_id}: ComfyUI did not finish within {HISTORY_TIMEOUT_S:.0f} s")
+    raise RuntimeError(f"{prompt_id}: ComfyUI did not finish within {timeout_s:.0f} s")
 
 
 def error_detail(status: dict[str, Any]) -> Any:

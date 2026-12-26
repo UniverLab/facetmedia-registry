@@ -40,6 +40,7 @@ bob` installed.
   names the part.
 - Numbers in `parts` and the record are in script units until `preview` and
   `run` convert them to millimetres.
+- The runner finds its sibling modules by putting its own folder first on sys.path; a helper beside runner.py needs no config.
 
 ## Installation and checks
 
