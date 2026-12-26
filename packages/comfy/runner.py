@@ -80,6 +80,7 @@ MODEL_DIRS = {
     "z-image-vae": "models/vae",
     "flux2-klein-unet": "models/diffusion_models",
     "flux2-qwen-clip": "models/text_encoders",
+    "flux3-qwen3vl-clip": "models/text_encoders",
     "flux2-klein-vae": "models/vae",
     "flux3-klein-unet": "models/diffusion_models",
     "flux3-klein-vae": "models/vae",

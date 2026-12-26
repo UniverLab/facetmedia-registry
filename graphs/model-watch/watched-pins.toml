@@ -166,6 +166,16 @@ check = "https://huggingface.co/api/models/Comfy-Org/Wan-2.2"
 
 [[pin]]
 package = "comfy"
+id = "flux3-qwen3vl-clip"
+kind = "hf-revision-url"
+hf_repo = "Comfy-Org/Qwen3-VL"
+revision = "6676014092425d9eb192d4f2974b5f04d5d6ca02"
+url = "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/6676014092425d9eb192d4f2974b5f04d5d6ca02/text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+sha256 = "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094"
+check = "https://huggingface.co/api/models/Comfy-Org/Qwen3-VL"
+
+[[pin]]
+package = "comfy"
 id = "wan2v2-clip"
 kind = "hf-revision-url"
 hf_repo = "Comfy-Org/Wan-2.2"

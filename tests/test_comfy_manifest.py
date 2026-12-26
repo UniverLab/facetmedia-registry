@@ -1,4 +1,4 @@
-"""The comfy manifest: the server pin, the twelve models and the prompt guard.
+"""The comfy manifest: the server pin, the thirteen models and the prompt guard.
 
 The registry suite runs without the core, so the checks here read the
 manifest and the flow as data. The closed item set pins what the core turns
@@ -196,7 +196,7 @@ PLATE_NEGATIVE = (
     "deformed machine, melting, morphing"
 )
 
-#: The twelve models the lab's clone holds, pinned by sha256, size and path.
+#: The thirteen models the lab's clone holds, pinned by sha256, size and path.
 #: ``flux2-qwen-clip`` shares the z-image clip's file and ``flux3-klein-vae``
 #: shares the flux2 vae's file: pull downloads each once.
 LAB_MODELS = {
@@ -224,6 +224,11 @@ LAB_MODELS = {
         "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15",
         5631994051,
         "z-image-qwen-clip/qwen_3_4b_fp8_mixed.safetensors",
+    ),
+    "flux3-qwen3vl-clip": (
+        "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
+        5242467968,
+        "flux3-qwen3vl-clip/qwen3vl_4b_fp8_scaled.safetensors",
     ),
     "flux2-klein-vae": (
         "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
@@ -271,6 +276,9 @@ FLUX2_REPO = (
     "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/"
     "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/"
 )
+QWEN3VL_REPO = (
+    "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/6676014092425d9eb192d4f2974b5f04d5d6ca02/"
+)
 FLUX3_REPO = (
     "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/"
     "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/"
@@ -294,6 +302,7 @@ MODEL_REPOS = {
     "flux2-klein-vae": FLUX2_REPO,
     "flux3-klein-unet": FLUX3_REPO,
     "flux3-klein-vae": FLUX3_REPO,
+    "flux3-qwen3vl-clip": QWEN3VL_REPO,
     "wan2v2-unet": KIJAI_REPO,
     "wan2v2-vae": WAN_REPO,
     "wan2v2-clip": WAN_REPO,
@@ -357,6 +366,7 @@ LAB_LICENSES = {
     "flux2-klein-unet": ("Apache-2.0", True, False),
     "flux2-qwen-clip": ("Apache-2.0", True, False),
     "flux2-klein-vae": ("Apache-2.0", True, False),
+    "flux3-qwen3vl-clip": ("Apache-2.0", True, False),
     "wan2v2-unet": ("Apache-2.0", True, False),
     "wan2v2-vae": ("Apache-2.0", True, False),
     "wan2v2-clip": ("Apache-2.0", True, False),
@@ -366,7 +376,7 @@ LAB_LICENSES = {
 }
 
 
-def test_the_twelve_models_are_the_lab_files() -> None:
+def test_the_thirteen_models_are_the_lab_files() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
     assert set(models) == set(LAB_MODELS) == set(LAB_LICENSES)
     for model_id, (sha256, size, path) in LAB_MODELS.items():
@@ -385,8 +395,8 @@ def test_the_twelve_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_5_1() -> None:
-    assert MANIFEST["version"] == "0.5.1"
+def test_the_package_is_at_version_0_5_2() -> None:
+    assert MANIFEST["version"] == "0.5.2"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
 
@@ -563,7 +573,7 @@ def test_the_edit_workflow_is_an_enum_defaulting_to_the_free_flow() -> None:
 
 def test_the_edit_flow_models_map_each_flow_to_its_licence_models() -> None:
     assert EDIT["flow_models"] == {
-        "flux3-klein-edit": ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"],
+        "flux3-klein-edit": ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"],
         "flux2-klein-img2img": ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"],
     }
 
@@ -905,7 +915,7 @@ def test_the_klein_flow_fills_the_names_of_its_three_models() -> None:
 def test_the_flux3_flow_fills_the_names_of_its_three_models() -> None:
     graph = FLOW_FLUX3["graph"]
     assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
-    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux2-qwen-clip"][2]).name
+    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux3-qwen3vl-clip"][2]).name
     assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["flux3-klein-vae"][2]).name
     assert FLOW_FLUX3["params"] == {
         "width": 1344,
@@ -937,7 +947,7 @@ def test_the_flux3_flow_fills_the_names_of_its_three_models() -> None:
 def test_the_flux3_edit_flow_chains_ten_references() -> None:
     graph = FLOW_FLUX3_EDIT["graph"]
     assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
-    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux2-qwen-clip"][2]).name
+    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux3-qwen3vl-clip"][2]).name
     assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["flux3-klein-vae"][2]).name
     assert FLOW_FLUX3_EDIT["uploads"] == [f"image{n}" if n > 1 else "image" for n in range(1, 11)]
     assert FLOW_FLUX3_EDIT["params"]["steps"] == FLUX3_STEPS
@@ -1169,7 +1179,7 @@ FLOW_MODELS = {
     ("edit", "flux3-klein-edit"): [
         "flux3-klein-unet",
         "flux3-klein-vae",
-        "flux2-qwen-clip",
+        "flux3-qwen3vl-clip",
     ],
     ("edit", "flux2-klein-img2img"): [
         "flux2-klein-unet",
@@ -1184,7 +1194,7 @@ FLOW_MODELS = {
     ("still", "flux3-klein"): [
         "flux3-klein-unet",
         "flux3-klein-vae",
-        "flux2-qwen-clip",
+        "flux3-qwen3vl-clip",
     ],
     ("still", "flux2-klein-4b"): [
         "flux2-klein-unet",

@@ -189,7 +189,7 @@ RAM and 48 GB of disk for the pull.
 
 facet treats ComfyUI as an `[engine.server]`: `facet pull comfy` clones the
 pinned revision `96489a738aa2b10cf8505d63348543d5d9e0595a`, builds its venv
-from `requirements.txt` and downloads the twelve models; for the duration of a
+from `requirements.txt` and downloads the thirteen models; for the duration of a
 verb facet starts
 
 ```
@@ -308,10 +308,11 @@ or steps, or a smaller size.
 ## Licences
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
-Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). Ten of the twelve
-manifest models — the Z-Image Turbo unet, the FLUX.2 klein 4B unet, the
-Wan 2.2 TI2V 5B unet, their three VAEs, the Qwen clip the still and edit
-flows share (one file, listed for both), the UMT5 clip Wan loads and the
+Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). Eleven of the thirteen
+manifest models — the Z-Image Turbo unet, the FLUX.2 klein 4B unet,
+the Wan 2.2 TI2V 5B unet, their three VAEs, the Qwen clip the Z-Image and FLUX.2
+flows share (one file, listed for both), the Qwen3-VL 4B clip the FLUX 3 flows
+load, the UMT5 clip Wan loads and the
 FastWan LoRA — are Apache-2.0, commercial use allowed, and no acceptance is
 needed. The other two — the FLUX 3 Image Klein unet and its VAE — are
 FLUX-Kommunity-NC: non-commercial, with commercial output generation only

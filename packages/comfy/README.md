@@ -15,8 +15,8 @@ clip on wan22-i2v, about half that on its `wan22-i2v-fast` draft variant.
 ComfyUI 0.48.0 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned
 revision `96489a738aa2b10cf8505d63348543d5d9e0595a` into the facet home,
-builds its venv from its `requirements.txt`, and downloads the twelve models
-next to it. For the duration of a verb facet starts
+builds its venv from its `requirements.txt`, and downloads the thirteen
+models next to it. For the duration of a verb facet starts
 `main.py --listen 127.0.0.1 --port <free> --disable-pinned-memory`; the
 runner reaches it through `FACET_SERVER_URL`. The flag is package-wide: the
 Wan flow peaked at 18 of 19 GB of RAM without it, and it changes nothing for
@@ -240,9 +240,9 @@ piece's `workflow` input picks one of the three still flows, the clip's picks
 | Flow | Models | Capability | Pick it for |
 |------|--------|------------|-------------|
 | `z-image-turbo` | Z-Image Turbo unet, the shared Qwen clip, the Z-Image VAE | `still` | photographic realism |
-| `flux3-klein` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `still` | composed scenes |
+| `flux3-klein` | FLUX 3 Image Klein unet, the Qwen3-VL 4B clip, the FLUX.2 VAE | `still` | composed scenes |
 | `flux2-klein-4b` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `still` | uncapped commercial use |
-| `flux3-klein-edit` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | editing by instruction from up to ten references |
+| `flux3-klein-edit` | FLUX 3 Image Klein unet, the Qwen3-VL 4B clip, the FLUX.2 VAE | `edit` | editing by instruction from up to ten references |
 | `flux2-klein-img2img` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use |
 | `wan22-i2v` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE | `clip` | movement inside a still: fog, steam, a slow push in |
 | `wan22-i2v-fast` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE, the FastWan LoRA | `clip` | motion drafts in half the time |
@@ -275,9 +275,9 @@ piece's `workflow` input picks one of the three still flows, the clip's picks
   keeps the same size, length and fps and adds `lora_strength` 1.0 for its
   FastWan LoRA.
 - The unet, clip, vae and LoRA load by the filenames of the manifest models;
-  the still and edit flows share the one Qwen clip file, while both
-  Wan flows load the one UMT5 clip and VAE and the rapido draft adds the
-  FastWan LoRA.
+  the z-image-turbo and FLUX.2 flows share the one Qwen clip file, the two
+  FLUX 3 flows load the Qwen3-VL 4B clip, while both Wan flows load the one
+  UMT5 clip and VAE and the rapido draft adds the FastWan LoRA.
 
 The edit and clip flows list `uploads`: instead of a value they take a local
 file. Before filling the graph, the runner posts the piece's `source` — or
@@ -368,7 +368,7 @@ as `length`, and `fps`, shown in the video viewer.
 - `gpu` (quick): `nvidia-smi -L` sees an NVIDIA GPU.
 - `gpu_free` (quick): no other process holds GPU memory, unless the server
   facet started answers `/system_stats`.
-- `models` (quick): the twelve manifest models are present with their byte
+- `models` (quick): the thirteen manifest models are present with their byte
   counts.
 - `licenses` (quick): no model with `commercial_use` false is mistaken for
   an uncapped one; the FLUX Kommunity rows fail closed with the US$5M/yr
@@ -395,6 +395,15 @@ The wait for a ComfyUI job is at least 900 s and grows with the work asked:
 clip waits 2020 s. Above 10800 s the request is refused before anything is sent,
 so ask for fewer frames or steps, or a smaller size.
 
+## Version 0.5.2
+
+The FLUX 3 flows (`flux3-klein`, `flux3-klein-edit`) load their own text encoder,
+Qwen3-VL 4B (`qwen3vl_4b_fp8_scaled.safetensors`), with CLIPLoader type `flux3`,
+instead of the FLUX 2 Qwen 3 4B file with type `flux2`; the old pairing failed
+with "mat1 and mat2 shapes cannot be multiplied". The new manifest model
+`flux3-qwen3vl-clip` (about 5.2 GB) is placed in `models/text_encoders/`. The
+FLUX 2 flows are unchanged.
+
 ## Version 0.5.1
 
 The pinned ComfyUI moves from v0.39.2 to v0.48.0 (`96489a738aa2b10cf8505d63348543d5d9e0595a`).
@@ -417,11 +426,11 @@ the size-aware ComfyUI wait are new; `requires_facet` stays `>=0.1.0b7,<0.2`.
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
 Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause, the FFmpeg binary `verify`
-probes clips with). Ten of the twelve manifest models — the Z-Image Turbo
-unet, the FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet, their three VAEs,
-the Qwen clip the still and edit flows share (one file, listed for both),
-the UMT5 clip Wan loads and the FastWan LoRA — are Apache-2.0, commercial
-use allowed, and no acceptance is needed. The other two — the FLUX 3 Image
+probes clips with). Eleven of the thirteen manifest models — the Z-Image Turbo
+unet, the FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet, their three VAEs, the
+Qwen clip the Z-Image and FLUX.2 flows share (one file, listed for both), the
+Qwen3-VL 4B clip the FLUX 3 flows load, the UMT5 clip Wan loads and the FastWan
+LoRA — are Apache-2.0, commercial use allowed, and no acceptance is needed. The other two — the FLUX 3 Image
 Klein unet and its VAE — are FLUX-Kommunity-NC: non-commercial, with
 commercial output generation only for qualifying users under US$5M/yr
 revenue, and acceptance required. Every receipt carries its flow's
@@ -433,8 +442,8 @@ lab's clone.
 
 `requirements` in the manifest: **GPU**, **16 GB RAM**, **48 GB disk**,
 exclusive (the default) on Linux — one heavy job at a time. The first `facet
-pull comfy` clones ComfyUI, builds its venv and downloads about 40.5 GB of
-models (the shared Qwen clip downloads once); later runs are offline. A still
+pull comfy` clones ComfyUI, builds its venv and downloads about 45.4 GB of models (the shared Qwen clip
+downloads once); later runs are offline. A still
 or an edit fits the 8 GB reference GPU with room to spare; a clip fills it,
 about 7.8 GB of VRAM and 6.5 GB of RAM, so nothing else may hold the GPU.
 
