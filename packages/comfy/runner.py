@@ -44,8 +44,10 @@ PACKAGE_DIR = Path(__file__).parent
 #: The lab's flows, copied from the Grafics lab's ``tools/comfy/``.
 FLOW_NAMES = ("z-image-turbo", "flux3-klein", "flux2-klein-4b")
 DEFAULT_WORKFLOW = "flux3-klein"
-#: The one flow an edit uses: reference-guided, no denoise strength.
-EDIT_FLOW = "flux3-klein-edit"
+#: The flows an edit uses: reference-guided, no denoise strength. The first
+#: needs the FLUX Kommunity licence, the second is Apache-2.0 throughout.
+EDIT_FLOW_NAMES = ("flux3-klein-edit", "flux2-klein-img2img")
+DEFAULT_EDIT_FLOW = EDIT_FLOW_NAMES[0]
 #: The flows a clip uses: Wan 2.2 TI2V 5B animating what is inside a still.
 CLIP_FLOW_NAMES = ("wan22-i2v", "wan22-i2v-fast")
 #: The half-time flow whose output is a draft, never a final render.
@@ -170,10 +172,10 @@ def _asset(
 
 
 def _flow_name(capability: str, inputs: dict[str, Any]) -> str:
-    """The flow the request asks for: an edit is always the img2img one."""
+    """The flow the request asks for, by the capability's ``workflow`` value."""
     if capability == EDIT_CAPABILITY:
-        return EDIT_FLOW
-    if capability == CLIP_CAPABILITY:
+        names, fallback = EDIT_FLOW_NAMES, DEFAULT_EDIT_FLOW
+    elif capability == CLIP_CAPABILITY:
         names, fallback = CLIP_FLOW_NAMES, CLIP_FLOW_NAMES[0]
     else:
         names, fallback = FLOW_NAMES, DEFAULT_WORKFLOW
@@ -183,14 +185,24 @@ def _flow_name(capability: str, inputs: dict[str, Any]) -> str:
     return workflow
 
 
+def _workflow_given(capability: str, inputs: dict[str, Any]) -> bool:
+    """Whether the piece names a workflow. Facet fills an edit's default into
+    every piece, so the edit default alone never counts as given."""
+    workflow = inputs.get("workflow")
+    if workflow is None:
+        return False
+    return not (capability == EDIT_CAPABILITY and workflow == DEFAULT_EDIT_FLOW)
+
+
 def _load_flow(req: Request, inputs: dict[str, Any]) -> tuple[dict[str, Any], bool, dict[str, str]]:
     """The flow to run: the piece's own file, or one of the package's.
 
     ``flow`` and ``workflow`` are mutually exclusive; a custom flow is never
-    a draft, and its record carries the file's path and sha256.
+    a draft, and its record carries the file's path and sha256. A package
+    edit's record carries the flow name it used.
     """
     raw = inputs.get("flow")
-    if raw is not None and inputs.get("workflow") is not None:
+    if raw is not None and _workflow_given(req.capability, inputs):
         raise ValueError("give either flow or workflow, not both")
     if raw is not None:
         path = comfyclient.flow_path(req)
@@ -200,7 +212,8 @@ def _load_flow(req: Request, inputs: dict[str, Any]) -> tuple[dict[str, Any], bo
             {"flow": str(path), "flow_sha256": comfyclient.flow_digest(path)},
         )
     name = _flow_name(req.capability, inputs)
-    return comfyclient.flow(PACKAGE_DIR / "flows", name), name == DRAFT_FLOW, {}
+    meta = {"workflow": name} if req.capability == EDIT_CAPABILITY else {}
+    return comfyclient.flow(PACKAGE_DIR / "flows", name), name == DRAFT_FLOW, meta
 
 
 def _source_path(flow: dict[str, Any], inputs: dict[str, Any]) -> Path | None:

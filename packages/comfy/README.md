@@ -81,6 +81,7 @@ first for another framing.
 |-------|------|----------|---------|-------|
 | `source` | path | yes | — | first reference image, relative to the piece; missing fails `invalid_input` |
 | `images` | array | no | — | up to nine more reference images beside `source` |
+| `workflow` | enum | no | `flux3-klein-edit` | `flux3-klein-edit` (strongest edits, FLUX Kommunity licence) or `flux2-klein-img2img` (Apache-2.0, uncapped commercial use, no denoise control) |
 | `image` | array | yes | — | at least one entry; each writes one PNG |
 | `image[].name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; the asset base name |
 | `image[].prompt` | string | yes | — | English instruction describing the edit |
@@ -96,10 +97,11 @@ first for another framing.
 The entries take the same name, prompt, seed, width and height as `still`,
 plus the edit flow's steps, cfg, sampler and bbox — not the scheduler or
 shift, which the klein flows do not carry — so `verify` and `preview` work
-unchanged; there is no `workflow` input, because an edit
-always uses `flux3-klein-edit`, but it takes `flow`, an own flow file
-beside the piece. The references upload once per run and
-guide every entry.
+unchanged. `workflow` picks the edit flow: `flux3-klein-edit` by default,
+which needs the FLUX Kommunity licence accepted, or `flux2-klein-img2img`,
+the free one, whose models are Apache-2.0 with uncapped commercial use.
+The edit also takes `flow`, an own flow file beside the piece, exclusive
+with `workflow`. The references upload once per run and guide every entry.
 
 ```toml
 [inputs]
@@ -229,8 +231,8 @@ lettering either. Illustrations, backgrounds and mood only.
 A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry. The still
 piece's `workflow` input picks one of the three still flows, the clip's picks
-`wan22-i2v` or its `wan22-i2v-fast` draft, and an edit always uses
-`flux3-klein-edit`. The package ships seven, copied from the lab's
+`wan22-i2v` or its `wan22-i2v-fast` draft, and the edit's picks
+`flux3-klein-edit` (the default) or `flux2-klein-img2img`. The package ships seven, copied from the lab's
 `tools/comfy/` — all unchanged except the edit flows, whose params open to
 1344 × 768 (the lab's default 1024 × 1024):
 
@@ -240,7 +242,7 @@ piece's `workflow` input picks one of the three still flows, the clip's picks
 | `flux3-klein` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `still` | composed scenes |
 | `flux2-klein-4b` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `still` | uncapped commercial use |
 | `flux3-klein-edit` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | editing by instruction from up to ten references |
-| `flux2-klein-img2img` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | uncapped edit from one reference (own `flow` only) |
+| `flux2-klein-img2img` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use |
 | `wan22-i2v` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE | `clip` | movement inside a still: fog, steam, a slow push in |
 | `wan22-i2v-fast` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE, the FastWan LoRA | `clip` | motion drafts in half the time |
 
@@ -304,6 +306,12 @@ entry. An edit or clip flow lists `uploads`: without `"image"` there the
 reference or the first frame never reaches the server, so a custom edit or
 clip flow keeps `"uploads": ["image"]`. `flow` and `workflow` are mutually
 exclusive: giving both fails before the server starts.
+
+An own flow is gated by the models it loads, not by its capability. A copy
+of `flux2-klein-img2img.json` loads only Apache-2.0 models and needs no
+acceptance; a copy of `flux3-klein-edit.json` loads FLUX Kommunity models
+and needs that licence accepted. The package never accepts a licence on
+anyone's behalf.
 
 The starting point is a package flow: copy one from `packages/comfy/flows/`
 and change its knobs. `examples/own-flow.toml` runs such a copy of

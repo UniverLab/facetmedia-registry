@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 from facet_registry import facet_capability
+from facetmedia.registry_types import admits_facet
 from facetmedia.schema import validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +40,13 @@ FLOW_FLUX3_EDIT = json.loads(
 FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v.json").read_text(encoding="utf-8"))
 CAPABILITY = MANIFEST["capabilities"]["still"]
 EDIT = MANIFEST["capabilities"]["edit"]
+#: The core validates a piece only for a package it admits; comfy 0.4.0
+#: requires facet 0.1.0b7, so an older installed core skips those tests.
+CORE_ADMITS_COMFY = admits_facet(MANIFEST["requires_facet"])
+NEEDS_CORE_0_1_0B7 = pytest.mark.skipif(
+    not CORE_ADMITS_COMFY,
+    reason="needs facet core 0.1.0b7: the installed core does not admit comfy 0.4.0",
+)
 CLIP = MANIFEST["capabilities"]["clip"]
 IMAGE = CAPABILITY["inputs"]["image"]
 ITEMS = IMAGE["items"]
@@ -377,10 +385,16 @@ def test_the_twelve_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_3_0() -> None:
-    assert MANIFEST["version"] == "0.3.0"
+def test_the_package_is_at_version_0_4_0() -> None:
+    assert MANIFEST["version"] == "0.4.0"
     assert MANIFEST["name"] == "comfy"
-    assert MANIFEST["requires_facet"] == ">=0.1.0b4,<0.2"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
+
+
+@pytest.mark.parametrize("capability", ["still", "edit", "clip"])
+def test_every_flow_capability_declares_its_own_flow_input(capability: str) -> None:
+    """The core gates an own flow by the models it loads only with this key."""
+    assert MANIFEST["capabilities"][capability]["own_flow_input"] == "flow"
 
 
 def _assert_knob_fields(items: dict[str, dict[str, object]], names: tuple[str, ...]) -> None:
@@ -458,12 +472,13 @@ def test_every_capability_takes_an_optional_flow() -> None:
     assert "Exclusive with workflow" in CLIP["inputs"]["flow"]["description"]
 
 
+@NEEDS_CORE_0_1_0B7
 def test_the_edit_capability_is_an_image_from_a_reference() -> None:
     assert EDIT["kind"] == "image"
     assert EDIT["preview"]["viewer"] == "image"
     assert EDIT_SOURCE["type"] == "path"
     assert EDIT_SOURCE["required"] is True
-    assert set(EDIT["inputs"]) == {"source", "images", "image", "flow"}
+    assert set(EDIT["inputs"]) == {"source", "images", "image", "workflow", "flow"}
 
 
 def test_the_edit_images_are_an_optional_capped_array_of_paths() -> None:
@@ -475,6 +490,7 @@ def test_the_edit_images_are_an_optional_capped_array_of_paths() -> None:
     assert "pattern" not in images
 
 
+@NEEDS_CORE_0_1_0B7
 def test_the_edit_entries_have_the_still_shape_and_defaults() -> None:
     assert set(EDIT_ITEMS) == {
         "name",
@@ -496,8 +512,8 @@ def test_the_edit_entries_have_the_still_shape_and_defaults() -> None:
         assert EDIT_ITEMS[side]["min"] == ITEMS[side]["min"]
         assert EDIT_ITEMS[side]["max"] == ITEMS[side]["max"]
     assert EDIT["inputs"]["image"]["min_items"] == 1
-    # The method is reference-guided: there is no denoise or strength knob.
-    assert "workflow" not in EDIT["inputs"]
+    # The method is reference-guided: no denoise or strength knob, in either flow.
+    assert EDIT["inputs"]["workflow"]["values"] == ["flux3-klein-edit", "flux2-klein-img2img"]
     assert "denoise" not in EDIT["inputs"]
 
 
@@ -523,6 +539,28 @@ def test_the_edit_flow_guides_the_latent_from_the_uploaded_image() -> None:
         "sampler",
         "name",
     }
+
+
+def test_the_edit_workflow_is_an_enum_defaulting_to_the_flux3_flow() -> None:
+    workflow = EDIT["inputs"]["workflow"]
+    assert workflow["type"] == "enum"
+    assert workflow["values"] == ["flux3-klein-edit", "flux2-klein-img2img"]
+    assert workflow["default"] == "flux3-klein-edit"
+    assert "FLUX Kommunity" in workflow["description"]
+    assert "Apache-2.0" in workflow["description"]
+    assert "uncapped commercial use" in workflow["description"]
+    assert "no denoise control" in workflow["description"]
+
+
+def test_the_edit_flow_models_map_each_flow_to_its_licence_models() -> None:
+    assert EDIT["flow_models"] == {
+        "flux3-klein-edit": ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"],
+        "flux2-klein-img2img": ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"],
+    }
+
+
+def test_the_edit_flow_input_says_it_is_exclusive_with_workflow() -> None:
+    assert "Exclusive with workflow" in EDIT["inputs"]["flow"]["description"]
 
 
 def test_the_edit_flow_loads_the_klein_models() -> None:
@@ -660,6 +698,7 @@ def test_the_skill_plate_example_validates() -> None:
     _assert_valid_clip_entry(entry)
 
 
+@NEEDS_CORE_0_1_0B7
 def test_an_edit_entry_without_a_size_reaches_the_runner(tmp_path: Path) -> None:
     """facet fills no size into an edit: the runner sizes it from the source."""
     (tmp_path / "source.png").write_bytes(b"png")
@@ -671,6 +710,7 @@ def test_an_edit_entry_without_a_size_reaches_the_runner(tmp_path: Path) -> None
     assert values["image"] == [{"name": "out", "prompt": "a quiet forest", "seed": 1}]
 
 
+@NEEDS_CORE_0_1_0B7
 def test_an_edit_entry_with_images_and_bbox_reaches_the_runner(tmp_path: Path) -> None:
     """The unified edit takes extra references and boxes through validation."""
     (tmp_path / "source.png").write_bytes(b"png")
@@ -687,6 +727,7 @@ def test_an_edit_entry_with_images_and_bbox_reaches_the_runner(tmp_path: Path) -
     assert values["image"][0]["bbox"] == "[0, 0, 500, 500] pond"
 
 
+@NEEDS_CORE_0_1_0B7
 def test_an_edit_entry_with_one_size_keeps_only_that_one(tmp_path: Path) -> None:
     """A given width validates and the height stays omitted for the runner."""
     (tmp_path / "source.png").write_bytes(b"png")
@@ -699,6 +740,7 @@ def test_an_edit_entry_with_one_size_keeps_only_that_one(tmp_path: Path) -> None
     assert "height" not in entry
 
 
+@NEEDS_CORE_0_1_0B7
 def test_a_clip_entry_without_a_size_reaches_the_runner(tmp_path: Path) -> None:
     """facet fills no size into a clip: the runner sizes it from the frame."""
     (tmp_path / "frame.png").write_bytes(b"png")
@@ -709,6 +751,7 @@ def test_a_clip_entry_without_a_size_reaches_the_runner(tmp_path: Path) -> None:
     assert "height" not in entry
 
 
+@NEEDS_CORE_0_1_0B7
 def test_a_still_entry_still_takes_the_fixed_frame(tmp_path: Path) -> None:
     """Text-to-image is unchanged: nothing given is a fixed 1344x768."""
     piece = {"image": [{"name": "out", "prompt": "a quiet forest", "seed": 1}]}
@@ -1107,12 +1150,23 @@ FLOW_FOR_WORKFLOW = {
     ("still", "flux2-klein-4b"): "flux2-klein-4b.json",
     ("clip", "wan22-i2v"): "wan22-i2v.json",
     ("clip", "wan22-i2v-fast"): "wan22-i2v-fast.json",
+    ("edit", "flux3-klein-edit"): "flux3-klein-edit.json",
+    ("edit", "flux2-klein-img2img"): "flux2-klein-img2img.json",
 }
 
 #: The models each workflow value loads: the core gates only these, so a
-#: free flow never needs another flow's licence. The edit capability runs
-#: the fixed flux3-klein-edit flow, which has no workflow enum to map.
+#: free flow never needs another flow's licence.
 FLOW_MODELS = {
+    ("edit", "flux3-klein-edit"): [
+        "flux3-klein-unet",
+        "flux3-klein-vae",
+        "flux2-qwen-clip",
+    ],
+    ("edit", "flux2-klein-img2img"): [
+        "flux2-klein-unet",
+        "flux2-klein-vae",
+        "flux2-qwen-clip",
+    ],
     ("still", "z-image-turbo"): [
         "z-image-turbo-unet",
         "z-image-qwen-clip",
@@ -1143,6 +1197,7 @@ FREE_WORKFLOWS = [
     ("still", "flux2-klein-4b"),
     ("clip", "wan22-i2v"),
     ("clip", "wan22-i2v-fast"),
+    ("edit", "flux2-klein-img2img"),
 ]
 
 
@@ -1197,6 +1252,40 @@ def test_free_flows_declare_no_acceptance_model(capability: str, workflow: str) 
     assert declared
     for model_id in declared:
         assert by_id[model_id]["requires_acceptance"] is False, model_id
+
+
+def _package_file_names() -> set[str]:
+    return {Path(model["path"]).name for model in MANIFEST["models"]}
+
+
+def _flow_strings(node: object) -> set[str]:
+    """Every string value in a flow document, at any depth."""
+    if isinstance(node, str):
+        return {node}
+    if isinstance(node, dict):
+        return set().union(*(_flow_strings(value) for value in node.values()), set())
+    if isinstance(node, list):
+        return set().union(*(_flow_strings(value) for value in node), set())
+    return set()
+
+
+@pytest.mark.parametrize(
+    ("capability", "workflow"),
+    sorted(
+        (cap, wf)
+        for cap in ("still", "edit", "clip")
+        for wf in MANIFEST["capabilities"][cap]["flow_models"]
+    ),
+)
+def test_each_flow_loads_exactly_the_files_its_mapping_names(
+    capability: str, workflow: str
+) -> None:
+    """The mapping must name the files the flow loads: no more, no fewer."""
+    name = FLOW_FOR_WORKFLOW[(capability, workflow)]
+    flow = json.loads((PACKAGE / "flows" / name).read_text(encoding="utf-8"))
+    loaded = _flow_strings(flow) & _package_file_names()
+    mapped = _declared_model_files(_manifest_flow_ids(capability, workflow))
+    assert loaded == mapped, name
 
 
 def test_the_flux3_flow_declares_its_capped_models() -> None:

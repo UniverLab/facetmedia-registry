@@ -18,9 +18,12 @@ pixel size and by probing the MP4.
   about 8 s; `flux2-klein-4b` for uncapped commercial use under Apache-2.0,
   about 6 s.
 - `comfy.edit` to change an image you already have while keeping its framing
-  and character: another style, palette or mood. It runs `flux3-klein-edit`,
-  guided by up to ten reference images with no denoise slider —
-  reference-guided, not strength-guided. About 30 s per 1344 × 768 edit.
+  and character: another style, palette or mood. Its `workflow` picks
+  `flux3-klein-edit` (the default, strongest edits, FLUX Kommunity licence,
+  up to ten reference images) or `flux2-klein-img2img` (free: Apache-2.0
+  throughout, uncapped commercial use, one reference, no denoise control).
+  No denoise slider either way — reference-guided, not strength-guided.
+  About 30 s per 1344 × 768 edit with `flux3-klein-edit`.
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v` is movement-only: the prompt describes
   what moves inside the frame, never a camera move over a flat image. About
@@ -52,10 +55,9 @@ pair more than 5 % off it is refused — crop the source first for another frami
 `workflow` picks the still flow (`"flux3-klein"`, `"z-image-turbo"` or
 `"flux2-klein-4b"`, omitting it uses `"flux3-klein"`) or the clip flow
 (`"wan22-i2v"` or `"wan22-i2v-fast"`, omitting it uses `"wan22-i2v"`); an
-edit has no `workflow` input — it always uses `flux3-klein-edit`. For an
-uncapped edit under Apache-2.0, copy `flows/flux2-klein-img2img.json` as the
-piece's own `flow` (it loads only Apache-2.0 weights). Any of the three
-takes `flow` instead:
+edit's `workflow` picks `"flux3-klein-edit"` (the default, FLUX Kommunity
+licence) or `"flux2-klein-img2img"` (Apache-2.0 only, uncapped commercial
+use). Any of the three takes `flow` instead:
 a path to the piece's own flow file, exclusive with `workflow`. An entry
 may also set `steps`, `cfg`, `sampler`, `scheduler` and `shift`; each
 defaults to the flow's own value — the Flows section lists every flow's
@@ -158,7 +160,7 @@ each graph's placeholders, params and uploads.
 | `flux3-klein` | `still` | composed scenes, ~10 s |
 | `flux2-klein-4b` | `still` | uncapped commercial use, ~6 s |
 | `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, ~30 s |
-| `flux2-klein-img2img` | `edit` | uncapped edit from one reference (own `flow` only), ~23 s |
+| `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, ~23 s |
 | `wan22-i2v` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
 | `wan22-i2v-fast` | `clip` | motion drafts in half the time |
 
@@ -208,7 +210,10 @@ defaults, and `graph` with `"$key"` placeholders — and an edit or clip flow
 keeps `"uploads": ["image"]`, or the reference never reaches the server.
 Copy a package flow from `packages/comfy/flows/`; `examples/own-flow.toml`
 runs such a copy of `z-image-turbo` with steps 10. `flow` and `workflow`
-together fail before the server starts. Every model file the graph names
+together fail before the server starts. An own flow is gated by the models
+it loads, not by its capability: a copy of `flux2-klein-img2img.json` needs
+no acceptance, a copy of `flux3-klein-edit.json` needs the FLUX Kommunity
+licence accepted. No licence is ever accepted on anyone's behalf. Every model file the graph names
 (any `*_name` loader input) must be one of the manifest's pinned files, or
 the run fails naming it and listing the allowed ones. Unknown node classes
 fail with ComfyUI's own error; facet installs no custom nodes. VRAM is the
@@ -300,8 +305,7 @@ Every receipt carries its flow's `license` (`model`, `spdx`,
 `commercial_use`), so the tier travels with the asset: a receipt naming
 `flux3-klein-unet` is capped, one naming `flux2-klein-unet` is not. For
 uncapped commercial stills pick `workflow: "flux2-klein-4b"` explicitly; for
-an uncapped edit, copy `flows/flux2-klein-img2img.json` as the piece's own
-`flow`. `doctor` flags the capped rows as its `licenses` check.
+an uncapped edit, `workflow: "flux2-klein-img2img"`. `doctor` flags the capped rows as its `licenses` check.
 
 ## Pitfalls
 
@@ -314,9 +318,9 @@ an uncapped edit, copy `flows/flux2-klein-img2img.json` as the piece's own
 - No klein flow carries a scheduler or a shift: setting either knob there
   fails with the client's unknown-key error before the server starts. Set
   `steps`, `cfg` and `sampler` on a klein entry; all five knobs work on
-  the Wan flows. A `bbox` set on a `flux2-klein-4b` still or a piece using
-  the legacy `flux2-klein-img2img` flow fails the same way: those graphs
-  carry no boxes input.
+  the Wan flows. A `bbox` set on a `flux2-klein-4b` still or an edit using
+  `workflow: "flux2-klein-img2img"` fails the same way: those graphs carry
+  no boxes input.
 - Generated images hold no text or data: no caption, captions, chart, graph,
   label, labels, letter, letters, logo, sign, text, title, word, words — even
   negated ("no text") or inside a phrase ("folded letter"). The prompt
