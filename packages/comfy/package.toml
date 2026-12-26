@@ -1,6 +1,6 @@
 name = "comfy"
-version = "0.5.1"
-requires_facet = ">=0.1.0b7,<0.2"
+version = "0.6.0"
+requires_facet = ">=0.1.0b8,<0.2"
 protocol = 1
 provider = "ComfyUI project"
 tool_name = "ComfyUI"
@@ -27,8 +27,13 @@ entry = "runner.py"
 
 [requirements]
 gpu = true
+gpu_vendors = ["nvidia", "amd"]
 ram_gb = 16
 disk_gb = 48
+
+[engine.server.amd]
+lock = "rocm.lock"
+index_url = "https://download.pytorch.org/whl/rocm7.2"
 
 [[secrets]]
 name = "huggingface-token"
