@@ -284,8 +284,8 @@ file. Before filling the graph, the runner posts the piece's `source` — or
 each clip entry's first frame — to the server's `/upload/image` endpoint (the
 lab's multipart protocol, `overwrite` set) and fills `$image` with the name
 the server answers, `subfolder/name` when it names one. On
-`flux3-klein-edit` the piece's `images` upload as `image2` onward, and empty
-slots repeat `image`. One upload set serves every edit entry; a clip uploads
+`flux3-klein-edit` the piece's `images` upload as `image2` onward, and an empty
+slot is left out of the graph (the older edit flows repeat `image` into it). One upload set serves every edit entry; a clip uploads
 once per entry. The run prints `<file> uploaded as <name>` — the file's
 name and the name the server stored — so the log shows what reached the
 server.
@@ -394,6 +394,10 @@ The wait for a ComfyUI job is at least 900 s and grows with the work asked:
 `length` for clips and 1 for stills and edits. A 1280 × 704, 49-frame, 20-step
 clip waits 2020 s. Above 10800 s the request is refused before anything is sent,
 so ask for fewer frames or steps, or a smaller size.
+
+## Version 0.5.3
+
+`flux3-klein` now samples as BFL's official workflow does: a ModelSamplingFlux (shifts 2.77259) feeds one KSampler on the simple scheduler, with an empty CLIPTextEncode as the negative, replacing the FLUX 2 sampling path. `flux3-klein-edit` gathers its source and up to nine extra references in one ReferenceMultiLatent at 1 MP instead of a VAEEncode and ReferenceLatent chain, and an unfilled reference slot is left out of the graph.
 
 ## Version 0.5.2
 

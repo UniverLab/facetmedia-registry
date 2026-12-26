@@ -76,6 +76,7 @@ KLEIN_SAMPLER = "euler"
 FLUX3_STEPS = 16
 FLUX3_CFG = 1
 FLUX3_SAMPLER = "euler"
+FLUX3_SHIFT = 2.77259
 FLUX3_UNET = "flux3-image-klein-int8-convrot.safetensors"
 FLUX3_VAE = "flux2-vae.safetensors"
 FLUX3_CLIP = "qwen3vl_4b_fp8_scaled.safetensors"
@@ -625,23 +626,35 @@ def _assert_upload(upload_file: Path, reference: Path) -> None:
     assert body.rstrip().endswith(b"--")
 
 
-def _assert_edit_graph(graph_file: Path, second: str = "source.png") -> None:
-    """The default edit posts the capped FLUX 3 graph: one or two references."""
+def _assert_edit_graph(graph_file: Path, second: str | None = None) -> None:
+    """The capped FLUX 3 edit graph: one reference, or two when ``second`` names one.
+
+    An unfilled reference slot is removed from the graph, never repeated.
+    """
     graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
     assert graph["source"]["class_type"] == "LoadImage"
     assert graph["source"]["inputs"]["image"] == "source.png"
-    assert graph["ref2"]["inputs"]["image"] == second
-    assert graph["reference"]["class_type"] == "ReferenceLatent"
-    assert graph["reference2"]["inputs"]["conditioning"] == ["reference", 0]
-    assert graph["guider"]["inputs"]["positive"] == ["reference10", 0]
+    assert graph["refs"]["class_type"] == "ReferenceMultiLatent"
+    assert graph["refs"]["inputs"]["images.image1"] == ["source", 0]
+    if second is None:
+        assert "ref2" not in graph
+        assert "images.image2" not in graph["refs"]["inputs"]
+    else:
+        assert graph["ref2"]["inputs"]["image"] == second
+        assert graph["refs"]["inputs"]["images.image2"] == ["ref2", 0]
+    assert "images.image3" not in graph["refs"]["inputs"]
+    assert "ref3" not in graph
+    assert graph["refs"]["inputs"]["positive"] == ["combined", 0]
+    assert graph["sampler"]["inputs"]["positive"] == ["refs", 0]
+    assert graph["sampler"]["inputs"]["negative"] == ["refs", 1]
+    assert graph["sampler"]["inputs"]["seed"] == SEED
+    assert graph["sampler"]["inputs"]["steps"] == FLUX3_STEPS
     assert graph["positive_text"]["inputs"]["text"] == PROMPT
-    assert graph["noise"]["inputs"]["noise_seed"] == SEED
-    assert graph["sigmas"]["inputs"]["steps"] == FLUX3_STEPS
     assert graph["latent"]["inputs"]["width"] == WIDTH
     assert graph["latent"]["inputs"]["height"] == HEIGHT
     assert graph["save"]["inputs"]["filename_prefix"] == "foto-producto"
     assert "$image" not in json.dumps(graph)
-    assert "denoise" not in json.dumps(graph)
+    assert graph["sampler"]["inputs"]["denoise"] == 1.0
     assert graph["unet"]["inputs"]["unet_name"] == FLUX3_UNET
     assert graph["vae"]["inputs"]["vae_name"] == FLUX3_VAE
 
@@ -818,15 +831,20 @@ def _assert_flux3_graph(graph_file: Path) -> None:
     assert graph["positive"]["inputs"]["text"] == PROMPT
     assert graph["boxes"]["inputs"]["text"] == ""
     assert graph["conditioning"]["inputs"]["conditioning_2"] == ["boxes", 0]
-    assert graph["guider"]["inputs"]["positive"] == ["conditioning", 0]
-    assert graph["noise"]["inputs"]["noise_seed"] == SEED
-    assert graph["sigmas"]["inputs"]["steps"] == FLUX3_STEPS
-    assert graph["guider"]["inputs"]["cfg"] == FLUX3_CFG
-    assert graph["select"]["inputs"]["sampler_name"] == FLUX3_SAMPLER
+    assert graph["sampler"]["class_type"] == "KSampler"
+    assert graph["sampler"]["inputs"]["positive"] == ["conditioning", 0]
+    assert graph["sampler"]["inputs"]["seed"] == SEED
+    assert graph["sampler"]["inputs"]["steps"] == FLUX3_STEPS
+    assert graph["sampler"]["inputs"]["cfg"] == FLUX3_CFG
+    assert graph["sampler"]["inputs"]["sampler_name"] == FLUX3_SAMPLER
+    assert graph["sampler"]["inputs"]["scheduler"] == "simple"
+    assert graph["model_sampling"]["class_type"] == "ModelSamplingFlux"
+    assert graph["model_sampling"]["inputs"]["max_shift"] == FLUX3_SHIFT
+    assert graph["model_sampling"]["inputs"]["base_shift"] == FLUX3_SHIFT
+    assert "guider" not in graph
     assert graph["latent"]["class_type"] == "EmptyFlux2LatentImage"
     assert graph["latent"]["inputs"]["width"] == WIDTH
     assert graph["latent"]["inputs"]["height"] == HEIGHT
-    assert "shift" not in json.dumps(graph)
     assert "$" not in json.dumps(graph)
     assert graph["save"]["inputs"]["filename_prefix"] == "foto-producto"
     assert graph["unet"]["inputs"]["unet_name"] == FLUX3_UNET
