@@ -188,7 +188,7 @@ clip is 1280 × 704 at 24 fps and fills the GPU: about 7.8 GB of VRAM and
 RAM and 48 GB of disk for the pull.
 
 facet treats ComfyUI as an `[engine.server]`: `facet pull comfy` clones the
-pinned revision `3c1b7a17fdf239d35ce98cc777756f572d089795`, builds its venv
+pinned revision `96489a738aa2b10cf8505d63348543d5d9e0595a`, builds its venv
 from `requirements.txt` and downloads the twelve models; for the duration of a
 verb facet starts
 

@@ -137,3 +137,19 @@ jobs:
 
       - name: Check pinned downloads
         run: uv run --no-project --python 3.12 python scripts/check-downloads.py
+
+  # Fails when a diffusion model a flow loads has no class in comfy-classes.toml,
+  # or the class is absent from the ComfyUI pinned by its package.
+  comfy-classes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Check comfy classes against the pinned ComfyUI
+        run: uv run --no-project --python 3.12 python scripts/check-comfy-classes.py

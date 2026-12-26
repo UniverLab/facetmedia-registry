@@ -6,7 +6,7 @@ the runner never starts or configures it by hand.
 ## Pin and pull
 
 `facet pull comfy` clones `https://github.com/comfyanonymous/ComfyUI.git`
-at the pinned revision `3c1b7a17fdf239d35ce98cc777756f572d089795` into the
+at the pinned revision `96489a738aa2b10cf8505d63348543d5d9e0595a` into the
 facet home, builds its venv from the checkout's `requirements.txt`, and
 downloads the ten manifest models next to it (about 34.3 GB; the shared Qwen
 clip downloads once). Later runs are offline.

@@ -1,0 +1,7 @@
+# The ComfyUI class (comfy/supported_models.py) that detects each diffusion
+# model a flow loads through UNETLoader. scripts/check-comfy-classes.py proves
+# every class named here exists in the pinned ComfyUI; it does not prove the
+# class detects a given file, which the real acceptance run covers.
+
+[models]
+relayvsr-x2-unet = "WAN22_RelayVSR"

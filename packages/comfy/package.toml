@@ -1,5 +1,5 @@
 name = "comfy"
-version = "0.5.0"
+version = "0.5.1"
 requires_facet = ">=0.1.0b7,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -16,7 +16,7 @@ python = "3.12"
 
 [engine.server]
 repo = "https://github.com/comfyanonymous/ComfyUI.git"
-rev = "3c1b7a17fdf239d35ce98cc777756f572d089795"
+rev = "96489a738aa2b10cf8505d63348543d5d9e0595a"
 requirements = "requirements.txt"
 launch = ["python", "main.py", "--listen", "127.0.0.1", "--port", "{{port}}", "--disable-pinned-memory"]
 health_url = "http://127.0.0.1:{{port}}/system_stats"
