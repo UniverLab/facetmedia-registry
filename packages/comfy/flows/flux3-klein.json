@@ -1,5 +1,5 @@
 {
-  "about": "FLUX 3 Image Klein distilled int8 (Black Forest Labs, FLUX-Kommunity-NC: non-commercial over US$5M/yr revenue). Template: ComfyUI image_flux3_klein_text_to_image. 16 steps, cfg 1; the bbox text joins the prompt for layout.",
+  "about": "FLUX 3 Image Klein distilled int8 (Black Forest Labs, FLUX-Kommunity-NC: non-commercial over US$5M/yr revenue). Template: ComfyUI image_flux3_klein_text_to_image, wired like BFL's official workflow (ModelSamplingFlux, KSampler, simple scheduler). 16 steps, cfg 1; the bbox text joins the prompt for layout.",
   "params": {"width": 1344, "height": 768, "seed": 0, "steps": 16, "cfg": 1, "sampler": "euler", "bbox": ""},
   "graph": {
     "unet": {
@@ -56,33 +56,6 @@
         ]
       }
     },
-    "negative": {
-      "class_type": "ConditioningZeroOut",
-      "inputs": {
-        "conditioning": [
-          "positive",
-          0
-        ]
-      }
-    },
-    "guider": {
-      "class_type": "CFGGuider",
-      "inputs": {
-        "model": [
-          "unet",
-          0
-        ],
-        "positive": [
-          "conditioning",
-          0
-        ],
-        "negative": [
-          "negative",
-          0
-        ],
-        "cfg": "$cfg"
-      }
-    },
     "latent": {
       "class_type": "EmptyFlux2LatentImage",
       "inputs": {
@@ -91,43 +64,48 @@
         "batch_size": 1
       }
     },
-    "sigmas": {
-      "class_type": "Flux2Scheduler",
+    "model_sampling": {
+      "class_type": "ModelSamplingFlux",
       "inputs": {
-        "steps": "$steps",
+        "model": [
+          "unet",
+          0
+        ],
+        "max_shift": 2.77259,
+        "base_shift": 2.77259,
         "width": "$width",
         "height": "$height"
       }
     },
-    "noise": {
-      "class_type": "RandomNoise",
+    "negative": {
+      "class_type": "CLIPTextEncode",
       "inputs": {
-        "noise_seed": "$seed"
-      }
-    },
-    "select": {
-      "class_type": "KSamplerSelect",
-      "inputs": {
-        "sampler_name": "$sampler"
+        "text": "",
+        "clip": [
+          "clip",
+          0
+        ]
       }
     },
     "sampler": {
-      "class_type": "SamplerCustomAdvanced",
+      "class_type": "KSampler",
       "inputs": {
-        "noise": [
-          "noise",
+        "model": [
+          "model_sampling",
           0
         ],
-        "guider": [
-          "guider",
+        "seed": "$seed",
+        "steps": "$steps",
+        "cfg": "$cfg",
+        "sampler_name": "$sampler",
+        "scheduler": "simple",
+        "denoise": 1.0,
+        "positive": [
+          "conditioning",
           0
         ],
-        "sampler": [
-          "select",
-          0
-        ],
-        "sigmas": [
-          "sigmas",
+        "negative": [
+          "negative",
           0
         ],
         "latent_image": [

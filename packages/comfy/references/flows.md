@@ -21,6 +21,8 @@ byte-identical except the edit flows, whose params open to
 | `wan22-i2v.json` | `clip` | Wan 2.2 TI2V 5B unet, UMT5 clip, Wan 2.2 VAE |
 | `wan22-i2v-fast.json` | `clip` | Wan 2.2 TI2V 5B unet, UMT5 clip, Wan 2.2 VAE, FastWan LoRA |
 
+`flux3-klein.json` samples as BFL's official workflow does: a ModelSamplingFlux (shifts 2.77259) feeds one KSampler on the simple scheduler, with an empty CLIPTextEncode as the negative. `flux3-klein-edit.json` samples the same way and gathers its source and up to nine extra references in one ReferenceMultiLatent at 1 MP (resize), whose positive and negative outputs feed the KSampler; a reference slot the piece leaves empty is left out of the graph.
+
 The unet, clip, vae and LoRA load by the filenames of the manifest models;
 the z-image-turbo and FLUX.2 flows share the one Qwen clip file (`qwen_3_4b_fp8_mixed.safetensors`,
 listed twice in the manifest as `z-image-qwen-clip` and `flux2-qwen-clip`),
@@ -48,7 +50,7 @@ adds `Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors`.
   Params: image `""` to `image10` `""`, prompt `""`, bbox `""`,
   name `"edit"`, width 1344, height 768, seed 0, steps 16, cfg 1, sampler
   `euler`. The piece's `source` uploads as `image`, `images` as `image2`
-  onward; empty slots repeat `image`.
+  onward; an empty slot is left out of the graph.
 - `flux2-klein-img2img`: `$prompt`, `$seed`, `$width`, `$height`, `$name`,
   `$steps`, `$cfg`, `$sampler`, `$image`. Params: image `""`, prompt `""`,
   name `"edit"`, width 1344, height 768, seed 0, steps 4, cfg 1, sampler
@@ -79,7 +81,7 @@ runner posts the piece's `source` — or each clip entry's first frame — to
 the server's `/upload/image` endpoint (the lab's multipart protocol,
 `overwrite` set) and fills `$image` with the name the server answers,
 `subfolder/name` when it names one. On `flux3-klein-edit` the piece's
-`images` upload as `image2` onward, and empty slots repeat `image`. One
+`images` upload as `image2` onward, and an empty slot is left out of the graph (the older edit flows repeat `image` into it). One
 upload set serves every edit entry; a clip uploads once per entry. The run
 prints `<file> uploaded as <name>` — the file's name and the name the
 server stored — so the log shows what reached the server.

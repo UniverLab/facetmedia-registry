@@ -23,6 +23,7 @@ only comfy's flows, sizes, model map and thin entry-point wiring.
 
 from __future__ import annotations
 
+import copy
 import importlib
 import json
 import sys
@@ -307,17 +308,27 @@ def _extra_references(req: Request, inputs: dict[str, Any]) -> list[Path]:
     return [path if path.is_absolute() else req.piece_dir / path for path in paths]
 
 
+def _has_reference_multi(graph: dict[str, Any]) -> bool:
+    """Whether the graph gathers its references in one ReferenceMultiLatent."""
+    return any(
+        isinstance(body, dict) and body.get("class_type") == "ReferenceMultiLatent"
+        for body in graph.values()
+    )
+
+
 def _upload_references(
     req: Request, flow: dict[str, Any], inputs: dict[str, Any], source: Path | None
 ) -> dict[str, str]:
     """The server names for the flow's ``image`` to ``image10`` placeholders.
 
     The piece's source uploads first; ``images`` fills ``image2`` onward.
-    Placeholders with no file repeat the first name, so every LoadImage the
-    graph wires reads a file the server holds.
+    A flow of the older ReferenceLatent chain repeats the first name into the
+    placeholders with no file, so every LoadImage it wires reads a file the
+    server holds; a ReferenceMultiLatent flow drops those slots instead.
     """
+    graph = flow["graph"]
     keys = sorted(
-        (key for key in comfyclient.placeholders(flow["graph"]) if _is_image_key(key)),
+        (key for key in comfyclient.placeholders(graph) if _is_image_key(key)),
         key=_image_order,
     )
     if not keys or source is None:
@@ -330,9 +341,58 @@ def _upload_references(
     for key, path in zip(keys, files, strict=False):
         uploaded[key] = comfyclient.upload(path)
         print(f"{path.name} uploaded as {uploaded[key]}", flush=True)
-    for key in keys:
-        uploaded.setdefault(key, uploaded[keys[0]])
+    if not _has_reference_multi(graph):
+        for key in keys:
+            uploaded.setdefault(key, uploaded[keys[0]])
     return uploaded
+
+
+def _slot_of(body: Any) -> str | None:
+    """The reference placeholder a LoadImage node reads, e.g. ``image3``; else None."""
+    if not isinstance(body, dict) or body.get("class_type") != "LoadImage":
+        return None
+    inputs = body.get("inputs")
+    raw = inputs.get("image") if isinstance(inputs, dict) else None
+    if isinstance(raw, str) and raw.startswith("$") and _is_image_key(raw[1:]):
+        return raw[1:]
+    return None
+
+
+def _slot_input(key: str) -> str:
+    """The ReferenceMultiLatent input a placeholder feeds, as ComfyUI keys it.
+
+    The node's autogrow ``images`` input is keyed ``images.imageN`` in a prompt;
+    ``image`` is ``image1``.
+    """
+    return f"images.image{1 if key == 'image' else key.removeprefix('image')}"
+
+
+def _drop_reference_input(body: Any, input_name: str) -> None:
+    """Remove one image input from a ReferenceMultiLatent node, if it is one."""
+    if isinstance(body, dict) and body.get("class_type") == "ReferenceMultiLatent":
+        inputs = body.get("inputs")
+        if isinstance(inputs, dict):
+            inputs.pop(input_name, None)
+
+
+def _slot_graph(graph: dict[str, Any], given: set[str]) -> dict[str, Any]:
+    """The graph without the reference slots the piece leaves unfilled.
+
+    Only a ReferenceMultiLatent graph is trimmed: each unfilled LoadImage is
+    removed with the image input it fed, so no link dangles. Any other graph
+    comes back unchanged.
+    """
+    if not _has_reference_multi(graph):
+        return graph
+    trimmed = copy.deepcopy(graph)
+    for name, body in list(trimmed.items()):
+        key = _slot_of(body)
+        if key is None or key in given:
+            continue
+        del trimmed[name]
+        for node in trimmed.values():
+            _drop_reference_input(node, _slot_input(key))
+    return trimmed
 
 
 def _size_edit(
@@ -397,7 +457,7 @@ def run(req: Request) -> dict[str, Any]:
             entry_values["image"] = _upload_entry(req, entry)
         else:
             entry_values.update(uploads)
-        graph = comfyclient.fill(flow["graph"], entry_values)
+        graph = comfyclient.fill(_slot_graph(flow["graph"], set(uploads)), entry_values)
         found = comfyclient.images(comfyclient.history(comfyclient.submit(graph), timeout_s=wait))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)

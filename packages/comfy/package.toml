@@ -1,5 +1,5 @@
 name = "comfy"
-version = "0.5.2"
+version = "0.5.4"
 requires_facet = ">=0.1.0b7,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -184,13 +184,13 @@ bytes = 660874456
 path = "wan2v2-fastwan-lora/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"
 
 [capabilities.still]
-summary = "Still illustration with the flux3-klein (~10 s), z-image-turbo (~8 s) or flux2-klein-4b (~6 s) flow, per 1344x768 image."
+summary = "Still illustration: flux2-klein-4b 1024x576: 3 min 38 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); flux3-klein 1344x768: 3 min 26 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); z-image-turbo: not measured yet."
 kind = "image"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.still.i18n.es]
-summary = "Ilustración fija con el flujo flux3-klein (~10 s), z-image-turbo (~8 s) o flux2-klein-4b (~6 s), por imagen de 1344x768."
+summary = "Ilustración fija: flux2-klein-4b 1024x576: 3 min 38 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); flux3-klein 1344x768: 3 min 26 s, mismo equipo; z-image-turbo: aún no medido."
 
 [capabilities.still.inputs.image]
 type = "array"
@@ -284,13 +284,13 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.edit]
-summary = "Reference-guided edit by instruction with the flux3-klein-edit flow (~30 s); output size follows source aspect."
+summary = "Reference-guided edit by instruction: flux2-klein-img2img 1344x768: 4 min 24 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); flux3-klein-edit 1100x1100 reference to 1024x1024: did not finish within the 900 s limit on an RTX 5060 8 GB (comfy 0.5.2, one run); output size follows source aspect."
 kind = "image"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.edit.i18n.es]
-summary = "Edición guiada por referencia según instrucciones con el flujo flux3-klein-edit (~30 s); el tamaño de salida sigue la proporción del origen."
+summary = "Edición por referencia: flux2-klein-img2img 1344x768: 4 min 24 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); flux3-klein-edit 1100x1100: no terminó en 900 s; tamaño según origen."
 
 [capabilities.edit.inputs.source]
 type = "path"
@@ -369,7 +369,7 @@ description = "Bounding boxes on the 0-1000 grid naming what goes where, e.g. [1
 type = "enum"
 values = ["flux3-klein-edit", "flux2-klein-img2img"]
 default = "flux2-klein-img2img"
-description = "Edit flow: flux2-klein-img2img for edits under Apache-2.0 with uncapped commercial use (it has no denoise control, the default); flux3-klein-edit for the strongest edits under the FLUX Kommunity licence. Omitting it uses flux2-klein-img2img."
+description = "Edit flow: flux2-klein-img2img for edits under Apache-2.0 with uncapped commercial use (it has no denoise control, the default); flux3-klein-edit for the strongest edits under the FLUX Kommunity licence. Omitting it uses flux2-klein-img2img. On an 8 GB card this flow does not finish within the 900 s limit; flux2-klein-img2img, the default, does. Measured on RTX 5060 8 GB, comfy 0.5.2, one run."
 
 [capabilities.edit.flow_models]
 flux3-klein-edit = ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"]
@@ -384,13 +384,13 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.clip]
-summary = "Micro video from a still with the wan22-i2v flow (~7 min); output size follows source aspect."
+summary = "Micro video from a still: wan22-i2v 640x384, 25 frames: 5 min 17 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); wan22-i2v-fast: not measured yet; output size follows source aspect."
 kind = "video"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.clip.i18n.es]
-summary = "Microvideo a partir de una imagen fija con el flujo wan22-i2v (~7 min); el tamaño de salida sigue la proporción del origen."
+summary = "Microvideo desde una imagen: wan22-i2v 640x384, 25 fotogramas: 5 min 17 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); wan22-i2v-fast: aún no medido; tamaño de salida según origen."
 
 [capabilities.clip.inputs.image]
 type = "array"

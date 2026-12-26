@@ -7,11 +7,14 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -22,6 +25,11 @@ PACKAGE = "demo"
 MODEL_PATH = "wan2v2-unet/Wan2_2-TI2V-5B.safetensors"
 MODEL_ID = "wan2v2-unet"
 CLASS = "WAN22_T2V"
+RETRY_ATTEMPTS = 4
+SINGLE_ATTEMPT = 1
+RETRIED_ONCE = 2
+NOT_FOUND = 404
+UNAVAILABLE = 503
 
 SUPPORTED = (
     "class Flux2(Flux):\n    pass\n\n"
@@ -175,3 +183,75 @@ def test_main_exits_one_and_prints_each_failure_on_stderr(
     err = capsys.readouterr().err
     assert PACKAGE in err
     assert CHECK.CLASSES_FILE in err
+
+
+@pytest.fixture
+def no_delays(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(CHECK, "RETRY_DELAYS", (0, 0, 0))
+
+
+def _scripted_urlopen(monkeypatch: pytest.MonkeyPatch, outcomes: list[Any]) -> list[Any]:
+    """Patch urlopen so call n raises outcomes[n] if it is an exception, else returns it as text."""
+    calls: list[Any] = []
+
+    def fake(request: Any, timeout: float | None = None) -> io.BytesIO:
+        calls.append(request)
+        outcome = outcomes[len(calls) - 1]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return io.BytesIO(str(outcome).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    return calls
+
+
+def _http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://example.invalid", code, "msg", None, io.BytesIO(b""))
+
+
+def test_a_503_then_success_returns_the_text_after_one_retry(
+    monkeypatch: pytest.MonkeyPatch, no_delays: None
+) -> None:
+    calls = _scripted_urlopen(monkeypatch, [_http_error(UNAVAILABLE), SUPPORTED])
+    assert CHECK.fetch_supported(REV) == SUPPORTED
+    assert len(calls) == RETRIED_ONCE
+
+
+def test_four_consecutive_503s_raise_with_the_attempt_count(
+    monkeypatch: pytest.MonkeyPatch, no_delays: None
+) -> None:
+    calls = _scripted_urlopen(monkeypatch, [_http_error(UNAVAILABLE)] * RETRY_ATTEMPTS)
+    with pytest.raises(OSError) as info:
+        CHECK.fetch_supported(REV)
+    assert str(info.value).endswith(f"(after {RETRY_ATTEMPTS} attempts)")
+    assert str(UNAVAILABLE) in str(info.value)
+    assert len(calls) == RETRY_ATTEMPTS
+
+
+def test_a_404_fails_after_exactly_one_attempt(
+    monkeypatch: pytest.MonkeyPatch, no_delays: None
+) -> None:
+    calls = _scripted_urlopen(monkeypatch, [_http_error(NOT_FOUND)])
+    with pytest.raises(urllib.error.HTTPError) as info:
+        CHECK.fetch_supported(REV)
+    assert info.value.code == NOT_FOUND
+    assert "after" not in str(info.value)
+    assert len(calls) == SINGLE_ATTEMPT
+
+
+def test_a_refused_connection_is_retried(monkeypatch: pytest.MonkeyPatch, no_delays: None) -> None:
+    calls = _scripted_urlopen(monkeypatch, [urllib.error.URLError("refused"), SUPPORTED])
+    assert CHECK.fetch_supported(REV) == SUPPORTED
+    assert len(calls) == RETRIED_ONCE
+
+
+def test_a_class_missing_from_the_pin_still_exits_nonzero_through_the_real_fetch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_delays: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _write_package(tmp_path)
+    _scripted_urlopen(monkeypatch, ["class Flux2(Flux):\n    pass\n"])
+    assert CHECK.main(["--root", str(tmp_path)]) == 1
+    assert CLASS in capsys.readouterr().err

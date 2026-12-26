@@ -99,6 +99,8 @@ KNOB_INPUTS = {
     "scheduler": "scheduler",
     "shift": "shift",
 }
+#: The FLUX 3 flows pin the scheduler to BFL's literal "simple", as its official workflow does.
+PINNED_SCHEDULERS = {"flux3-klein": "simple", "flux3-klein-edit": "simple"}
 #: Every flow's sampling knobs: the default each placeholder falls back to.
 FLOW_KNOBS = {
     "z-image-turbo": {
@@ -395,10 +397,32 @@ def test_the_thirteen_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_5_2() -> None:
-    assert MANIFEST["version"] == "0.5.2"
+def test_the_package_is_at_version_0_5_4() -> None:
+    assert MANIFEST["version"] == "0.5.4"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
+
+
+MEASURED_DURATIONS = ("3 min 38 s", "3 min 26 s", "4 min 24 s", "5 min 17 s", "900 s", "115 s")
+DURATION_FIGURE = re.compile(r"\d+(\.\d+)?\s*(s|sec|secs|seconds|min)\b")
+
+
+def test_no_comfy_summary_quotes_a_duration_that_was_not_measured() -> None:
+    """Each comfy summary, its Spanish twin and the edit workflow text quote only measured times."""
+    texts: dict[str, str] = {}
+    for name in ("still", "edit", "clip"):
+        capability = MANIFEST["capabilities"][name]
+        texts[f"{name}.summary"] = capability["summary"]
+        texts[f"{name}.i18n.es.summary"] = capability["i18n"]["es"]["summary"]
+    texts["edit.inputs.workflow.description"] = MANIFEST["capabilities"]["edit"]["inputs"][
+        "workflow"
+    ]["description"]
+    for where, text in texts.items():
+        assert not re.search(r"~\s*\d", text), where
+        rest = text
+        for measured in MEASURED_DURATIONS:
+            rest = rest.replace(measured, "")
+        assert not DURATION_FIGURE.search(rest), f"{where}: {rest!r}"
 
 
 @pytest.mark.parametrize("capability", ["still", "edit", "clip"])
@@ -938,13 +962,14 @@ def test_the_flux3_flow_fills_the_names_of_its_three_models() -> None:
         "sampler",
         "name",
     }
-    # The boxes join the prompt before the guider sees it.
+    # The boxes join the prompt before the sampler sees it.
     assert graph["conditioning"]["inputs"]["conditioning_1"] == ["positive", 0]
     assert graph["conditioning"]["inputs"]["conditioning_2"] == ["boxes", 0]
-    assert graph["guider"]["inputs"]["positive"] == ["conditioning", 0]
+    assert graph["sampler"]["inputs"]["positive"] == ["conditioning", 0]
+    assert graph["sampler"]["inputs"]["scheduler"] == "simple"
 
 
-def test_the_flux3_edit_flow_chains_ten_references() -> None:
+def test_the_flux3_edit_flow_gathers_ten_references() -> None:
     graph = FLOW_FLUX3_EDIT["graph"]
     assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
     assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux3-qwen3vl-clip"][2]).name
@@ -966,16 +991,18 @@ def test_the_flux3_edit_flow_chains_ten_references() -> None:
         "sampler",
         "name",
     }
-    # Every reference loads its file, encodes it, and chains after the last.
+    # Every reference loads its file; one ReferenceMultiLatent gathers the ten.
     for n in range(1, 11):
         key = "image" if n == 1 else f"image{n}"
         load = "source" if n == 1 else f"ref{n}"
         assert graph[load]["class_type"] == "LoadImage"
         assert graph[load]["inputs"]["image"] == f"${key}"
-    assert graph["reference"]["inputs"]["conditioning"] == ["combined", 0]
-    assert graph["reference10"]["inputs"]["conditioning"] == ["reference9", 0]
-    assert graph["guider"]["inputs"]["positive"] == ["reference10", 0]
-    assert "denoise" not in json.dumps(graph)
+        assert graph["refs"]["inputs"][f"images.image{n}"] == [load, 0]
+    assert graph["refs"]["inputs"]["positive"] == ["combined", 0]
+    assert graph["refs"]["inputs"]["negative"] == ["negative", 0]
+    assert graph["sampler"]["inputs"]["positive"] == ["refs", 0]
+    assert graph["sampler"]["inputs"]["negative"] == ["refs", 1]
+    assert graph["sampler"]["inputs"]["denoise"] == 1.0
 
 
 def test_the_wan_flow_animates_the_uploaded_still() -> None:
@@ -1052,12 +1079,16 @@ def test_every_flow_has_each_knob_as_a_placeholder_with_todays_default() -> None
         found = _knob_inputs(data["graph"])
         assert {"steps", "cfg", "sampler_name"} <= set(found), flow_name
         for input_key, values in found.items():
+            if input_key == "scheduler" and flow_name in PINNED_SCHEDULERS:
+                assert set(values) == {PINNED_SCHEDULERS[flow_name]}, flow_name
+                continue
             knob = KNOB_INPUTS[input_key]
             assert knob in knobs, (flow_name, input_key)
             # Every carrier is a placeholder, never a literal left in the flow.
             assert values == [f"${knob}"] * len(values), (flow_name, input_key, values)
         for optional in ("scheduler", "shift"):
-            assert (optional in found) == (optional in knobs), (flow_name, optional)
+            pinned = optional == "scheduler" and flow_name in PINNED_SCHEDULERS
+            assert (optional in found) == (optional in knobs or pinned), (flow_name, optional)
 
 
 def test_the_skill_is_valid_and_names_the_capability() -> None:
