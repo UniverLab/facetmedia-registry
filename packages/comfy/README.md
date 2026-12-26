@@ -7,10 +7,21 @@ reference image, changing it by instruction, and `facet run comfy.clip
 <piece.toml>` animates a still into `<name>.mp4`. All three belong to the
 **`image`** facet; the first two write the **`image`** kind and show through
 the image viewer, the clip writes the **`video`** kind and shows through the
-video viewer. A GPU is required: one model at a time, about 10 s per
-1344 × 768 image on flux3-klein, about 8 s on z-image-turbo, about 6 s on
-flux2-klein-4b, about 30 s per edit, and about 7 minutes per two-second
-clip on wan22-i2v, about half that on its `wan22-i2v-fast` draft variant.
+video viewer. A GPU is required: one model at a time. Measured end to end on an
+RTX 5060 8 GB (comfy 0.5.2, one run each, whole `facet run` including starting
+ComfyUI and loading the models):
+
+| Capability | Workflow | Size | Time |
+|------------|----------|------|------|
+| `comfy.still` | `flux2-klein-4b` | 1024 × 576 | 3 min 38 s |
+| `comfy.still` | `flux3-klein` | 1344 × 768 | 3 min 26 s |
+| `comfy.edit` | `flux2-klein-img2img` | 1344 × 768 | 4 min 24 s |
+| `comfy.edit` | `flux3-klein-edit` | reference 1100 × 1100, output 1024 × 1024 | did not finish within the 900 s limit: about 115 s per sampling step, stopped on step 5 of 16 |
+| `comfy.clip` | `wan22-i2v` | 640 × 384, 25 frames | 5 min 17 s |
+| `comfy.still` | `z-image-turbo` | | not measured yet |
+| `comfy.clip` | `wan22-i2v-fast` | | not measured yet |
+
+Cause of the slow steps (about 115 s each): not established.
 
 ComfyUI 0.48.0 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned
@@ -117,8 +128,7 @@ prompt = "Edit the reference image into a two-color linocut print in deep indigo
 ```
 
 That pair is the approved piece (`examples/img2img.toml`):
-`print-iteration.png` came from `editorial-illustration.png` in 22.7 s at
-1344 × 768, keeping the character and framing while turning the picture into
+`print-iteration.png` came from `editorial-illustration.png` at 1344 × 768, keeping the character and framing while turning the picture into
 a blue and cream print.
 
 A clip instead carries `image` per entry — the clip's first frame — and no
@@ -149,8 +159,8 @@ and reproducible frame by frame. Reach for Wan only when something inside
 the picture has to move: fog advancing, steam rising, water rippling, light
 drifting. Even then the motion guidance is narrow: steam and fog read clearly
 in a two-second clip, while a subtle camera move, even one the prompt names,
-barely registers. Do not spend seven minutes on a move GSAP draws in one
-second.
+barely registers. Do not spend minutes on a move GSAP draws in one second: the
+measured 25-frame wan22-i2v clip took 5 min 17 s.
 
 The fields below are what `facet describe comfy.clip --json` reports.
 
@@ -196,8 +206,8 @@ Each entry's first frame is uploaded on its own: the runner posts it to
 with the name the server answers, so one piece can animate several different
 stills. The log prints one `<file> uploaded as <name>` line per entry.
 
-Three approved clips (`examples/clips.toml`), two seconds each at 1280 × 704,
-about seven minutes per clip on a fully used GPU: `pine-fog.mp4` (fog
+Three approved clips (`examples/clips.toml`), two seconds each at 1280 × 704
+(timing at this size not measured yet): `pine-fog.mp4` (fog
 drifting between pine trees), `cup-steam.mp4` (steam rising from a ceramic
 cup, static camera) and `street-watercolor.mp4` (a slow pan along a watercolor
 street). The forest and the cup are the reliable pair: something visible

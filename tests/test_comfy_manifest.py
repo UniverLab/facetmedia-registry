@@ -397,10 +397,32 @@ def test_the_thirteen_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_5_3() -> None:
-    assert MANIFEST["version"] == "0.5.3"
+def test_the_package_is_at_version_0_5_4() -> None:
+    assert MANIFEST["version"] == "0.5.4"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
+
+
+MEASURED_DURATIONS = ("3 min 38 s", "3 min 26 s", "4 min 24 s", "5 min 17 s", "900 s", "115 s")
+DURATION_FIGURE = re.compile(r"\d+(\.\d+)?\s*(s|sec|secs|seconds|min)\b")
+
+
+def test_no_comfy_summary_quotes_a_duration_that_was_not_measured() -> None:
+    """Each comfy summary, its Spanish twin and the edit workflow text quote only measured times."""
+    texts: dict[str, str] = {}
+    for name in ("still", "edit", "clip"):
+        capability = MANIFEST["capabilities"][name]
+        texts[f"{name}.summary"] = capability["summary"]
+        texts[f"{name}.i18n.es.summary"] = capability["i18n"]["es"]["summary"]
+    texts["edit.inputs.workflow.description"] = MANIFEST["capabilities"]["edit"]["inputs"][
+        "workflow"
+    ]["description"]
+    for where, text in texts.items():
+        assert not re.search(r"~\s*\d", text), where
+        rest = text
+        for measured in MEASURED_DURATIONS:
+            rest = rest.replace(measured, "")
+        assert not DURATION_FIGURE.search(rest), f"{where}: {rest!r}"
 
 
 @pytest.mark.parametrize("capability", ["still", "edit", "clip"])

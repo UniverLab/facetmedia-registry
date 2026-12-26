@@ -14,27 +14,34 @@ pixel size and by probing the MP4.
 - `comfy.still` for illustration, backgrounds or mood: a scene, an object,
   an editorial drawing, a watercolor. Pick the flow with the piece's
   `workflow` input: `flux2-klein-4b` (the default: free, uncapped commercial
-  use under Apache-2.0) about 6 s per 1344 × 768 image; `z-image-turbo` for
-  photographic realism, about 8 s; `flux3-klein` for composed scenes, about
-  10 s, gated: it needs the FLUX Kommunity licence and a stored Hugging Face
-  token to download.
+  use under Apache-2.0) 3 min 38 s at 1024 × 576 on an RTX 5060 8 GB
+  (measured end to end, comfy 0.5.2, one run); `z-image-turbo` for
+  photographic realism, not measured yet; `flux3-klein` for composed scenes,
+  3 min 26 s at 1344 × 768 on the same card, gated: it needs the FLUX
+  Kommunity licence and a stored Hugging Face token to download.
 - `comfy.edit` to change an image you already have while keeping its framing
   and character: another style, palette or mood. Its `workflow` picks
   `flux2-klein-img2img` (the default: free, Apache-2.0 throughout, uncapped
   commercial use, one reference, no denoise control) or `flux3-klein-edit`
   (strongest edits, FLUX Kommunity licence, up to ten reference images).
   No denoise slider either way — reference-guided, not strength-guided.
-  About 30 s per 1344 × 768 edit with `flux3-klein-edit`.
+  `flux2-klein-img2img` takes 4 min 24 s at 1344 × 768 on an RTX 5060 8 GB
+  (measured end to end, comfy 0.5.2, one run). `flux3-klein-edit` did not
+  finish within the 900 s limit on that card (reference 1100 × 1100, output
+  1024 × 1024, about 115 s per sampling step, stopped on step 5 of 16): on an
+  8 GB card use `flux2-klein-img2img`, the default.
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v` is movement-only: the prompt describes
   what moves inside the frame, never a camera move over a flat image. About
-  7 minutes per two-second clip. `wan22-i2v-fast` is the draft variant,
-  about half the time, and it drifts.
+  5 min 17 s for a 640 × 384, 25-frame clip on an RTX 5060 8 GB (measured end
+  to end, comfy 0.5.2, one run). `wan22-i2v-fast` is the draft variant, not
+  measured yet, and it drifts.
 - A camera move over a still — a zoom, a pan, a slow push — belongs to
   HyperFrames with GSAP first: seconds instead of minutes, reproducible
   frame by frame. Reach for Wan only when something inside the picture has
   to move. Even then a subtle camera move, even one the prompt names, barely
-  registers; do not spend seven minutes on a move GSAP draws in one second.
+  registers; do not spend minutes on a move GSAP draws in one second (the
+  measured 25-frame wan22-i2v clip above took 5 min 17 s).
 - Never for anything a person must read. Text, numbers, labels, charts and
   logos belong in HTML or SVG; a generated image carries image content only.
 
@@ -157,13 +164,13 @@ each graph's placeholders, params and uploads.
 
 | Flow | Capability | Pick it for |
 |------|------------|-------------|
-| `z-image-turbo` | `still` | photographic realism, ~8 s |
-| `flux3-klein` | `still` | composed scenes, ~10 s |
-| `flux2-klein-4b` | `still` | uncapped commercial use, ~6 s |
-| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, ~30 s |
-| `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, ~23 s |
-| `wan22-i2v` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
-| `wan22-i2v-fast` | `clip` | motion drafts in half the time |
+| `z-image-turbo` | `still` | photographic realism, not measured yet |
+| `flux3-klein` | `still` | composed scenes, 3 min 26 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `flux2-klein-4b` | `still` | uncapped commercial use, 3 min 38 s at 1024 × 576 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, did not finish within 900 s at 1100 × 1100 reference (RTX 5060 8 GB, comfy 0.5.2, one run) |
+| `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, 4 min 24 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `wan22-i2v` | `clip` | movement inside a still: fog, steam, 5 min 17 s for 640 × 384, 25 frames (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `wan22-i2v-fast` | `clip` | motion drafts, not measured yet |
 
 Each flow's sampling knobs and their defaults. An entry may set any of them
 and wins over the flow; omitting one keeps this value, so a piece that sets
@@ -277,9 +284,10 @@ length = 49
 equals the entry's `width` and `height`, reporting both. Read the image
 preview's `name`, `prompt`, `seed`, `width` and `height`, and open the PNG
 in the image viewer to look at it: the size says the flow ran, the picture
-says whether the prompt worked. About 10 s per 1344 × 768 image on
-flux3-klein, about 8 s on z-image-turbo, about 6 s on flux2-klein-4b, about
-30 s per edit.
+says whether the prompt worked. Measured on an RTX 5060 8 GB (comfy 0.5.2,
+one run, end to end): flux3-klein 3 min 26 s at 1344 × 768, flux2-klein-4b
+3 min 38 s at 1024 × 576, flux2-klein-img2img 4 min 24 s at 1344 × 768;
+z-image-turbo not measured yet.
 
 A clip is a `video` kind: each entry writes `<name>.mp4`, and `verify` probes
 it with FFmpeg and passes when its resolution, 24 fps and frame count (`49`

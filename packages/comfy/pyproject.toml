@@ -1,6 +1,6 @@
 [project]
 name = "facet-comfy"
-version = "0.5.3"
+version = "0.5.4"
 description = "Stills, reference-guided edits and clips with ComfyUI's z-image-turbo, flux3-klein, flux2-klein and wan22-i2v flows."
 readme = "README.md"
 license = "Apache-2.0"
