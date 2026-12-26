@@ -13,15 +13,16 @@ pixel size and by probing the MP4.
 
 - `comfy.still` for illustration, backgrounds or mood: a scene, an object,
   an editorial drawing, a watercolor. Pick the flow with the piece's
-  `workflow` input: `flux3-klein` (the default) for composed scenes, about
-  10 s per 1344 × 768 image; `z-image-turbo` for photographic realism,
-  about 8 s; `flux2-klein-4b` for uncapped commercial use under Apache-2.0,
-  about 6 s.
+  `workflow` input: `flux2-klein-4b` (the default: free, uncapped commercial
+  use under Apache-2.0) about 6 s per 1344 × 768 image; `z-image-turbo` for
+  photographic realism, about 8 s; `flux3-klein` for composed scenes, about
+  10 s, gated: it needs the FLUX Kommunity licence and a stored Hugging Face
+  token to download.
 - `comfy.edit` to change an image you already have while keeping its framing
   and character: another style, palette or mood. Its `workflow` picks
-  `flux3-klein-edit` (the default, strongest edits, FLUX Kommunity licence,
-  up to ten reference images) or `flux2-klein-img2img` (free: Apache-2.0
-  throughout, uncapped commercial use, one reference, no denoise control).
+  `flux2-klein-img2img` (the default: free, Apache-2.0 throughout, uncapped
+  commercial use, one reference, no denoise control) or `flux3-klein-edit`
+  (strongest edits, FLUX Kommunity licence, up to ten reference images).
   No denoise slider either way — reference-guided, not strength-guided.
   About 30 s per 1344 × 768 edit with `flux3-klein-edit`.
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
@@ -52,12 +53,12 @@ For a still, `width` defaults to 1344 and `height` to 768, each between 64 and
 2048 and a multiple of 64; for `comfy.edit` and `comfy.clip`, omitting
 `width`/`height` follows the source's aspect at the flow's pixel count, and a
 pair more than 5 % off it is refused — crop the source first for another framing.
-`workflow` picks the still flow (`"flux3-klein"`, `"z-image-turbo"` or
-`"flux2-klein-4b"`, omitting it uses `"flux3-klein"`) or the clip flow
+`workflow` picks the still flow (`"flux2-klein-4b"`, `"z-image-turbo"` or
+`"flux3-klein"`, omitting it uses the free `"flux2-klein-4b"`) or the clip flow
 (`"wan22-i2v"` or `"wan22-i2v-fast"`, omitting it uses `"wan22-i2v"`); an
-edit's `workflow` picks `"flux3-klein-edit"` (the default, FLUX Kommunity
-licence) or `"flux2-klein-img2img"` (Apache-2.0 only, uncapped commercial
-use). Any of the three takes `flow` instead:
+edit's `workflow` picks `"flux2-klein-img2img"` (the default, Apache-2.0
+only, uncapped commercial use) or `"flux3-klein-edit"` (FLUX Kommunity
+licence). Any of the three takes `flow` instead:
 a path to the piece's own flow file, exclusive with `workflow`. An entry
 may also set `steps`, `cfg`, `sampler`, `scheduler` and `shift`; each
 defaults to the flow's own value — the Flows section lists every flow's
@@ -289,6 +290,20 @@ count and `fps` the rate. The lab's verdict on the three approved clips:
 something visible inside the frame moves — while `street-watercolor.mp4`'s slow
 pan barely registered. All are in `examples/`, with `comparison.jpg` for
 the two still models and `README-img2img.md` for the edit.
+
+## Hugging Face token and the wait
+
+The free flows need no token. The FLUX 3 flows (`flux3-klein`, `flux3-klein-edit`)
+are gated: accept the licence on their Hugging Face page, then store your own
+read-only token as the optional `huggingface-token` secret. The runner never reads
+or prints it; facet core sends it only to huggingface.co. Without a stored token a
+FLUX 3 pull fails with the refusal core explains.
+
+A ComfyUI job waits at least 900 s and grows with the work: `60 + 2 × frames ×
+steps × (width × height) / (1280 × 704)` seconds, frames being `length` for clips
+and 1 for stills and edits (a 1280 × 704, 49-frame, 20-step clip waits 2020 s).
+Above 10800 s the request is refused before anything is sent: ask for fewer frames
+or steps, or a smaller size.
 
 ## Licences
 

@@ -385,8 +385,8 @@ def test_the_twelve_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_4_0() -> None:
-    assert MANIFEST["version"] == "0.4.0"
+def test_the_package_is_at_version_0_5_0() -> None:
+    assert MANIFEST["version"] == "0.5.0"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
 
@@ -441,15 +441,24 @@ def test_every_size_field_is_a_multiple_of_64() -> None:
                 assert field[bound] % SIDE_MULTIPLE == 0, (side, bound)
 
 
-def test_the_workflow_input_is_an_enum_without_a_default() -> None:
+def test_the_still_workflow_is_an_enum_defaulting_to_the_free_flow() -> None:
     workflow = CAPABILITY["inputs"]["workflow"]
     assert workflow["type"] == "enum"
     assert workflow["values"] == ["z-image-turbo", "flux3-klein", "flux2-klein-4b"]
-    assert "default" not in workflow
+    assert workflow["default"] == "flux2-klein-4b"
+    assert "Omitting it uses flux2-klein-4b." in workflow["description"]
     assert "flux3-klein" in workflow["description"]
-    # The runner's default is the capped model; the uncapped klein stays explicit.
-    assert "flux2-klein-4b" in workflow["description"]
     assert "uncapped" in workflow["description"]
+
+
+def test_the_huggingface_token_is_an_optional_secret_for_the_gated_flux3_files() -> None:
+    secrets = {entry["name"]: entry for entry in MANIFEST["secrets"]}
+    token = secrets["huggingface-token"]
+    assert token["required"] is False
+    assert token["link"] == "https://huggingface.co/settings/tokens"
+    assert "never lives in the repo" in token["description"]
+    assert "Read access" in token["obtain"]
+    assert "FLUX 3 klein" in token["obtain"]
 
 
 def test_the_still_bbox_is_an_optional_patternless_string() -> None:
@@ -541,11 +550,11 @@ def test_the_edit_flow_guides_the_latent_from_the_uploaded_image() -> None:
     }
 
 
-def test_the_edit_workflow_is_an_enum_defaulting_to_the_flux3_flow() -> None:
+def test_the_edit_workflow_is_an_enum_defaulting_to_the_free_flow() -> None:
     workflow = EDIT["inputs"]["workflow"]
     assert workflow["type"] == "enum"
     assert workflow["values"] == ["flux3-klein-edit", "flux2-klein-img2img"]
-    assert workflow["default"] == "flux3-klein-edit"
+    assert workflow["default"] == "flux2-klein-img2img"
     assert "FLUX Kommunity" in workflow["description"]
     assert "Apache-2.0" in workflow["description"]
     assert "uncapped commercial use" in workflow["description"]

@@ -40,7 +40,7 @@ The fields below are what `facet describe comfy.still --json` reports.
 | `image[].scheduler` | string | no | flow default | scheduler name; the flow's own is `simple`, and the klein flows have none, so setting it there fails |
 | `image[].shift` | number | no | flow default | model sampling shift, at least 0; the flow's own is 3, and the klein flows have none, so setting it there fails |
 | `image[].bbox` | string | no | — | boxes on the 0-1000 grid for layout, folded into the prompt; flux2-klein-4b carries none, so setting it there fails |
-| `workflow` | enum | no | — | `"flux3-klein"`, `"z-image-turbo"` or `"flux2-klein-4b"`; picks the still flow, omitting it uses `"flux3-klein"` |
+| `workflow` | enum | no | `flux2-klein-4b` | `"flux2-klein-4b"`, `"z-image-turbo"` or `"flux3-klein"`; picks the still flow, omitting it uses the free `"flux2-klein-4b"` (Apache-2.0). `flux3-klein` needs the FLUX Kommunity licence accepted and a Hugging Face token to download |
 | `flow` | path | no | — | own flow file beside the piece; exclusive with `workflow` |
 
 ```toml
@@ -81,7 +81,7 @@ first for another framing.
 |-------|------|----------|---------|-------|
 | `source` | path | yes | — | first reference image, relative to the piece; missing fails `invalid_input` |
 | `images` | array | no | — | up to nine more reference images beside `source` |
-| `workflow` | enum | no | `flux3-klein-edit` | `flux3-klein-edit` (strongest edits, FLUX Kommunity licence) or `flux2-klein-img2img` (Apache-2.0, uncapped commercial use, no denoise control) |
+| `workflow` | enum | no | `flux2-klein-img2img` | `flux2-klein-img2img` (Apache-2.0, uncapped commercial use, no denoise control, the default) or `flux3-klein-edit` (strongest edits, FLUX Kommunity licence) |
 | `image` | array | yes | — | at least one entry; each writes one PNG |
 | `image[].name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; the asset base name |
 | `image[].prompt` | string | yes | — | English instruction describing the edit |
@@ -98,8 +98,8 @@ The entries take the same name, prompt, seed, width and height as `still`,
 plus the edit flow's steps, cfg, sampler and bbox — not the scheduler or
 shift, which the klein flows do not carry — so `verify` and `preview` work
 unchanged. `workflow` picks the edit flow: `flux3-klein-edit` by default,
-which needs the FLUX Kommunity licence accepted, or `flux2-klein-img2img`,
-the free one, whose models are Apache-2.0 with uncapped commercial use.
+the free one and the default, whose models are Apache-2.0 with uncapped
+commercial use; `flux3-klein-edit` needs the FLUX Kommunity licence accepted.
 The edit also takes `flow`, an own flow file beside the piece, exclusive
 with `workflow`. The references upload once per run and guide every entry.
 
@@ -232,7 +232,7 @@ A **flow** is a ComfyUI API graph whose inputs written as `"$key"` are
 filled, in order, from the flow's own `params`, then the entry. The still
 piece's `workflow` input picks one of the three still flows, the clip's picks
 `wan22-i2v` or its `wan22-i2v-fast` draft, and the edit's picks
-`flux3-klein-edit` (the default) or `flux2-klein-img2img`. The package ships seven, copied from the lab's
+`flux2-klein-img2img` (the default) or `flux3-klein-edit`. The package ships seven, copied from the lab's
 `tools/comfy/` — all unchanged except the edit flows, whose params open to
 1344 × 768 (the lab's default 1024 × 1024):
 
@@ -378,6 +378,30 @@ as `length`, and `fps`, shown in the video viewer.
 Every pull-fixable failure names `facet pull comfy` as its fix. The facet
 readiness gate separately checks the GPU, RAM and disk the manifest
 declares, and the licence acceptance.
+
+## Hugging Face token and the wait
+
+The free flows (`flux2-klein-4b`, `flux2-klein-img2img`, `z-image-turbo` and the
+Wan clips) need no token. The FLUX 3 flows (`flux3-klein`, `flux3-klein-edit`)
+are gated: accept the licence on their Hugging Face page, then store your own
+read-only token as the `huggingface-token` secret (`https://huggingface.co/settings/tokens`).
+The runner never reads or prints it; facet core sends it only to huggingface.co.
+Without a stored token a FLUX 3 pull fails with the refusal core explains.
+
+The wait for a ComfyUI job is at least 900 s and grows with the work asked:
+`60 + 2 × frames × steps × (width × height) / (1280 × 704)` seconds, frames being
+`length` for clips and 1 for stills and edits. A 1280 × 704, 49-frame, 20-step
+clip waits 2020 s. Above 10800 s the request is refused before anything is sent,
+so ask for fewer frames or steps, or a smaller size.
+
+## Version 0.5.0
+
+Pieces that name no `workflow` now run the free flows: a still uses
+`flux2-klein-4b` (was `flux3-klein`) and an edit uses `flux2-klein-img2img`
+(was `flux3-klein-edit`). Pieces that name a workflow are unchanged; name
+`flux3-klein` or `flux3-klein-edit` to keep the FLUX 3 flows, which still
+need the FLUX Kommunity licence. The optional `huggingface-token` secret and
+the size-aware ComfyUI wait are new; `requires_facet` stays `>=0.1.0b7,<0.2`.
 
 ## Licences
 

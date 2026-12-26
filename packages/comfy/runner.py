@@ -43,11 +43,18 @@ PACKAGE_DIR = Path(__file__).parent
 
 #: The lab's flows, copied from the Grafics lab's ``tools/comfy/``.
 FLOW_NAMES = ("z-image-turbo", "flux3-klein", "flux2-klein-4b")
-DEFAULT_WORKFLOW = "flux3-klein"
+DEFAULT_WORKFLOW = "flux2-klein-4b"
 #: The flows an edit uses: reference-guided, no denoise strength. The first
 #: needs the FLUX Kommunity licence, the second is Apache-2.0 throughout.
 EDIT_FLOW_NAMES = ("flux3-klein-edit", "flux2-klein-img2img")
-DEFAULT_EDIT_FLOW = EDIT_FLOW_NAMES[0]
+DEFAULT_EDIT_FLOW = "flux2-klein-img2img"
+#: A ComfyUI job waits at least 900 s, plus 2 s per unit of work (a 1280x704
+#: frame at one step), capped at 10800 s; past the cap the request is refused.
+WAIT_FLOOR_S = 900.0
+WAIT_CAP_S = 10800.0
+WAIT_BASE_S = 60.0
+WAIT_PER_WORK_S = 2.0
+WAIT_REFERENCE_PIXELS = 1280 * 704
 #: The flows a clip uses: Wan 2.2 TI2V 5B animating what is inside a still.
 CLIP_FLOW_NAMES = ("wan22-i2v", "wan22-i2v-fast")
 #: The half-time flow whose output is a draft, never a final render.
@@ -191,7 +198,40 @@ def _workflow_given(capability: str, inputs: dict[str, Any]) -> bool:
     workflow = inputs.get("workflow")
     if workflow is None:
         return False
-    return not (capability == EDIT_CAPABILITY and workflow == DEFAULT_EDIT_FLOW)
+    if capability == EDIT_CAPABILITY:
+        return workflow != DEFAULT_EDIT_FLOW
+    if capability == STILL_CAPABILITY:
+        return workflow != DEFAULT_WORKFLOW
+    return True
+
+
+def _number(values: dict[str, Any], defaults: dict[str, Any], key: str) -> float:
+    """The value under ``key`` as a number; a missing or non-numeric one counts
+    as the flow's own default for that key."""
+    value = values.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        value = defaults.get(key, 1)
+    return float(value)
+
+
+def _wait_seconds(capability: str, flow: dict[str, Any], entry_values: dict[str, Any]) -> float:
+    """How long the job may run: grows with the frames, steps and pixels asked.
+
+    The formula is 60 s plus 2 s per unit of work, where a unit is one frame
+    at one step at 1280x704. Stills and edits count one frame.
+    """
+    defaults = flow.get("params") if isinstance(flow.get("params"), dict) else {}
+    frames = _number(entry_values, defaults, "length") if capability == CLIP_CAPABILITY else 1.0
+    steps = _number(entry_values, defaults, "steps")
+    pixels = _number(entry_values, defaults, "width") * _number(entry_values, defaults, "height")
+    work = frames * steps * pixels / WAIT_REFERENCE_PIXELS
+    need = WAIT_BASE_S + WAIT_PER_WORK_S * work
+    if need > WAIT_CAP_S:
+        raise ValueError(
+            f"this request needs about {round(need)} s, above the {WAIT_CAP_S:.0f} s limit; "
+            "ask for fewer frames or steps or a smaller size"
+        )
+    return max(WAIT_FLOOR_S, need)
 
 
 def _load_flow(req: Request, inputs: dict[str, Any]) -> tuple[dict[str, Any], bool, dict[str, str]]:
@@ -345,18 +385,19 @@ def run(req: Request) -> dict[str, Any]:
     allowed = comfyclient.model_files(manifest)
     for entry_values in planned:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
+    waits = [_wait_seconds(req.capability, flow, values) for values in planned]
     source = None if video else _source_path(flow, inputs)
     uploads = {} if video else _upload_references(req, flow, inputs, source)
     comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
     license = _license(manifest, flow)
     assets: list[dict[str, Any]] = []
-    for entry, entry_values in zip(entries, planned, strict=True):
+    for entry, entry_values, wait in zip(entries, planned, waits, strict=True):
         if video:
             entry_values["image"] = _upload_entry(req, entry)
         else:
             entry_values.update(uploads)
         graph = comfyclient.fill(flow["graph"], entry_values)
-        found = comfyclient.images(comfyclient.history(comfyclient.submit(graph)))
+        found = comfyclient.images(comfyclient.history(comfyclient.submit(graph), timeout_s=wait))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
             assets.append(_asset({**entry_values, **meta}, path, license, video, draft))

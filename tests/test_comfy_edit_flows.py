@@ -80,9 +80,9 @@ def _load_runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
-def test_the_edit_defaults_to_the_flux3_flow(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_edit_defaults_to_the_free_flow(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _load_runner(monkeypatch)
-    assert runner._flow_name(EDIT, {}) == FLUX3_EDIT
+    assert runner._flow_name(EDIT, {}) == FREE_EDIT
 
 
 def test_the_edit_workflow_picks_the_named_flow(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,7 +99,7 @@ def test_a_still_workflow_is_not_an_edit_flow(monkeypatch: pytest.MonkeyPatch) -
 
 def test_the_still_and_clip_flow_names_keep_their_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _load_runner(monkeypatch)
-    assert runner._flow_name("comfy.still", {}) == "flux3-klein"
+    assert runner._flow_name("comfy.still", {}) == "flux2-klein-4b"
     assert runner._flow_name("comfy.clip", {}) == "wan22-i2v"
 
 
@@ -108,9 +108,19 @@ def test_a_piece_naming_the_edit_default_with_an_own_flow_is_not_refused(
 ) -> None:
     """Facet fills the edit default into every piece, so it never counts as given."""
     runner = _load_runner(monkeypatch)
-    assert runner._workflow_given(EDIT, {"workflow": FLUX3_EDIT}) is False
-    assert runner._workflow_given(EDIT, {"workflow": FREE_EDIT}) is True
+    assert runner._workflow_given(EDIT, {"workflow": FREE_EDIT}) is False
+    assert runner._workflow_given(EDIT, {"workflow": FLUX3_EDIT}) is True
     assert runner._workflow_given(EDIT, {}) is False
+
+
+def test_a_still_naming_the_default_flow_with_an_own_flow_is_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Facet fills the still default into every piece, so it never counts as given."""
+    runner = _load_runner(monkeypatch)
+    assert runner._workflow_given("comfy.still", {"workflow": "flux2-klein-4b"}) is False
+    assert runner._workflow_given("comfy.still", {"workflow": "flux3-klein"}) is True
+    assert runner._workflow_given("comfy.still", {}) is False
 
 
 def test_an_edit_flow_and_a_named_workflow_together_are_refused(
@@ -119,7 +129,7 @@ def test_an_edit_flow_and_a_named_workflow_together_are_refused(
     runner = _load_runner(monkeypatch)
     request = SimpleNamespace(capability=EDIT)
     with pytest.raises(ValueError, match="either flow or workflow"):
-        runner._load_flow(request, {"flow": "own.json", "workflow": FREE_EDIT})
+        runner._load_flow(request, {"flow": "own.json", "workflow": FLUX3_EDIT})
 
 
 def test_an_edit_record_names_the_flow_it_used(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -130,7 +140,7 @@ def test_an_edit_record_names_the_flow_it_used(monkeypatch: pytest.MonkeyPatch) 
         assert meta == {"workflow": name}
         assert draft is False
     _flow, _draft, meta = runner._load_flow(request, {})
-    assert meta == {"workflow": FLUX3_EDIT}
+    assert meta == {"workflow": FREE_EDIT}
 
 
 @pytest.fixture
