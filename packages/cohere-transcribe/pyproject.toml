@@ -7,7 +7,7 @@ license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "transformers[torch,audio]>=5.27.0",
-  "torch==2.11.0",
+  "torch==2.13.0",
   "torchaudio==2.11.0",
   "av>=18.1.1",
 ]
