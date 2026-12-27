@@ -1,4 +1,4 @@
-"""The comfy manifest: the server pin, the twelve models and the prompt guard.
+"""The comfy manifest: the server pin, the thirteen models and the prompt guard.
 
 The registry suite runs without the core, so the checks here read the
 manifest and the flow as data. The closed item set pins what the core turns
@@ -99,6 +99,8 @@ KNOB_INPUTS = {
     "scheduler": "scheduler",
     "shift": "shift",
 }
+#: The FLUX 3 flows pin the scheduler to BFL's literal "simple", as its official workflow does.
+PINNED_SCHEDULERS = {"flux3-klein": "simple", "flux3-klein-edit": "simple"}
 #: Every flow's sampling knobs: the default each placeholder falls back to.
 FLOW_KNOBS = {
     "z-image-turbo": {
@@ -196,7 +198,7 @@ PLATE_NEGATIVE = (
     "deformed machine, melting, morphing"
 )
 
-#: The twelve models the lab's clone holds, pinned by sha256, size and path.
+#: The thirteen models the lab's clone holds, pinned by sha256, size and path.
 #: ``flux2-qwen-clip`` shares the z-image clip's file and ``flux3-klein-vae``
 #: shares the flux2 vae's file: pull downloads each once.
 LAB_MODELS = {
@@ -224,6 +226,11 @@ LAB_MODELS = {
         "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15",
         5631994051,
         "z-image-qwen-clip/qwen_3_4b_fp8_mixed.safetensors",
+    ),
+    "flux3-qwen3vl-clip": (
+        "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
+        5242467968,
+        "flux3-qwen3vl-clip/qwen3vl_4b_fp8_scaled.safetensors",
     ),
     "flux2-klein-vae": (
         "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
@@ -271,6 +278,9 @@ FLUX2_REPO = (
     "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/"
     "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/"
 )
+QWEN3VL_REPO = (
+    "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/6676014092425d9eb192d4f2974b5f04d5d6ca02/"
+)
 FLUX3_REPO = (
     "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/"
     "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51/"
@@ -294,6 +304,7 @@ MODEL_REPOS = {
     "flux2-klein-vae": FLUX2_REPO,
     "flux3-klein-unet": FLUX3_REPO,
     "flux3-klein-vae": FLUX3_REPO,
+    "flux3-qwen3vl-clip": QWEN3VL_REPO,
     "wan2v2-unet": KIJAI_REPO,
     "wan2v2-vae": WAN_REPO,
     "wan2v2-clip": WAN_REPO,
@@ -357,6 +368,7 @@ LAB_LICENSES = {
     "flux2-klein-unet": ("Apache-2.0", True, False),
     "flux2-qwen-clip": ("Apache-2.0", True, False),
     "flux2-klein-vae": ("Apache-2.0", True, False),
+    "flux3-qwen3vl-clip": ("Apache-2.0", True, False),
     "wan2v2-unet": ("Apache-2.0", True, False),
     "wan2v2-vae": ("Apache-2.0", True, False),
     "wan2v2-clip": ("Apache-2.0", True, False),
@@ -366,7 +378,7 @@ LAB_LICENSES = {
 }
 
 
-def test_the_twelve_models_are_the_lab_files() -> None:
+def test_the_thirteen_models_are_the_lab_files() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
     assert set(models) == set(LAB_MODELS) == set(LAB_LICENSES)
     for model_id, (sha256, size, path) in LAB_MODELS.items():
@@ -398,6 +410,54 @@ def test_the_package_runs_on_nvidia_and_amd_with_a_rocm_lock() -> None:
         "lock": "rocm.lock",
         "index_url": "https://download.pytorch.org/whl/rocm7.2",
     }
+
+
+MEASURED_DURATIONS = (
+    "3 min 38 s",
+    "3 min 26 s",
+    "4 min 24 s",
+    "5 min 17 s",
+    "900 s",
+    "115 s",
+    "233 s",
+    "306 s",
+    "268 s",
+    "242 s",
+    "265 s",
+    "51 s",
+    "69 s",
+    "74 s",
+    "96 s",
+    "163 s",
+    "202 s",
+    "195 s",
+    "126 s",
+    "269 s",
+    "420 s",
+    "281 s",
+    "790 s",
+    "4 to 5 minutes",
+    "one minute",
+)
+DURATION_FIGURE = re.compile(r"\d+(\.\d+)?\s*(s|sec|secs|seconds|min)\b")
+
+
+def test_no_comfy_summary_quotes_a_duration_that_was_not_measured() -> None:
+    """Each comfy summary, its Spanish twin and the edit workflow text quote only measured times."""
+    texts: dict[str, str] = {}
+    for name in ("still", "edit", "clip"):
+        capability = MANIFEST["capabilities"][name]
+        texts[f"{name}.summary"] = capability["summary"]
+        texts[f"{name}.i18n.es.summary"] = capability["i18n"]["es"]["summary"]
+    texts["edit.inputs.workflow.description"] = MANIFEST["capabilities"]["edit"]["inputs"][
+        "workflow"
+    ]["description"]
+    for where, text in texts.items():
+        assert not re.search(r"~\s*\d", text), where
+        rest = text
+        for measured in MEASURED_DURATIONS:
+            rest = rest.replace(measured, "")
+        assert not DURATION_FIGURE.search(rest), f"{where}: {rest!r}"
 
 
 @pytest.mark.parametrize("capability", ["still", "edit", "clip"])
@@ -572,7 +632,7 @@ def test_the_edit_workflow_is_an_enum_defaulting_to_the_free_flow() -> None:
 
 def test_the_edit_flow_models_map_each_flow_to_its_licence_models() -> None:
     assert EDIT["flow_models"] == {
-        "flux3-klein-edit": ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"],
+        "flux3-klein-edit": ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"],
         "flux2-klein-img2img": ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"],
     }
 
@@ -914,7 +974,7 @@ def test_the_klein_flow_fills_the_names_of_its_three_models() -> None:
 def test_the_flux3_flow_fills_the_names_of_its_three_models() -> None:
     graph = FLOW_FLUX3["graph"]
     assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
-    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux2-qwen-clip"][2]).name
+    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux3-qwen3vl-clip"][2]).name
     assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["flux3-klein-vae"][2]).name
     assert FLOW_FLUX3["params"] == {
         "width": 1344,
@@ -937,16 +997,17 @@ def test_the_flux3_flow_fills_the_names_of_its_three_models() -> None:
         "sampler",
         "name",
     }
-    # The boxes join the prompt before the guider sees it.
+    # The boxes join the prompt before the sampler sees it.
     assert graph["conditioning"]["inputs"]["conditioning_1"] == ["positive", 0]
     assert graph["conditioning"]["inputs"]["conditioning_2"] == ["boxes", 0]
-    assert graph["guider"]["inputs"]["positive"] == ["conditioning", 0]
+    assert graph["sampler"]["inputs"]["positive"] == ["conditioning", 0]
+    assert graph["sampler"]["inputs"]["scheduler"] == "simple"
 
 
-def test_the_flux3_edit_flow_chains_ten_references() -> None:
+def test_the_flux3_edit_flow_gathers_ten_references() -> None:
     graph = FLOW_FLUX3_EDIT["graph"]
     assert graph["unet"]["inputs"]["unet_name"] == Path(LAB_MODELS["flux3-klein-unet"][2]).name
-    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux2-qwen-clip"][2]).name
+    assert graph["clip"]["inputs"]["clip_name"] == Path(LAB_MODELS["flux3-qwen3vl-clip"][2]).name
     assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["flux3-klein-vae"][2]).name
     assert FLOW_FLUX3_EDIT["uploads"] == [f"image{n}" if n > 1 else "image" for n in range(1, 11)]
     assert FLOW_FLUX3_EDIT["params"]["steps"] == FLUX3_STEPS
@@ -965,16 +1026,18 @@ def test_the_flux3_edit_flow_chains_ten_references() -> None:
         "sampler",
         "name",
     }
-    # Every reference loads its file, encodes it, and chains after the last.
+    # Every reference loads its file; one ReferenceMultiLatent gathers the ten.
     for n in range(1, 11):
         key = "image" if n == 1 else f"image{n}"
         load = "source" if n == 1 else f"ref{n}"
         assert graph[load]["class_type"] == "LoadImage"
         assert graph[load]["inputs"]["image"] == f"${key}"
-    assert graph["reference"]["inputs"]["conditioning"] == ["combined", 0]
-    assert graph["reference10"]["inputs"]["conditioning"] == ["reference9", 0]
-    assert graph["guider"]["inputs"]["positive"] == ["reference10", 0]
-    assert "denoise" not in json.dumps(graph)
+        assert graph["refs"]["inputs"][f"images.image{n}"] == [load, 0]
+    assert graph["refs"]["inputs"]["positive"] == ["combined", 0]
+    assert graph["refs"]["inputs"]["negative"] == ["negative", 0]
+    assert graph["sampler"]["inputs"]["positive"] == ["refs", 0]
+    assert graph["sampler"]["inputs"]["negative"] == ["refs", 1]
+    assert graph["sampler"]["inputs"]["denoise"] == 1.0
 
 
 def test_the_wan_flow_animates_the_uploaded_still() -> None:
@@ -1051,12 +1114,16 @@ def test_every_flow_has_each_knob_as_a_placeholder_with_todays_default() -> None
         found = _knob_inputs(data["graph"])
         assert {"steps", "cfg", "sampler_name"} <= set(found), flow_name
         for input_key, values in found.items():
+            if input_key == "scheduler" and flow_name in PINNED_SCHEDULERS:
+                assert set(values) == {PINNED_SCHEDULERS[flow_name]}, flow_name
+                continue
             knob = KNOB_INPUTS[input_key]
             assert knob in knobs, (flow_name, input_key)
             # Every carrier is a placeholder, never a literal left in the flow.
             assert values == [f"${knob}"] * len(values), (flow_name, input_key, values)
         for optional in ("scheduler", "shift"):
-            assert (optional in found) == (optional in knobs), (flow_name, optional)
+            pinned = optional == "scheduler" and flow_name in PINNED_SCHEDULERS
+            assert (optional in found) == (optional in knobs or pinned), (flow_name, optional)
 
 
 def test_the_skill_is_valid_and_names_the_capability() -> None:
@@ -1178,7 +1245,7 @@ FLOW_MODELS = {
     ("edit", "flux3-klein-edit"): [
         "flux3-klein-unet",
         "flux3-klein-vae",
-        "flux2-qwen-clip",
+        "flux3-qwen3vl-clip",
     ],
     ("edit", "flux2-klein-img2img"): [
         "flux2-klein-unet",
@@ -1193,7 +1260,7 @@ FLOW_MODELS = {
     ("still", "flux3-klein"): [
         "flux3-klein-unet",
         "flux3-klein-vae",
-        "flux2-qwen-clip",
+        "flux3-qwen3vl-clip",
     ],
     ("still", "flux2-klein-4b"): [
         "flux2-klein-unet",

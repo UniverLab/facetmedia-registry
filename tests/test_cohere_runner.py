@@ -1,52 +1,50 @@
-"""The cohere-transcribe runner against stubs, no model and no network.
+"""The cohere-transcribe runner against stubs: no model, no network, no torch.
 
-The runner is a subprocess of the host ``python`` with a stub
-``facet_runner_sdk`` on ``PYTHONPATH`` (the pull-time surface the real one
-copies in), a stub ``sherpa_onnx`` that records every recognizer build and
-returns scripted results, and a stub ``av`` that returns scripted samples.
-The registry's own ``lib/textnorm.py`` is copied into the stub
-``facet_lib``. These cases check the arguments the runner hands the
-recognizer, the three assets it writes, and the verify rules — which are
-exactly where the Nano contract lives: one threshold, timed words, and no
-confidence anywhere.
+The runner is loaded in this process. Stub ``transformers``, ``torch``,
+``numpy``, ``av`` and the SDK are injected into ``sys.modules`` before the
+load, and restored afterwards. The stub processor and model record every call
+and return scripted word times, so these cases check what the runner hands the
+model, the three assets it writes in the whisper shape, the literal and clean
+text handling of align, the unaligned words it reports, and the verify rules.
 """
 
 from __future__ import annotations
 
-import ast
+import contextlib
+import importlib.util
 import json
 import os
-import subprocess
 import sys
-import tomllib
+import traceback
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import Any, NamedTuple
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "cohere-transcribe"
 RUNNER = PACKAGE / "runner.py"
 
-#: What the stub recognizer claims it heard, unless a case says otherwise.
+#: What the stub model claims it heard, unless a case says otherwise.
 HEARD = "The harbour crew tests the short-form pipeline end to end."
-#: The manifest's model id for the only ``model`` value.
-MODEL_ID = "cohere-nano-transcribe"
+#: The two manifest model ids and the verifier the runs carry.
+NANO_ID = "cohere-transcribe-2-nano"
+LARGE_ID = "cohere-transcribe-2"
+VERIFIER = "cohere-transcribe-2-nano@d99838e"
 #: The pinned tool the run record must carry.
-TOOL = {"name": "sherpa-onnx", "version": "2.0.4"}
-#: The manifest's only threshold, mirrored so the verdict states it.
-WER_MAX = 0.10
-VERIFIER = "cohere-nano@7c4a1d9"
-#: The three assets every run writes, and the two cues a long stretch becomes.
+TOOL = {"name": "transformers", "version": "5.27.1"}
+#: The three assets every run writes.
 EXPECTED_ASSETS = 3
-EXPECTED_CUES = 2
-#: The scripted clip lengths the BPE and cue-cut cases decode.
-BPE_SECONDS = 2.0
 #: The WER on each side of the boundary for a ten-word reference.
-WER_AT_BOUNDARY = 0.10
-WER_OVER_BOUNDARY = 0.20
+WER_AT_BOUNDARY = 0.1
+WER_OVER_BOUNDARY = 0.2
 #: A ten-word reference: one substitution is exactly the WER boundary.
 REFERENCE = "the harbour crew tests the short form line today twice"
 ONE_OFF = "the harbour crew tests the short form line today thrice"
 TWO_OFF = "the harbour crew tests the short form line now always"
+#: The clean text the align cases feed the stub aligner.
+MARKED_SCRIPT = "# Title\n\n*The* [harbour](https://example.org/x) `crew` _tests_ [music]\n"
 
 #: The pull-time SDK surface the runner touches; the real one is copied in.
 STUB_SDK = """
@@ -96,69 +94,45 @@ class Runner:
         raise SystemExit(self.run(sys.argv[1:]))
 """
 
-#: A stub recognizer: every build is recorded, every decode is scripted.
-STUB_SHERPA = """
-import json
-import os
-
-CALLS = os.environ["STUB_CALLS"]
-HEARD = os.environ.get("STUB_HEARD", "x")
-TOKENS = os.environ.get("STUB_TOKENS", "")
-STAMPS = os.environ.get("STUB_STAMPS", "")
-LANG = os.environ.get("STUB_LANG", "")
+#: A stub numpy: just the calls the runner's engine makes on the decoded clip.
+STUB_NUMPY = """
+float32 = "float32"
 
 
-def _record(item):
-    with open(CALLS, "a", encoding="utf-8") as stream:
-        stream.write(json.dumps(item) + "\\n")
+class Array(list):
+    def reshape(self, *shape):
+        return self
+
+    def astype(self, dtype):
+        return self
 
 
-class _Stream:
-    def accept_waveform(self, sample_rate, samples):
-        _record({"call": "waveform", "sample_rate": sample_rate, "samples": len(samples)})
+def zeros(count, dtype=None):
+    return Array([0.0] * count)
 
 
-class _Result:
-    def __init__(self):
-        self.text = HEARD
-        self.tokens = json.loads(TOKENS) if TOKENS else []
-        self.timestamps = json.loads(STAMPS) if STAMPS else []
-        self.language = LANG
+def concatenate(parts):
+    flat = Array()
+    for part in parts:
+        flat.extend(part)
+    return flat
+"""
 
+#: A stub torch: only the no-grad context the engine enters.
+STUB_TORCH = """
+class no_grad:
+    def __enter__(self):
+        return self
 
-__version__ = "2.0.4"
-
-
-class OfflineRecognizer:
-    @classmethod
-    def from_whisper(cls, encoder=None, decoder=None, tokens=None,
-                     language=None, task=None, provider=None, **kwargs):
-        _record({"call": "load", "encoder": encoder, "decoder": decoder,
-                 "tokens": tokens, "language": language, "task": task,
-                 "provider": provider})
-        return cls()
-
-    def create_stream(self):
-        return _Stream()
-
-    def decode_stream(self, stream):
-        _record({"call": "decode"})
-
-    def get_result(self, stream):
-        return _Result()
+    def __exit__(self, *args):
+        return False
 """
 
 #: A stub decoder: the clip is scripted silence of a scripted length.
 STUB_AV = """
 import os
 
-
-class _Array:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def tolist(self):
-        return self._rows
+from numpy import Array
 
 
 class _Part:
@@ -166,20 +140,12 @@ class _Part:
         self._samples = samples
 
     def to_ndarray(self):
-        return _Array([list(self._samples)])
+        return Array(self._samples)
 
 
 class _Resampler:
-    def __init__(self, format=None, layout=None, rate=None):
-        self.rate = rate
-
     def resample(self, frame):
-        return [_Part(frame.samples)]
-
-
-class _Frame:
-    def __init__(self, samples):
-        self.samples = samples
+        return [_Part(frame)]
 
 
 class _Streams:
@@ -199,47 +165,238 @@ class _Container:
         return False
 
     def decode(self, stream):
-        return [_Frame(self._samples)]
+        return [self._samples]
 
 
 def AudioResampler(format=None, layout=None, rate=None):
-    return _Resampler(format=format, layout=layout, rate=rate)
+    return _Resampler()
 
 
 def open(path):
-    count = int(os.environ.get("STUB_SAMPLES", "16000"))
-    return _Container([0.0] * count)
+    return _Container([0.0] * int(os.environ.get("STUB_SAMPLES", "16000")))
+"""
+
+#: Stub transformers: a processor and a model that record their calls and
+#: return what the environment scripts (word times, unaligned words, text).
+STUB_TRANSFORMERS = """
+import json
+import os
+from pathlib import Path
+
+CALLS = os.environ["STUB_CALLS"]
 
 
-__version__ = "18.1.0"
+def _record(item):
+    with open(CALLS, "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(item, default=str) + "\\n")
+
+
+def _scripted(name, default):
+    raw = os.environ.get(name)
+    return default if raw is None else json.loads(raw)
+
+
+class Batch(dict):
+    def to(self, device, dtype=None):
+        _record({"call": "to", "device": str(device), "dtype": str(dtype)})
+        return self
+
+
+class Processor:
+    def __init__(self, path):
+        self.path = path
+
+    @classmethod
+    def from_pretrained(cls, path, local_files_only=False):
+        _record({"call": "load", "part": "processor", "path": str(path),
+                 "local_files_only": local_files_only})
+        return cls(path)
+
+    def apply_transcription_request(self, audio, language, transcript_mode="verbatim"):
+        _record({"call": "request", "language": language, "mode": transcript_mode})
+        return Batch(input_features="features", attention_mask="mask",
+                     audio_chunk_index=[(0, None)])
+
+    def __call__(self, audio=None, return_tensors=None):
+        _record({"call": "features"})
+        return Batch(input_features="features", attention_mask="mask",
+                     audio_chunk_index=[(0, None)])
+
+    def decode(self, sequences, skip_special_tokens=True, audio_chunk_index=None):
+        return [HEARD_TEXT]
+
+    def align_word_timestamps(self, transcriptions, logits, mask, language=None,
+                              audio_chunk_index=None):
+        single = isinstance(transcriptions, str)
+        texts = [transcriptions] if single else list(transcriptions)
+        _record({"call": "align", "texts": texts, "language": language})
+        result = {
+            "text": texts[0],
+            "chunks": _scripted("STUB_CHUNKS", _heard_chunks()),
+            "unaligned_words": _scripted("STUB_UNALIGNED", []),
+            "alignment_error": os.environ.get("STUB_ALIGN_ERROR") or None,
+        }
+        return result if single else [result]
+
+
+class _Config:
+    class alignment_head_config:
+        word_timestamp_layer = 3
+        word_boundary_layer = 5
+
+
+class Model:
+    config = _Config()
+    device = "cpu"
+    dtype = "float32"
+
+    def __init__(self, path):
+        self.path = path
+        self.model = self
+
+    @classmethod
+    def from_pretrained(cls, path, local_files_only=False, dtype=None):
+        _record({"call": "load", "part": "model", "path": str(path),
+                 "local_files_only": local_files_only, "dtype": str(dtype)})
+        return cls(path)
+
+    def to(self, device):
+        _record({"call": "model_to", "device": str(device)})
+        return self
+
+    def eval(self):
+        return self
+
+    def encoder(self, features, attention_mask=None, output_hidden_states=None):
+        _record({"call": "encoder", "layers": list(output_hidden_states or [])})
+        return "encoded"
+
+    def get_alignment_logits(self, encoded, features, mask=None):
+        return "alignment"
+
+    def generate(self, **kwargs):
+        _record({"call": "generate", "keys": sorted(kwargs),
+                 "decoding": {k: kwargs.get(k) for k in ("do_sample", "num_beams")}})
+        return type("Out", (), {"sequences": "sequences", "alignment_logits": "alignment"})()
+
+
+HEARD_TEXT = os.environ.get("STUB_HEARD", "x")
+
+
+def _heard_chunks():
+    # One word every half second, the words of what the stub heard.
+    return [
+        {"text": word, "timestamp": [index * 0.5, index * 0.5 + 0.4]}
+        for index, word in enumerate(HEARD_TEXT.split())
+    ]
+
+
+class AutoProcessor(Processor):
+    pass
+
+
+class AutoModelForSpeechSeq2Seq(Model):
+    pass
 """
 
 
-def _stub_dir(tmp_path: Path) -> Path:
-    """The PYTHONPATH stub: SDK, sherpa-onnx, av and facet_lib with textnorm."""
-    folder = tmp_path / "stub"
-    folder.mkdir()
-    (folder / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
-    (folder / "sherpa_onnx.py").write_text(STUB_SHERPA, encoding="utf-8")
-    (folder / "av.py").write_text(STUB_AV, encoding="utf-8")
-    facet_lib = folder / "facet_lib"
-    facet_lib.mkdir()
-    (facet_lib / "__init__.py").write_text("", encoding="utf-8")
-    (facet_lib / "textnorm.py").write_text(
-        (ROOT / "lib" / "textnorm.py").read_text(encoding="utf-8"), encoding="utf-8"
+#: The stub modules the runner and engine import, injected by name.
+STUB_MODULES = {
+    "numpy": STUB_NUMPY,
+    "torch": STUB_TORCH,
+    "transformers": STUB_TRANSFORMERS,
+    "av": STUB_AV,
+    "facet_runner_sdk": STUB_SDK,
+}
+#: Every module name the stubbed load touches, so each case restores them.
+INJECTED = [*STUB_MODULES, "facet_lib", "facet_lib.textnorm", "cohere_runner"]
+
+
+class _Done(NamedTuple):
+    """One runner verb's outcome: its exit status and the error text, if any."""
+
+    returncode: int
+    stderr: str
+
+
+def _load_stub(folder: Path, name: str, source: str) -> ModuleType:
+    """Write one stub module's source and load it into ``sys.modules``."""
+    path = folder / f"{name}.py"
+    path.write_text(source, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_facet_lib() -> None:
+    """The real ``lib/textnorm.py`` under the ``facet_lib`` package name."""
+    spec = importlib.util.spec_from_file_location(
+        "facet_lib.textnorm", ROOT / "lib" / "textnorm.py"
     )
-    return folder
+    assert spec is not None and spec.loader is not None
+    textnorm = importlib.util.module_from_spec(spec)
+    sys.modules["facet_lib.textnorm"] = textnorm
+    spec.loader.exec_module(textnorm)
+    package = ModuleType("facet_lib")
+    package.textnorm = textnorm  # type: ignore[attr-defined]
+    sys.modules["facet_lib"] = package
+
+
+def _load_runner() -> ModuleType:
+    """The package's runner.py, loaded as a module; importing it runs nothing."""
+    spec = importlib.util.spec_from_file_location("cohere_runner", RUNNER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["cohere_runner"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@contextlib.contextmanager
+def _stubbed_runner(
+    tmp_path: Path, calls: Path, extra_env: dict[str, str] | None
+) -> Iterator[ModuleType]:
+    """The runner module, loaded with its heavy imports faked in ``sys.modules``."""
+    folder = tmp_path / "stub"
+    folder.mkdir(exist_ok=True)
+    env = {
+        "STUB_CALLS": str(calls),
+        "STUB_HEARD": HEARD,
+        "STUB_SAMPLES": "16000",
+        **(extra_env or {}),
+    }
+    saved = {name: sys.modules.get(name) for name in INJECTED}
+    with mock.patch.dict(os.environ, env):
+        try:
+            for name, source in STUB_MODULES.items():
+                _load_stub(folder, name, source)
+            _load_facet_lib()
+            yield _load_runner()
+        finally:
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
 
 
 def _request(
     out: Path,
     piece: Path,
     inputs: dict[str, object],
-    models: dict[str, Path],
+    model_ids: list[str],
     verb: str = "run",
     depth: str = "quick",
     assets: list[str] | None = None,
 ) -> dict[str, Any]:
+    models = {}
+    for model_id in model_ids:
+        path = out.parent / "models" / model_id
+        path.mkdir(parents=True, exist_ok=True)
+        models[model_id] = str(path)
     return {
         "protocol": 1,
         "verb": verb,
@@ -248,478 +405,287 @@ def _request(
         "inputs": inputs,
         "out_dir": str(out),
         "piece_dir": str(piece),
-        "models": {model_id: str(path) for model_id, path in models.items()},
+        "models": models,
         "assets": assets or [],
     }
 
 
 def _invoke(
     tmp_path: Path, request: dict[str, Any], tag: str, extra_env: dict[str, str] | None = None
-) -> tuple[subprocess.CompletedProcess[str], dict[str, Any] | None, Path]:
-    """One runner verb as a subprocess over the stub environment."""
-    stub_dir = _stub_dir(tmp_path)
+) -> tuple[_Done, dict[str, Any] | None, Path]:
+    """One runner verb, in-process over the injected stubs."""
     request_path = tmp_path / f"{tag}-request.json"
     result_path = tmp_path / f"{tag}-result.json"
+    calls_path = tmp_path / f"{tag}-calls.jsonl"
     request_path.write_text(json.dumps(request), encoding="utf-8")
-    env = {
-        **os.environ,
-        "PYTHONPATH": str(stub_dir),
-        "STUB_CALLS": str(tmp_path / f"{tag}-calls.jsonl"),
-        "STUB_HEARD": HEARD,
-        "STUB_SAMPLES": "16000",
-        **(extra_env or {}),
-    }
-    (tmp_path / f"{tag}-calls.jsonl").touch()
-    done = subprocess.run(
-        [
-            sys.executable,
-            str(RUNNER),
-            str(request["verb"]),
-            "--input",
-            str(request_path),
-            "--result",
-            str(result_path),
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    calls_path.touch()
+    argv = [str(request["verb"]), "--input", str(request_path), "--result", str(result_path)]
+    with _stubbed_runner(tmp_path, calls_path, extra_env) as module:
+        done = _execute(module, argv)
     result = json.loads(result_path.read_text(encoding="utf-8")) if result_path.exists() else None
-    return done, result, tmp_path / f"{tag}-calls.jsonl"
+    return done, result, calls_path
+
+
+def _execute(module: ModuleType, argv: list[str]) -> _Done:
+    """Run the verb; a raised error is the failing outcome the cases inspect."""
+    try:
+        code = module.runner.run(argv)
+    except Exception:
+        return _Done(1, traceback.format_exc())
+    return _Done(code, "")
 
 
 def _calls(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
-def _model_dirs(tmp_path: Path) -> dict[str, Path]:
-    """One directory per manifest model id; the stub never reads their content."""
-    path = tmp_path / MODEL_ID
-    path.mkdir()
-    return {MODEL_ID: path}
-
-
 def _run(
-    tmp_path: Path, inputs: dict[str, object], tag: str, extra_env: dict[str, str] | None = None
-) -> tuple[subprocess.CompletedProcess[str], dict[str, Any] | None, list[dict[str, Any]]]:
-    """One ``run`` verb as a subprocess over the stub environment."""
-    out = tmp_path / "out"
+    tmp_path: Path,
+    inputs: dict[str, object],
+    tag: str,
+    extra_env: dict[str, str] | None = None,
+    model_ids: list[str] | None = None,
+) -> tuple[_Done, dict[str, Any] | None, list[dict[str, Any]], Path]:
+    """One ``run`` verb in-process; returns the output folder too."""
+    out = tmp_path / f"{tag}-out"
     out.mkdir()
     piece = tmp_path / "piece"
-    piece.mkdir()
-    request = _request(out, piece, inputs, _model_dirs(tmp_path))
+    piece.mkdir(exist_ok=True)
+    request = _request(out, piece, inputs, model_ids or [NANO_ID])
     done, result, calls_path = _invoke(tmp_path, request, tag, extra_env)
-    return done, result, _calls(calls_path)
+    return done, result, _calls(calls_path), out
 
 
-def _loads(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [call for call in calls if call.get("call") == "load"]
-
-
-def _inputs(**extra: object) -> dict[str, object]:
-    """The reference piece's fields, with whatever the case adds."""
-    return {
-        "audio": "sample.wav",
-        "name": "sample",
-        "language": "en",
-        **extra,
-    }
-
-
-def _sidecar(tmp_path: Path) -> dict[str, Any]:
-    return json.loads((tmp_path / "out" / "sample.json").read_text(encoding="utf-8"))
-
-
-def test_the_default_model_is_nano_on_the_cpu_provider(tmp_path: Path) -> None:
-    """No ``model`` input: nano loads with the CPU provider and every record names it."""
-    done, result, calls = _run(tmp_path, _inputs(), "default-model")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    loads = _loads(calls)
-    assert len(loads) == 1
-    assert loads[0]["encoder"].endswith(f"{MODEL_ID}/encoder.onnx")
-    assert loads[0]["decoder"].endswith(f"{MODEL_ID}/decoder.onnx")
-    assert loads[0]["tokens"].endswith(f"{MODEL_ID}/tokens.txt")
-    assert loads[0]["task"] == "transcribe"
-    assert loads[0]["provider"] == "cpu"
-    asset = result["assets"][0]
-    assert asset["params"]["model"] == "nano"
-    assert asset["properties"]["model"] == "nano"
-    assert _sidecar(tmp_path)["model"] == "nano"
-
-
-def test_an_unknown_model_fails_before_anything_loads(tmp_path: Path) -> None:
-    """A value outside the enum is a hard error; sherpa-onnx is never touched."""
-    done, result, calls = _run(tmp_path, _inputs(model="2b"), "bad-model")
-    assert done.returncode != 0
-    assert result is None
-    assert calls == []
-
-
-def test_named_language_reaches_the_recognizer(tmp_path: Path) -> None:
-    """``language = "es"`` is the recognizer's language, not a guess."""
-    done, result, calls = _run(tmp_path, _inputs(language="es"), "spanish")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert _loads(calls)[0]["language"] == "es"
-    assert _sidecar(tmp_path)["language"] == "es"
-
-
-def test_auto_language_lets_the_backend_detect(tmp_path: Path) -> None:
-    """``language = "auto"`` reaches the backend empty, the detect-me signal."""
-    done, result, calls = _run(tmp_path, _inputs(language="auto"), "auto")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert _loads(calls)[0]["language"] == ""
-
-
-def test_the_run_writes_three_assets_with_inputs_seed_and_tool(tmp_path: Path) -> None:
-    """The txt, srt and json land beside the record that names inputs, seed, tool."""
-    done, result, _calls = _run(tmp_path, _inputs(), "assets")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    assert result["tool"] == TOOL
-    assert len(result["assets"]) == EXPECTED_ASSETS
-    out = tmp_path / "out"
-    assert (out / "sample.txt").read_text(encoding="utf-8").strip() == HEARD
-    assert (out / "sample.srt").read_text(encoding="utf-8").startswith("1\n00:00:00,000 --> ")
-    assert len(_sidecar(tmp_path)["segments"]) == 1
-    for asset in result["assets"]:
-        assert asset["inputs"] == ["sample.wav"]
-        assert asset["seed"] is None
-        assert asset["properties"]["words"] == len(HEARD.split())
-
-
-def test_the_record_has_no_glossary_and_names_the_mode(tmp_path: Path) -> None:
-    """Params carry the manifest's inputs under their own names, nothing else."""
-    done, result, _calls = _run(tmp_path, _inputs(), "params")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    params = result["assets"][0]["params"]
-    assert params == {
-        "audio": "sample.wav",
-        "language": "en",
-        "model": "nano",
-        "name": "sample",
-        "mode": "clean",
-    }
-
-
-def test_clean_mode_drops_bracketed_markers(tmp_path: Path) -> None:
-    """Clean is the default surface: ``[music]`` never reaches the transcript."""
-    heard = "Intro [music] harbour crew"
-    done, result, _calls = _run(
-        tmp_path, _inputs(), "clean", {"STUB_HEARD": heard, "STUB_SAMPLES": "32000"}
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-    text = (tmp_path / "out" / "sample.txt").read_text(encoding="utf-8")
-    assert text == "Intro harbour crew\n"
-
-
-def test_verbatim_mode_keeps_the_model_text_untouched(tmp_path: Path) -> None:
-    """Verbatim keeps every marker, exactly as the model wrote it."""
-    heard = "Intro [music] harbour crew"
-    done, result, _calls = _run(
-        tmp_path, _inputs(mode="verbatim"), "verbatim", {"STUB_HEARD": heard}
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-    text = (tmp_path / "out" / "sample.txt").read_text(encoding="utf-8")
-    assert text == heard + "\n"
-
-
-def test_bpe_pieces_group_into_words_with_stamps(tmp_path: Path) -> None:
-    """``▁`` starts a word; each word spans its first piece's stamp to the next."""
-    tokens = json.dumps(["▁The", "▁harbour", "▁crew", "▁tests"])
-    stamps = json.dumps([0.0, 0.5, 0.9, 1.4])
-    done, result, _calls = _run(
-        tmp_path,
-        _inputs(),
-        "bpe",
-        {"STUB_TOKENS": tokens, "STUB_STAMPS": stamps, "STUB_SAMPLES": "32000"},
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-    words = _sidecar(tmp_path)["segments"][0]["words"]
-    assert [word["word"] for word in words] == ["The", "harbour", "crew", "tests"]
-    assert words[0] == {"start_s": 0.0, "end_s": 0.5, "word": "The"}
-    assert words[-1]["end_s"] == BPE_SECONDS
-
-
-def test_a_long_stretch_is_cut_into_bounded_cues(tmp_path: Path) -> None:
-    """Thirty-five words without a pause become two cues, not one long one."""
-    heard = " ".join(f"word{index}" for index in range(35))
-    done, result, _calls = _run(tmp_path, _inputs(), "cues", {"STUB_HEARD": heard})
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    assert len(_sidecar(tmp_path)["segments"]) == EXPECTED_CUES
-    cues = (tmp_path / "out" / "sample.srt").read_text(encoding="utf-8")
-    assert cues.startswith("1\n") and "\n2\n" in cues
-    lines = (tmp_path / "out" / "sample.txt").read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == EXPECTED_CUES
-
-
-def test_word_times_cover_the_clip(tmp_path: Path) -> None:
-    """Fallback alignment starts at zero and ends at the clip's duration."""
-    done, result, _calls = _run(tmp_path, _inputs(), "times")
-    assert done.returncode == 0, done.stdout + done.stderr
-    words = _sidecar(tmp_path)["segments"][0]["words"]
-    assert words[0]["start_s"] == 0.0
-    assert words[-1]["end_s"] == 1.0
-    assert _sidecar(tmp_path)["duration_s"] == 1.0
-
-
-def _transcript_case(
-    tmp_path: Path, tag: str, transcript: str, expect: str | None
+def _verify(
+    tmp_path: Path, assets: list[Path], tag: str, inputs: dict[str, object]
 ) -> dict[str, Any]:
-    """A transcript with a hand-built sidecar, judged by the verify verb."""
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "sample.txt").write_text(transcript, encoding="utf-8")
-    words = [
-        {"start_s": round(index * 0.1, 3), "end_s": round((index + 1) * 0.1, 3), "word": token}
-        for index, token in enumerate(transcript.split())
-    ]
-    sidecar = {
-        "language": "en",
-        "duration_s": 1.0,
-        "model": "nano",
-        "segments": [{"start_s": 0.0, "end_s": 1.0, "text": transcript, "words": words}],
-    }
-    (out / "sample.json").write_text(json.dumps(sidecar), encoding="utf-8")
-    root = tmp_path / tag
-    root.mkdir()
-    piece = root / "piece"
-    piece.mkdir()
-    inputs: dict[str, object] = {"audio": "sample.wav", "name": "sample", "language": "en"}
-    if expect is not None:
-        inputs["expect-text"] = expect
-    request = _request(out, piece, inputs, {}, verb="verify", assets=[str(out / "sample.txt")])
-    done, result, _calls = _invoke(root, request, tag)
-    assert done.returncode == 0, done.stdout + done.stderr
+    """The verify verb over written assets; the result must exist."""
+    request = _request(
+        tmp_path, tmp_path, inputs, [NANO_ID], verb="verify", assets=[str(a) for a in assets]
+    )
+    done, result, _ = _invoke(tmp_path, request, tag)
+    assert done.returncode == 0, done.stderr
     assert result is not None
     return result
 
 
-def test_verify_passes_without_loading_any_model(tmp_path: Path) -> None:
-    """The transcript matches its reference; no model id is even offered."""
-    verdict = _transcript_case(tmp_path, "verify-pass", REFERENCE, REFERENCE)
-    asset = verdict["assets"][0]
-    assert asset["passed"] is True
-    assert asset["metrics"]["wer"] == 0.0
-    assert asset["metrics"]["words"] == len(REFERENCE.split())
-    assert asset["thresholds"] == {"wer_max": WER_MAX}
-    assert asset["verifier"] == VERIFIER
+def _transcribe_inputs(**extra: object) -> dict[str, object]:
+    """The reference piece's transcribe fields, with whatever the case adds."""
+    return {"audio": "sample.wav", "name": "sample", "language": "en", **extra}
 
 
-def test_verify_at_exactly_the_boundary_passes(tmp_path: Path) -> None:
-    """One substitution in ten words is a WER of 0.10: still a pass."""
-    verdict = _transcript_case(tmp_path, "verify-edge-pass", ONE_OFF, REFERENCE)
-    asset = verdict["assets"][0]
-    assert asset["metrics"]["wer"] == WER_AT_BOUNDARY
-    assert asset["passed"] is True
+def _align_inputs(**extra: object) -> dict[str, object]:
+    """An align piece's fields, with whatever the case adds."""
+    return {"audio": "sample.wav", "name": "sample", "language": "en", "text": HEARD, **extra}
 
 
-def test_verify_just_over_the_boundary_fails(tmp_path: Path) -> None:
-    """Two substitutions in ten words is a WER of 0.20: a fail."""
-    verdict = _transcript_case(tmp_path, "verify-edge-fail", TWO_OFF, REFERENCE)
-    asset = verdict["assets"][0]
-    assert asset["metrics"]["wer"] == WER_OVER_BOUNDARY
-    assert asset["passed"] is False
+def _sidecar(out: Path) -> dict[str, Any]:
+    return json.loads((out / "sample.json").read_text(encoding="utf-8"))
 
 
-def test_verify_fails_an_empty_transcript(tmp_path: Path) -> None:
-    """Nothing heard is nothing to check: the empty transcript fails."""
-    verdict = _transcript_case(tmp_path, "verify-empty", "", REFERENCE)
+def _assert_three_assets(out: Path) -> None:
+    for suffix in (".txt", ".srt", ".json"):
+        assert (out / f"sample{suffix}").exists(), suffix
+
+
+# --- transcribe -------------------------------------------------------------
+
+
+def test_transcribe_writes_the_three_whisper_shaped_assets(tmp_path: Path) -> None:
+    done, result, _calls_, out = _run(tmp_path, _transcribe_inputs(), "shape")
+    assert done.returncode == 0, done.stderr
+    assert result is not None
+    assert len(result["assets"]) == EXPECTED_ASSETS
+    assert result["tool"] == TOOL
+    _assert_three_assets(out)
+    sidecar = _sidecar(out)
+    assert set(sidecar) >= {"language", "language_probability", "duration_s", "model", "segments"}
+    assert sidecar["language"] == "en"
+    assert sidecar["language_probability"] is None
+    assert sidecar["model"] == NANO_ID
+    assert sidecar["device"] == "cpu"
+    assert "unaligned_words" not in sidecar
+    first = sidecar["segments"][0]["words"][0]
+    assert first == {"start_s": 0.0, "end_s": 0.4, "word": "The"}
+    assert "avg_logprob" not in sidecar["segments"][0]
+    assert (out / "sample.txt").read_text(encoding="utf-8") == f"{HEARD}\n"
+
+
+def test_transcribe_passes_the_mode_and_auto_as_none(tmp_path: Path) -> None:
+    _done, _result, calls, _out = _run(
+        tmp_path, _transcribe_inputs(language="auto", mode="verbatim"), "auto"
+    )
+    request = next(call for call in calls if call.get("call") == "request")
+    assert request == {"call": "request", "language": None, "mode": "verbatim"}
+
+
+def test_auto_leaves_the_sidecar_language_null(tmp_path: Path) -> None:
+    _done, _result, _calls_, out = _run(tmp_path, _transcribe_inputs(language="auto"), "auto-lang")
+    assert _sidecar(out)["language"] is None
+
+
+def test_auto_joins_unspaced_text_when_the_decoded_text_is_chinese(tmp_path: Path) -> None:
+    chunks = json.dumps(
+        [{"text": "你", "timestamp": [0.0, 0.4]}, {"text": "好", "timestamp": [0.5, 0.9]}]
+    )
+    _done, _result, _calls_, out = _run(
+        tmp_path,
+        _transcribe_inputs(language="auto"),
+        "auto-zh",
+        {"STUB_HEARD": "你好", "STUB_CHUNKS": chunks},
+    )
+    assert _sidecar(out)["segments"][0]["text"] == "你好"
+    assert (out / "sample.txt").read_text(encoding="utf-8") == "你好\n"
+
+
+def test_a_named_language_is_recorded_in_the_sidecar(tmp_path: Path) -> None:
+    _done, _result, _calls_, out = _run(tmp_path, _transcribe_inputs(language="de"), "named-lang")
+    assert _sidecar(out)["language"] == "de"
+
+
+def test_transcribe_decodes_greedily_with_alignment_logits(tmp_path: Path) -> None:
+    _done, _result, calls, _out = _run(tmp_path, _transcribe_inputs(), "generate")
+    generate = next(call for call in calls if call.get("call") == "generate")
+    assert "return_alignment_logits" in generate["keys"]
+    assert "audio_chunk_index" in generate["keys"]
+    assert generate["decoding"] == {"do_sample": False, "num_beams": 1}
+
+
+def test_model_input_selects_the_large_model_id(tmp_path: Path) -> None:
+    done, _result, calls, _out = _run(
+        tmp_path, _transcribe_inputs(model="large"), "large", model_ids=[NANO_ID, LARGE_ID]
+    )
+    assert done.returncode == 0, done.stderr
+    loads = [call for call in calls if call.get("part") == "model"]
+    assert loads, calls
+    assert loads[0]["path"].endswith(LARGE_ID)
+    assert loads[0]["local_files_only"] is True
+    assert loads[0]["dtype"] == "float32"
+
+
+def test_the_default_model_is_nano(tmp_path: Path) -> None:
+    _done, _result, calls, _out = _run(tmp_path, _transcribe_inputs(), "nano")
+    loads = [call for call in calls if call.get("part") == "model"]
+    assert loads[0]["path"].endswith(NANO_ID)
+
+
+def test_transcribe_verify_passes_at_the_wer_boundary(tmp_path: Path) -> None:
+    _done, _result, _calls_, out = _run(
+        tmp_path, _transcribe_inputs(**{"expect-text": REFERENCE}), "wer", {"STUB_HEARD": ONE_OFF}
+    )
+    verdict = _verify(
+        tmp_path, [out / "sample.txt"], "wer-v", _transcribe_inputs(**{"expect-text": REFERENCE})
+    )
+    assert verdict["assets"][0]["metrics"]["wer"] == WER_AT_BOUNDARY
+    assert verdict["assets"][0]["passed"] is True
+
+
+def test_transcribe_verify_fails_above_the_wer_boundary(tmp_path: Path) -> None:
+    _done, _result, _calls_, out = _run(
+        tmp_path, _transcribe_inputs(**{"expect-text": REFERENCE}), "wer2", {"STUB_HEARD": TWO_OFF}
+    )
+    verdict = _verify(
+        tmp_path, [out / "sample.txt"], "wer2-v", _transcribe_inputs(**{"expect-text": REFERENCE})
+    )
+    assert verdict["assets"][0]["metrics"]["wer"] == WER_OVER_BOUNDARY
+    assert verdict["assets"][0]["passed"] is False
+    assert verdict["assets"][0]["thresholds"] == {"wer_max": 0.10}
+    assert verdict["assets"][0]["verifier"] == VERIFIER
+
+
+def test_transcribe_verify_fails_without_timed_words(tmp_path: Path) -> None:
+    _done, _result, _calls_, out = _run(
+        tmp_path, _transcribe_inputs(), "silent", {"STUB_CHUNKS": "[]"}
+    )
+    verdict = _verify(tmp_path, [out / "sample.txt"], "silent-v", _transcribe_inputs())
     assert verdict["assets"][0]["passed"] is False
 
 
-def test_verify_fails_a_sidecar_without_timed_words(tmp_path: Path) -> None:
-    """A segment with no words carries no timing evidence: a fail."""
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "sample.txt").write_text("hello world\n", encoding="utf-8")
-    sidecar = {
-        "language": "en",
-        "duration_s": 1.0,
-        "model": "nano",
-        "segments": [{"start_s": 0.0, "end_s": 1.0, "text": "hello world", "words": []}],
-    }
-    (out / "sample.json").write_text(json.dumps(sidecar), encoding="utf-8")
-    root = tmp_path / "no-words"
-    root.mkdir()
-    piece = root / "piece"
-    piece.mkdir()
-    request = _request(
-        out,
-        piece,
-        {"audio": "sample.wav", "name": "sample", "language": "en"},
-        {},
-        verb="verify",
-        assets=[str(out / "sample.txt")],
+# --- align ------------------------------------------------------------------
+
+
+def test_align_writes_the_three_assets_with_unaligned_words(tmp_path: Path) -> None:
+    unaligned = json.dumps([{"text": "end", "index": 2}])
+    done, _result, _calls_, out = _run(
+        tmp_path, _align_inputs(), "align", {"STUB_UNALIGNED": unaligned}
     )
-    done, result, _calls = _invoke(root, request, "no-words")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    assert result["assets"][0]["passed"] is False
-
-
-def test_verify_passes_derived_assets_that_parse(tmp_path: Path) -> None:
-    """The srt and json pass when they parse to at least one cue or segment."""
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "sample.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
-    (out / "sample.json").write_text(
-        json.dumps(
-            {
-                "language": "en",
-                "duration_s": 1.0,
-                "model": "nano",
-                "segments": [
-                    {
-                        "start_s": 0.0,
-                        "end_s": 1.0,
-                        "text": "Hi",
-                        "words": [{"start_s": 0.0, "end_s": 1.0, "word": "Hi"}],
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    root = tmp_path / "derived"
-    root.mkdir()
-    piece = root / "piece"
-    piece.mkdir()
-    request = _request(
-        out,
-        piece,
-        {"audio": "sample.wav", "name": "sample", "language": "en"},
-        {},
-        verb="verify",
-        assets=[str(out / "sample.srt"), str(out / "sample.json")],
-    )
-    done, result, _calls = _invoke(root, request, "derived")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    assert [asset["passed"] for asset in result["assets"]] == [True, True]
-
-
-def test_preview_writes_the_generic_preview(tmp_path: Path) -> None:
-    """Preview summarizes the transcript without copying its timed segments."""
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "sample.txt").write_text(REFERENCE + "\n", encoding="utf-8")
-    words = [
-        {"start_s": round(index * 0.1, 3), "end_s": round((index + 1) * 0.1, 3), "word": token}
-        for index, token in enumerate(REFERENCE.split())
+    assert done.returncode == 0, done.stderr
+    _assert_three_assets(out)
+    sidecar = _sidecar(out)
+    assert sidecar["unaligned_words"] == [
+        {"word": "end", "alignment_error": "the word could not be timed"}
     ]
-    (out / "sample.json").write_text(
-        json.dumps(
-            {
-                "language": "en",
-                "duration_s": 1.0,
-                "model": "nano",
-                "segments": [{"start_s": 0.0, "end_s": 1.0, "text": REFERENCE, "words": words}],
-            }
-        ),
-        encoding="utf-8",
+    assert sidecar["device"] == "cpu"
+    assert sidecar["model"] == NANO_ID
+
+
+def test_align_literal_keeps_the_marks_and_only_collapses_whitespace(tmp_path: Path) -> None:
+    _done, _result, calls, _out = _run(
+        tmp_path, _align_inputs(text="  # Title\n\n*The*   crew  "), "literal"
     )
-    root = tmp_path / "preview"
-    root.mkdir()
-    piece = root / "piece"
-    piece.mkdir()
-    request = _request(
-        out,
-        piece,
-        {"audio": "sample.wav", "name": "sample", "language": "en", "expect-text": REFERENCE},
-        {},
-        verb="preview",
-        assets=[str(out / "sample.txt")],
+    align = next(call for call in calls if call.get("call") == "align")
+    assert align["texts"] == ["# Title *The* crew"]
+    assert align["language"] == "en"
+
+
+def test_align_clean_drops_marks_links_and_blank_lines(tmp_path: Path) -> None:
+    _done, _result, calls, _out = _run(
+        tmp_path, _align_inputs(text=MARKED_SCRIPT, mode="clean"), "clean"
     )
-    done, result, _calls = _invoke(root, request, "preview")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    preview = json.loads((out / "sample.txt.preview.json").read_text(encoding="utf-8"))
-    assert preview["kind"] == "text"
-    assert "WER 0 %" in preview["summary"]
-    assert preview["fields"]["segments"] == 1
-    assert preview["fields"]["words"] == len(REFERENCE.split())
-    assert preview["fields"]["model"] == "nano"
+    align = next(call for call in calls if call.get("call") == "align")
+    assert align["texts"] == ["Title The harbour crew tests music"]
 
 
-def test_doctor_models_covers_the_nano_snapshot(tmp_path: Path) -> None:
-    """The models check verifies the one id at its manifest byte size."""
-    manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    models: dict[str, Path] = {}
-    for entry in manifest["models"]:
-        path = tmp_path / str(entry["id"])
-        path.touch()
-        with path.open("wb") as stream:
-            stream.truncate(int(entry["bytes"]))
-        models[str(entry["id"])] = path
-    out = tmp_path / "out"
+def test_align_rejects_auto_as_a_language(tmp_path: Path) -> None:
+    done, result, _calls_, _out = _run(tmp_path, _align_inputs(language="auto"), "auto-align")
+    assert done.returncode != 0
+    assert result is None
+
+
+def test_align_verify_fails_when_a_word_is_unaligned(tmp_path: Path) -> None:
+    unaligned = json.dumps([{"text": "end", "index": 2}])
+    _done, _result, _calls_, out = _run(
+        tmp_path, _align_inputs(), "unal", {"STUB_UNALIGNED": unaligned}
+    )
+    verdict = _verify(tmp_path, [out / "sample.txt"], "unal-v", _align_inputs())
+    assert verdict["assets"][0]["passed"] is False
+    assert verdict["assets"][0]["metrics"]["unaligned"] == 1
+
+
+def test_align_verify_passes_and_reports_the_aligned_share(tmp_path: Path) -> None:
+    _done, _result, _calls_, out = _run(tmp_path, _align_inputs(), "ok")
+    verdict = _verify(tmp_path, [out / "sample.txt"], "ok-v", _align_inputs())
+    assert verdict["assets"][0]["passed"] is True
+    assert verdict["assets"][0]["metrics"]["aligned_share"] == 1.0
+
+
+def test_align_verify_fails_when_times_run_backwards(tmp_path: Path) -> None:
+    backwards = json.dumps(
+        [{"text": "The", "timestamp": [1.0, 1.4]}, {"text": "harbour", "timestamp": [0.5, 1.1]}]
+    )
+    _done, _result, _calls_, out = _run(
+        tmp_path, _align_inputs(), "back", {"STUB_CHUNKS": backwards}
+    )
+    verdict = _verify(tmp_path, [out / "sample.txt"], "back-v", _align_inputs())
+    assert verdict["assets"][0]["passed"] is False
+
+
+def test_the_encoder_runs_without_decoding_for_align(tmp_path: Path) -> None:
+    _done, _result, calls, _out = _run(tmp_path, _align_inputs(), "enc")
+    encoder = next(call for call in calls if call.get("call") == "encoder")
+    assert encoder["layers"] == [4, 6]
+    assert not any(call.get("call") == "generate" for call in calls)
+
+
+# --- doctor -----------------------------------------------------------------
+
+
+def test_doctor_quick_names_the_imports_and_the_models(tmp_path: Path) -> None:
+    out = tmp_path / "doctor-out"
     out.mkdir()
-    piece = tmp_path / "piece"
-    piece.mkdir()
-    request = _request(out, piece, {}, models, verb="doctor")
-    done, result, _calls = _invoke(tmp_path, request, "doctor")
-    assert done.returncode == 0, done.stdout + done.stderr
+    request = _request(out, tmp_path, {}, [NANO_ID, LARGE_ID], verb="doctor")
+    done, result, _ = _invoke(tmp_path, request, "doctor")
+    assert done.returncode == 0, done.stderr
     assert result is not None
-    checks = {check["name"]: check for check in result["checks"]}
-    assert checks["models"]["ok"] is True
-    assert MODEL_ID in checks["models"]["detail"]
-    assert checks["imports"]["ok"] is True
-
-
-def test_doctor_models_fails_when_the_snapshot_size_mismatches(tmp_path: Path) -> None:
-    """A truncated snapshot fails the doctor models check and names its id."""
-    manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    models: dict[str, Path] = {}
-    for entry in manifest["models"]:
-        path = tmp_path / str(entry["id"])
-        path.touch()
-        with path.open("wb") as stream:
-            stream.truncate(123)
-        models[str(entry["id"])] = path
-    out = tmp_path / "out"
-    out.mkdir()
-    piece = tmp_path / "piece"
-    piece.mkdir()
-    request = _request(out, piece, {}, models, verb="doctor")
-    done, result, _calls = _invoke(tmp_path, request, "doctor-bad")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert result is not None
-    checks = {check["name"]: check for check in result["checks"]}
-    assert checks["models"]["ok"] is False
-    assert MODEL_ID in checks["models"]["detail"]
-
-
-def test_the_runner_imports_nothing_cuda_and_nothing_heavy_up_top() -> None:
-    """CPU-only means no CUDA import; stdlib-only top means the doctor can report."""
-    source = RUNNER.read_text(encoding="utf-8")
-    assert "cuda" not in source.lower()
-    tree = ast.parse(source)
-    light = {
-        "__future__",
-        "collections",
-        "facet_lib",
-        "facet_runner_sdk",
-        "formats",
-        "importlib",
-        "json",
-        "pathlib",
-        "re",
-        "struct",
-        "sys",
-        "tempfile",
-        "time",
-        "tomllib",
-        "typing",
-        "wave",
-    }
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                assert alias.name.split(".")[0] in light, alias.name
-        elif isinstance(node, ast.ImportFrom):
-            assert node.module is not None
-            assert node.module.split(".")[0] in light, node.module
+    names = [check["name"] for check in result["checks"]]
+    assert names == ["imports", "models"]

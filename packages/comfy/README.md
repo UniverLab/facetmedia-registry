@@ -7,18 +7,29 @@ reference image, changing it by instruction, and `facet run comfy.clip
 <piece.toml>` animates a still into `<name>.mp4`. All three belong to the
 **`image`** facet; the first two write the **`image`** kind and show through
 the image viewer, the clip writes the **`video`** kind and shows through the
-video viewer. A GPU is required: one model at a time, about 10 s per
-1344 × 768 image on flux3-klein, about 8 s on z-image-turbo, about 6 s on
-flux2-klein-4b, about 30 s per edit, and about 7 minutes per two-second
-clip on wan22-i2v, about half that on its `wan22-i2v-fast` draft variant.
+video viewer. A GPU is required: one model at a time. Measured end to end on an
+RTX 5060 8 GB (comfy 0.5.2, one run each, whole `facet run` including starting
+ComfyUI and loading the models):
+
+| Capability | Workflow | Size | Time |
+|------------|----------|------|------|
+| `comfy.still` | `flux2-klein-4b` | 1024 × 576 | 3 min 38 s |
+| `comfy.still` | `flux3-klein` | 1344 × 768 | 3 min 26 s |
+| `comfy.edit` | `flux2-klein-img2img` | 1344 × 768 | 4 min 24 s |
+| `comfy.edit` | `flux3-klein-edit` | reference 1100 × 1100, output 1024 × 1024 | 233 s to 306 s per image (comfy 0.5.4, measured end to end): drawing 51 s to 69 s, the rest is model loading |
+| `comfy.clip` | `wan22-i2v` | 640 × 384, 25 frames | 5 min 17 s |
+| `comfy.still` | `z-image-turbo` | | not measured yet |
+| `comfy.clip` | `wan22-i2v-fast` | | not measured yet |
+
+On 8 GB the first step takes 74 s to 96 s of model initialization and several images in one piece do not save time; see `references/server.md`.
 
 **AMD Radeon on Linux.** On a native Linux machine with an AMD Radeon card and the amdgpu driver, the server installs PyTorch for ROCm 7.2 from its hashed `rocm.lock` instead of the NVIDIA build. The supported card for now is the RX 7900 XTX class with 24 GB. Windows and WSL are not supported, and this path has not been verified on a card yet. `rocm.lock` uses PyTorch 2.14.1 for ROCm 7.2 from pytorch.org; AMD does not test those wheels, and its official PyTorch for Radeon (gfx1100 included) is 2.9.1 for ROCm 7.2.1 from repo.radeon.com. `rocm-official.lock` pins AMD's wheels as a fallback; it is not used until a package's `[engine.server.amd] lock` points to it.
 
 ComfyUI 0.48.0 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned
 revision `96489a738aa2b10cf8505d63348543d5d9e0595a` into the facet home,
-builds its venv from its `requirements.txt`, and downloads the twelve models
-next to it. For the duration of a verb facet starts
+builds its venv from its `requirements.txt`, and downloads the thirteen
+models next to it. For the duration of a verb facet starts
 `main.py --listen 127.0.0.1 --port <free> --disable-pinned-memory`; the
 runner reaches it through `FACET_SERVER_URL`. The flag is package-wide: the
 Wan flow peaked at 18 of 19 GB of RAM without it, and it changes nothing for
@@ -119,8 +130,7 @@ prompt = "Edit the reference image into a two-color linocut print in deep indigo
 ```
 
 That pair is the approved piece (`examples/img2img.toml`):
-`print-iteration.png` came from `editorial-illustration.png` in 22.7 s at
-1344 × 768, keeping the character and framing while turning the picture into
+`print-iteration.png` came from `editorial-illustration.png` at 1344 × 768, keeping the character and framing while turning the picture into
 a blue and cream print.
 
 A clip instead carries `image` per entry — the clip's first frame — and no
@@ -151,8 +161,8 @@ and reproducible frame by frame. Reach for Wan only when something inside
 the picture has to move: fog advancing, steam rising, water rippling, light
 drifting. Even then the motion guidance is narrow: steam and fog read clearly
 in a two-second clip, while a subtle camera move, even one the prompt names,
-barely registers. Do not spend seven minutes on a move GSAP draws in one
-second.
+barely registers. Do not spend minutes on a move GSAP draws in one second: the
+measured 25-frame wan22-i2v clip took 5 min 17 s.
 
 The fields below are what `facet describe comfy.clip --json` reports.
 
@@ -198,8 +208,8 @@ Each entry's first frame is uploaded on its own: the runner posts it to
 with the name the server answers, so one piece can animate several different
 stills. The log prints one `<file> uploaded as <name>` line per entry.
 
-Three approved clips (`examples/clips.toml`), two seconds each at 1280 × 704,
-about seven minutes per clip on a fully used GPU: `pine-fog.mp4` (fog
+Three approved clips (`examples/clips.toml`), two seconds each at 1280 × 704
+(timing at this size not measured yet): `pine-fog.mp4` (fog
 drifting between pine trees), `cup-steam.mp4` (steam rising from a ceramic
 cup, static camera) and `street-watercolor.mp4` (a slow pan along a watercolor
 street). The forest and the cup are the reliable pair: something visible
@@ -242,9 +252,9 @@ piece's `workflow` input picks one of the three still flows, the clip's picks
 | Flow | Models | Capability | Pick it for |
 |------|--------|------------|-------------|
 | `z-image-turbo` | Z-Image Turbo unet, the shared Qwen clip, the Z-Image VAE | `still` | photographic realism |
-| `flux3-klein` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `still` | composed scenes |
+| `flux3-klein` | FLUX 3 Image Klein unet, the Qwen3-VL 4B clip, the FLUX.2 VAE | `still` | composed scenes |
 | `flux2-klein-4b` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `still` | uncapped commercial use |
-| `flux3-klein-edit` | FLUX 3 Image Klein unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | editing by instruction from up to ten references |
+| `flux3-klein-edit` | FLUX 3 Image Klein unet, the Qwen3-VL 4B clip, the FLUX.2 VAE | `edit` | editing by instruction from up to ten references |
 | `flux2-klein-img2img` | FLUX.2 klein 4B unet, the shared Qwen clip, the FLUX.2 VAE | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use |
 | `wan22-i2v` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE | `clip` | movement inside a still: fog, steam, a slow push in |
 | `wan22-i2v-fast` | Wan 2.2 TI2V 5B unet, the UMT5 clip, the Wan 2.2 VAE, the FastWan LoRA | `clip` | motion drafts in half the time |
@@ -277,17 +287,17 @@ piece's `workflow` input picks one of the three still flows, the clip's picks
   keeps the same size, length and fps and adds `lora_strength` 1.0 for its
   FastWan LoRA.
 - The unet, clip, vae and LoRA load by the filenames of the manifest models;
-  the still and edit flows share the one Qwen clip file, while both
-  Wan flows load the one UMT5 clip and VAE and the rapido draft adds the
-  FastWan LoRA.
+  the z-image-turbo and FLUX.2 flows share the one Qwen clip file, the two
+  FLUX 3 flows load the Qwen3-VL 4B clip, while both Wan flows load the one
+  UMT5 clip and VAE and the rapido draft adds the FastWan LoRA.
 
 The edit and clip flows list `uploads`: instead of a value they take a local
 file. Before filling the graph, the runner posts the piece's `source` — or
 each clip entry's first frame — to the server's `/upload/image` endpoint (the
 lab's multipart protocol, `overwrite` set) and fills `$image` with the name
 the server answers, `subfolder/name` when it names one. On
-`flux3-klein-edit` the piece's `images` upload as `image2` onward, and empty
-slots repeat `image`. One upload set serves every edit entry; a clip uploads
+`flux3-klein-edit` the piece's `images` upload as `image2` onward, and an empty
+slot is left out of the graph (the older edit flows repeat `image` into it). One upload set serves every edit entry; a clip uploads
 once per entry. The run prints `<file> uploaded as <name>` — the file's
 name and the name the server stored — so the log shows what reached the
 server.
@@ -370,7 +380,7 @@ as `length`, and `fps`, shown in the video viewer.
 - `gpu` (quick): `nvidia-smi -L` sees an NVIDIA GPU.
 - `gpu_free` (quick): no other process holds GPU memory, unless the server
   facet started answers `/system_stats`.
-- `models` (quick): the twelve manifest models are present with their byte
+- `models` (quick): the thirteen manifest models are present with their byte
   counts.
 - `licenses` (quick): no model with `commercial_use` false is mistaken for
   an uncapped one; the FLUX Kommunity rows fail closed with the US$5M/yr
@@ -397,6 +407,19 @@ The wait for a ComfyUI job is at least 900 s and grows with the work asked:
 clip waits 2020 s. Above 10800 s the request is refused before anything is sent,
 so ask for fewer frames or steps, or a smaller size.
 
+## Version 0.5.3
+
+`flux3-klein` now samples as BFL's official workflow does: a ModelSamplingFlux (shifts 2.77259) feeds one KSampler on the simple scheduler, with an empty CLIPTextEncode as the negative, replacing the FLUX 2 sampling path. `flux3-klein-edit` gathers its source and up to nine extra references in one ReferenceMultiLatent at 1 MP instead of a VAEEncode and ReferenceLatent chain, and an unfilled reference slot is left out of the graph.
+
+## Version 0.5.2
+
+The FLUX 3 flows (`flux3-klein`, `flux3-klein-edit`) load their own text encoder,
+Qwen3-VL 4B (`qwen3vl_4b_fp8_scaled.safetensors`), with CLIPLoader type `flux3`,
+instead of the FLUX 2 Qwen 3 4B file with type `flux2`; the old pairing failed
+with "mat1 and mat2 shapes cannot be multiplied". The new manifest model
+`flux3-qwen3vl-clip` (about 5.2 GB) is placed in `models/text_encoders/`. The
+FLUX 2 flows are unchanged.
+
 ## Version 0.5.1
 
 The pinned ComfyUI moves from v0.39.2 to v0.48.0 (`96489a738aa2b10cf8505d63348543d5d9e0595a`).
@@ -419,11 +442,11 @@ the size-aware ComfyUI wait are new; `requires_facet` stays `>=0.1.0b7,<0.2`.
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
 Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause, the FFmpeg binary `verify`
-probes clips with). Ten of the twelve manifest models — the Z-Image Turbo
-unet, the FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet, their three VAEs,
-the Qwen clip the still and edit flows share (one file, listed for both),
-the UMT5 clip Wan loads and the FastWan LoRA — are Apache-2.0, commercial
-use allowed, and no acceptance is needed. The other two — the FLUX 3 Image
+probes clips with). Eleven of the thirteen manifest models — the Z-Image Turbo
+unet, the FLUX.2 klein 4B unet, the Wan 2.2 TI2V 5B unet, their three VAEs, the
+Qwen clip the Z-Image and FLUX.2 flows share (one file, listed for both), the
+Qwen3-VL 4B clip the FLUX 3 flows load, the UMT5 clip Wan loads and the FastWan
+LoRA — are Apache-2.0, commercial use allowed, and no acceptance is needed. The other two — the FLUX 3 Image
 Klein unet and its VAE — are FLUX-Kommunity-NC: non-commercial, with
 commercial output generation only for qualifying users under US$5M/yr
 revenue, and acceptance required. Every receipt carries its flow's
@@ -435,8 +458,8 @@ lab's clone.
 
 `requirements` in the manifest: **GPU**, **16 GB RAM**, **48 GB disk**,
 exclusive (the default) on Linux — one heavy job at a time. The first `facet
-pull comfy` clones ComfyUI, builds its venv and downloads about 40.5 GB of
-models (the shared Qwen clip downloads once); later runs are offline. A still
+pull comfy` clones ComfyUI, builds its venv and downloads about 45.4 GB of models (the shared Qwen clip
+downloads once); later runs are offline. A still
 or an edit fits the 8 GB reference GPU with room to spare; a clip fills it,
 about 7.8 GB of VRAM and 6.5 GB of RAM, so nothing else may hold the GPU.
 

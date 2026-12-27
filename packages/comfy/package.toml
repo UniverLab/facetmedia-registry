@@ -139,6 +139,16 @@ bytes = 5631994051
 path = "z-image-qwen-clip/qwen_3_4b_fp8_mixed.safetensors"
 
 [[models]]
+id = "flux3-qwen3vl-clip"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/6676014092425d9eb192d4f2974b5f04d5d6ca02/text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+sha256 = "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094"
+bytes = 5242467968
+path = "flux3-qwen3vl-clip/qwen3vl_4b_fp8_scaled.safetensors"
+
+[[models]]
 id = "wan2v2-unet"
 spdx = "Apache-2.0"
 commercial_use = true
@@ -179,13 +189,13 @@ bytes = 660874456
 path = "wan2v2-fastwan-lora/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"
 
 [capabilities.still]
-summary = "Still illustration with the flux3-klein (~10 s), z-image-turbo (~8 s) or flux2-klein-4b (~6 s) flow, per 1344x768 image."
+summary = "Still illustration: flux2-klein-4b 1024x576: 3 min 38 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); flux3-klein 1344x768: 3 min 26 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); z-image-turbo: not measured yet."
 kind = "image"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.still.i18n.es]
-summary = "Ilustración fija con el flujo flux3-klein (~10 s), z-image-turbo (~8 s) o flux2-klein-4b (~6 s), por imagen de 1344x768."
+summary = "Ilustración fija: flux2-klein-4b 1024x576: 3 min 38 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); flux3-klein 1344x768: 3 min 26 s, mismo equipo; z-image-turbo: aún no medido."
 
 [capabilities.still.inputs.image]
 type = "array"
@@ -267,7 +277,7 @@ description = "Still flow: flux2-klein-4b for uncapped commercial use under Apac
 
 [capabilities.still.flow_models]
 z-image-turbo = ["z-image-turbo-unet", "z-image-qwen-clip", "z-image-vae"]
-flux3-klein = ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"]
+flux3-klein = ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"]
 flux2-klein-4b = ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"]
 
 [capabilities.still.inputs.flow]
@@ -279,13 +289,13 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.edit]
-summary = "Reference-guided edit by instruction with the flux3-klein-edit flow (~30 s); output size follows source aspect."
+summary = "Reference-guided edit by instruction: flux2-klein-img2img 1344x768: 4 min 24 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); flux3-klein-edit 1024x1024: 233 s to 306 s (RTX 5060 8 GB, comfy 0.5.4, measured end to end), drawing 51 s to 69 s, the rest is model loading; output size follows source aspect."
 kind = "image"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.edit.i18n.es]
-summary = "Edición guiada por referencia según instrucciones con el flujo flux3-klein-edit (~30 s); el tamaño de salida sigue la proporción del origen."
+summary = "Edición por referencia: flux2-klein-img2img 1344x768: 4 min 24 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); flux3-klein-edit: 233-306 s, mismo equipo, comfy 0.5.4; tamaño según origen."
 
 [capabilities.edit.inputs.source]
 type = "path"
@@ -364,10 +374,10 @@ description = "Bounding boxes on the 0-1000 grid naming what goes where, e.g. [1
 type = "enum"
 values = ["flux3-klein-edit", "flux2-klein-img2img"]
 default = "flux2-klein-img2img"
-description = "Edit flow: flux2-klein-img2img for edits under Apache-2.0 with uncapped commercial use (it has no denoise control, the default); flux3-klein-edit for the strongest edits under the FLUX Kommunity licence. Omitting it uses flux2-klein-img2img."
+description = "Edit flow: flux2-klein-img2img for edits under Apache-2.0 with uncapped commercial use (it has no denoise control, the default); flux3-klein-edit for the strongest edits under the FLUX Kommunity licence. Omitting it uses flux2-klein-img2img. On an RTX 5060 8 GB card flux3-klein-edit takes about 4 to 5 minutes end to end per image, most of it model load; the drawing itself is about a minute. Several images in one piece do not save time (three images took 790 s, each paid its own load). Measured on RTX 5060 8 GB: flux3-klein-edit on comfy 0.5.4, flux2-klein-img2img on comfy 0.5.2, one run."
 
 [capabilities.edit.flow_models]
-flux3-klein-edit = ["flux3-klein-unet", "flux3-klein-vae", "flux2-qwen-clip"]
+flux3-klein-edit = ["flux3-klein-unet", "flux3-klein-vae", "flux3-qwen3vl-clip"]
 flux2-klein-img2img = ["flux2-klein-unet", "flux2-klein-vae", "flux2-qwen-clip"]
 
 [capabilities.edit.inputs.flow]
@@ -379,13 +389,13 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.clip]
-summary = "Micro video from a still with the wan22-i2v flow (~7 min); output size follows source aspect."
+summary = "Micro video from a still: wan22-i2v 640x384, 25 frames: 5 min 17 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); wan22-i2v-fast: not measured yet; output size follows source aspect."
 kind = "video"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.clip.i18n.es]
-summary = "Microvideo a partir de una imagen fija con el flujo wan22-i2v (~7 min); el tamaño de salida sigue la proporción del origen."
+summary = "Microvideo desde una imagen: wan22-i2v 640x384, 25 fotogramas: 5 min 17 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); wan22-i2v-fast: aún no medido; tamaño de salida según origen."
 
 [capabilities.clip.inputs.image]
 type = "array"

@@ -1,14 +1,14 @@
 """Pure format writers for the cohere-transcribe package: SRT cues and the JSON sidecar.
 
 Stdlib only, so the tests import this module without the package environment
-and no model is ever needed. ``run`` builds the segments once from the
-sherpa-onnx result and both writers take that same list: ``to_srt`` renders
-the cues, ``to_json`` the timed record that ``verify`` and ``preview`` read
-back.
+and no model is ever needed. ``run`` builds the segments once from the timed
+words the engine returns and both writers take that same list: ``to_srt``
+renders the cues, ``to_json`` the timed record that ``verify`` and ``preview``
+read back.
 
-The Nano backend exposes no per-segment or per-word confidence, so those
-keys are optional end to end: a segment or word that carries them keeps
-them, rounded, in the sidecar; one that does not is written without them.
+The Transcribe 2 models expose no per-segment or per-word confidence, so those
+keys are optional end to end: a segment or word that carries them keeps them,
+rounded, in the sidecar; one that does not is written without them.
 """
 
 from __future__ import annotations
@@ -47,17 +47,19 @@ def to_srt(segments: Sequence[Mapping[str, Any]]) -> str:
 
 
 def to_json(
-    language: str,
+    language: str | None,
     duration_s: float,
     segments: Sequence[Mapping[str, Any]],
     model: str,
+    **extra: Any,
 ) -> dict[str, Any]:
-    """The sidecar: language, duration, the model and every segment."""
+    """The sidecar: language, duration, the model and every segment, plus any extra keys."""
     return {
         "language": language,
         "duration_s": round(float(duration_s), TIMESTAMP_DECIMALS),
         "model": model,
         "segments": [_segment(segment) for segment in segments],
+        **extra,
     }
 
 

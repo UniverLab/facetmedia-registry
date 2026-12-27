@@ -1,4 +1,4 @@
-"""The cohere-transcribe skill teaches the capability, the Nano model, and CPU-only pull."""
+"""The cohere-transcribe skill teaches both capabilities, the two models, and the CPU-only pull."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ MANIFEST: dict[str, Any] = tomllib.loads((PACKAGE / "package.toml").read_text(en
 HEADINGS = ("## When to use", "## Pieces", "## Judging the result", "## Pitfalls")
 DESCRIPTION_MIN = 20
 DESCRIPTION_MAX = 200
+LANGUAGES = ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]
 
 
 def _front_matter() -> tuple[dict[str, str], str]:
@@ -38,13 +39,26 @@ def test_four_headings_appear_in_order() -> None:
     assert positions == sorted(positions)
 
 
-def test_skill_lists_the_capability_nano_and_piece_pull() -> None:
+def test_skill_lists_both_capabilities_and_the_piece_pull() -> None:
     _meta, body = _front_matter()
     assert "cohere-transcribe.transcribe" in body
-    assert "nano" in body
-    assert "default" in body
+    assert "cohere-transcribe.align" in body
     assert "facet pull cohere-transcribe" in body
     assert "the model the piece asks for" in body
+
+
+def test_skill_names_both_models_and_the_default() -> None:
+    _meta, body = _front_matter()
+    assert "nano" in body
+    assert "large" in body
+    assert "default" in body
+    assert "450M" in body
+
+
+def test_skill_names_all_fourteen_languages() -> None:
+    _meta, body = _front_matter()
+    for code in LANGUAGES:
+        assert f"`{code}`" in body, code
 
 
 def test_skill_names_the_only_threshold() -> None:
@@ -53,9 +67,18 @@ def test_skill_names_the_only_threshold() -> None:
     assert "no per-segment confidence" in body
 
 
-def test_readme_documents_the_model_and_requirements() -> None:
+def test_readme_names_both_models_and_the_requirements() -> None:
     for entry in MANIFEST["models"]:
         assert entry["id"] in README
-    assert "6 GB RAM" in README
+    for code in LANGUAGES:
+        assert f"`{code}`" in README, code
+    assert "12 GB RAM" in README
     assert "Apache-2.0" in README
     assert "no GPU" in README
+    assert "float32" in README
+    assert "CPU" in README
+
+
+def test_readme_states_no_speed_figures() -> None:
+    assert "real-time" not in README.lower()
+    assert "x realtime" not in README.lower()

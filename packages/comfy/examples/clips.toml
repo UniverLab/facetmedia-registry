@@ -1,7 +1,7 @@
 # Micro videos from approved generated stills: the image is the first frame.
 # The prompt describes the movement, in English. 49 frames at 24 fps ≈ 2 s.
 # Usage: facet run comfy.clip packages/comfy/examples/clips.toml
-# The three approvals (2026-10-14), ~7 minutes per clip with the GPU full:
+# The three approvals (2026-10-14), timing not measured yet:
 # pine-fog.mp4 and cup-steam.mp4 work well; the street-watercolor pan
 # barely registers (a subtle camera move over a painting does not read;
 # for that, a GSAP zoom or pan in HyperFrames takes seconds).

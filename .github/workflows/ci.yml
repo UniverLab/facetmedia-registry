@@ -83,6 +83,15 @@ jobs:
           if [ "$(date -u +%Y%m%d)" -lt 20270105 ]; then
             ignores=(--ignore-vuln CVE-2026-137940)
           fi
+          # Temporary exception, expires 2027-02-01. torchaudio has no build for
+          # a torch newer than 2.11.0, so cohere-transcribe pins torch 2.11.0.
+          # PYSEC-2025-194 (torch) and PYSEC-2026-3447 / GHSA-xmj3-9gf7-h52w
+          # (setuptools, pinned below 82 by torch 2.11.0) are not reachable:
+          # torch.jit.script is never called, and setuptools is a build tool
+          # never run at runtime.
+          if [ "$(date -u +%Y%m%d)" -lt 20270201 ]; then
+            ignores+=(--ignore-vuln PYSEC-2025-194 --ignore-vuln PYSEC-2026-3447 --ignore-vuln GHSA-xmj3-9gf7-h52w)
+          fi
           for f in packages/*/pyproject.toml; do
             [ -e "$f" ] || continue
             p=$(dirname "$f")
@@ -90,6 +99,7 @@ jobs:
             uv lock --check --project "$p"
             echo "== ${p}: pip-audit =="
             uv export --frozen --no-hashes --format requirements-txt --project "$p" > req.txt
+            sed -i -E 's/^((torch|torchaudio)==[0-9.]+)\+cpu/\1/' req.txt
             uvx pip-audit --disable-pip --no-deps --strict "${ignores[@]}" -r req.txt
           done
 

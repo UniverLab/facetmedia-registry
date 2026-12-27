@@ -16,27 +16,39 @@ pixel size and by probing the MP4.
 - `comfy.still` for illustration, backgrounds or mood: a scene, an object,
   an editorial drawing, a watercolor. Pick the flow with the piece's
   `workflow` input: `flux2-klein-4b` (the default: free, uncapped commercial
-  use under Apache-2.0) about 6 s per 1344 × 768 image; `z-image-turbo` for
-  photographic realism, about 8 s; `flux3-klein` for composed scenes, about
-  10 s, gated: it needs the FLUX Kommunity licence and a stored Hugging Face
-  token to download.
+  use under Apache-2.0) 3 min 38 s at 1024 × 576 on an RTX 5060 8 GB
+  (measured end to end, comfy 0.5.2, one run); `z-image-turbo` for
+  photographic realism, not measured yet; `flux3-klein` for composed scenes,
+  3 min 26 s at 1344 × 768 on the same card, gated: it needs the FLUX
+  Kommunity licence and a stored Hugging Face token to download.
 - `comfy.edit` to change an image you already have while keeping its framing
   and character: another style, palette or mood. Its `workflow` picks
   `flux2-klein-img2img` (the default: free, Apache-2.0 throughout, uncapped
   commercial use, one reference, no denoise control) or `flux3-klein-edit`
   (strongest edits, FLUX Kommunity licence, up to ten reference images).
   No denoise slider either way — reference-guided, not strength-guided.
-  About 30 s per 1344 × 768 edit with `flux3-klein-edit`.
+  `flux2-klein-img2img` takes 4 min 24 s at 1344 × 768 on an RTX 5060 8 GB
+  (measured end to end, comfy 0.5.2, one run). `flux3-klein-edit` at 1024 × 1024
+  with a 1100 × 1100 reference takes 233 s to 306 s end to end on an RTX 5060
+  8 GB (comfy 0.5.4, measured end to end): the drawing of its 16 steps is
+  51 s to 69 s, its first step 74 s to 96 s of model initialization. Several
+  images in one piece do not save time. Edits shift flat background colours
+  slightly: on a (236, 230, 215) background the VAE round trip alone gave
+  (238, 231, 217) and the edit (238, 234, 224) to (239, 235, 226), so most of
+  the blue shift comes from the model; when exact colours matter, correct them
+  in a later step (the video-ops and imagemagick-style steps of the piece).
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v` is movement-only: the prompt describes
   what moves inside the frame, never a camera move over a flat image. About
-  7 minutes per two-second clip. `wan22-i2v-fast` is the draft variant,
-  about half the time, and it drifts.
+  5 min 17 s for a 640 × 384, 25-frame clip on an RTX 5060 8 GB (measured end
+  to end, comfy 0.5.2, one run). `wan22-i2v-fast` is the draft variant, not
+  measured yet, and it drifts.
 - A camera move over a still — a zoom, a pan, a slow push — belongs to
   HyperFrames with GSAP first: seconds instead of minutes, reproducible
   frame by frame. Reach for Wan only when something inside the picture has
   to move. Even then a subtle camera move, even one the prompt names, barely
-  registers; do not spend seven minutes on a move GSAP draws in one second.
+  registers; do not spend minutes on a move GSAP draws in one second (the
+  measured 25-frame wan22-i2v clip above took 5 min 17 s).
 - Never for anything a person must read. Text, numbers, labels, charts and
   logos belong in HTML or SVG; a generated image carries image content only.
 
@@ -159,13 +171,13 @@ each graph's placeholders, params and uploads.
 
 | Flow | Capability | Pick it for |
 |------|------------|-------------|
-| `z-image-turbo` | `still` | photographic realism, ~8 s |
-| `flux3-klein` | `still` | composed scenes, ~10 s |
-| `flux2-klein-4b` | `still` | uncapped commercial use, ~6 s |
-| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, ~30 s |
-| `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, ~23 s |
-| `wan22-i2v` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
-| `wan22-i2v-fast` | `clip` | motion drafts in half the time |
+| `z-image-turbo` | `still` | photographic realism, not measured yet |
+| `flux3-klein` | `still` | composed scenes, 3 min 26 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `flux2-klein-4b` | `still` | uncapped commercial use, 3 min 38 s at 1024 × 576 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, 233 s to 306 s at 1024 × 1024 with a 1100 × 1100 reference (RTX 5060 8 GB, comfy 0.5.4, measured end to end) |
+| `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, 4 min 24 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `wan22-i2v` | `clip` | movement inside a still: fog, steam, 5 min 17 s for 640 × 384, 25 frames (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `wan22-i2v-fast` | `clip` | motion drafts, not measured yet |
 
 Each flow's sampling knobs and their defaults. An entry may set any of them
 and wins over the flow; omitting one keeps this value, so a piece that sets
@@ -191,7 +203,7 @@ RAM and 48 GB of disk for the pull.
 
 facet treats ComfyUI as an `[engine.server]`: `facet pull comfy` clones the
 pinned revision `96489a738aa2b10cf8505d63348543d5d9e0595a`, builds its venv
-from `requirements.txt` and downloads the twelve models; for the duration of a
+from `requirements.txt` and downloads the thirteen models; for the duration of a
 verb facet starts
 
 ```
@@ -279,9 +291,10 @@ length = 49
 equals the entry's `width` and `height`, reporting both. Read the image
 preview's `name`, `prompt`, `seed`, `width` and `height`, and open the PNG
 in the image viewer to look at it: the size says the flow ran, the picture
-says whether the prompt worked. About 10 s per 1344 × 768 image on
-flux3-klein, about 8 s on z-image-turbo, about 6 s on flux2-klein-4b, about
-30 s per edit.
+says whether the prompt worked. Measured on an RTX 5060 8 GB (comfy 0.5.2,
+one run, end to end): flux3-klein 3 min 26 s at 1344 × 768, flux2-klein-4b
+3 min 38 s at 1024 × 576, flux2-klein-img2img 4 min 24 s at 1344 × 768;
+z-image-turbo not measured yet.
 
 A clip is a `video` kind: each entry writes `<name>.mp4`, and `verify` probes
 it with FFmpeg and passes when its resolution, 24 fps and frame count (`49`
@@ -310,10 +323,11 @@ or steps, or a smaller size.
 ## Licences
 
 The tool is ComfyUI (GPL-3.0-or-later); the runner's own dependencies are
-Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). Ten of the twelve
-manifest models — the Z-Image Turbo unet, the FLUX.2 klein 4B unet, the
-Wan 2.2 TI2V 5B unet, their three VAEs, the Qwen clip the still and edit
-flows share (one file, listed for both), the UMT5 clip Wan loads and the
+Pillow (MIT-CMU) and imageio-ffmpeg (BSD-2-Clause). Eleven of the thirteen
+manifest models — the Z-Image Turbo unet, the FLUX.2 klein 4B unet,
+the Wan 2.2 TI2V 5B unet, their three VAEs, the Qwen clip the Z-Image and FLUX.2
+flows share (one file, listed for both), the Qwen3-VL 4B clip the FLUX 3 flows
+load, the UMT5 clip Wan loads and the
 FastWan LoRA — are Apache-2.0, commercial use allowed, and no acceptance is
 needed. The other two — the FLUX 3 Image Klein unet and its VAE — are
 FLUX-Kommunity-NC: non-commercial, with commercial output generation only
