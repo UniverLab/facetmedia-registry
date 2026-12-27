@@ -1,5 +1,5 @@
 name = "cohere-transcribe"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Cohere (Transcribe 2 models) · Hugging Face transformers · PyTorch"
@@ -38,6 +38,10 @@ spdx = "Apache-2.0"
 [[licenses]]
 subject = "torch"
 spdx = "BSD-3-Clause"
+
+[[licenses]]
+subject = "torchaudio"
+spdx = "BSD-2-Clause"
 
 [[licenses]]
 subject = "av"
