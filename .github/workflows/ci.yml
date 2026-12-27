@@ -90,6 +90,7 @@ jobs:
             uv lock --check --project "$p"
             echo "== ${p}: pip-audit =="
             uv export --frozen --no-hashes --format requirements-txt --project "$p" > req.txt
+            sed -i -E 's/^(torch==[0-9.]+)\+cpu/\1/' req.txt
             uvx pip-audit --disable-pip --no-deps --strict "${ignores[@]}" -r req.txt
           done
 
