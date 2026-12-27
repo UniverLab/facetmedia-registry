@@ -148,6 +148,7 @@ def test_the_licenses_name_the_engine_and_drop_sherpa() -> None:
     assert subjects["cohere-transcribe-2"] == "Apache-2.0"
     assert subjects["transformers"] == "Apache-2.0"
     assert subjects["torch"] == "BSD-3-Clause"
+    assert subjects["torchaudio"] == "BSD-2-Clause"
     assert subjects["av"] == "BSD-3-Clause"
     assert "sherpa-onnx" not in subjects
     assert "onnxruntime" not in subjects
@@ -173,7 +174,7 @@ def test_the_engine_is_a_cli_runner_on_312() -> None:
     assert MANIFEST["engine"] == {"type": "python-env", "python": "3.12"}
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
     assert MANIFEST["uses"] == ["textnorm"]
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.2.1"
 
 
 def test_the_engine_depends_on_transformers_and_not_on_sherpa() -> None:
@@ -189,10 +190,29 @@ def test_the_engine_depends_on_transformers_and_not_on_sherpa() -> None:
 
 def test_torch_comes_from_the_pytorch_cpu_index_only() -> None:
     uv = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]
-    assert uv["sources"] == {"torch": {"index": "pytorch-cpu"}}
+    assert uv["sources"] == {
+        "torch": {"index": "pytorch-cpu"},
+        "torchaudio": {"index": "pytorch-cpu"},
+    }
     assert uv["index"] == [
         {"name": "pytorch-cpu", "url": "https://download.pytorch.org/whl/cpu", "explicit": True}
     ]
+
+
+def test_torch_and_torchaudio_are_pinned_at_2_11_0() -> None:
+    project = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))
+    dependencies = project["project"]["dependencies"]
+    assert "torch==2.11.0" in dependencies
+    assert "torchaudio==2.11.0" in dependencies
+
+
+def test_the_lock_holds_torchaudio_only_as_a_cpu_build() -> None:
+    lock = tomllib.loads((PACKAGE / "uv.lock").read_text(encoding="utf-8"))
+    packages = {entry["name"]: entry for entry in lock["package"]}
+    for name in ("torch", "torchaudio"):
+        assert packages[name]["version"].endswith("+cpu")
+        assert packages[name]["source"] == {"registry": "https://download.pytorch.org/whl/cpu"}
+    assert not [name for name in packages if name.startswith("nvidia-")]
 
 
 def test_the_requirements_are_cpu_only_with_the_large_model_budget() -> None:

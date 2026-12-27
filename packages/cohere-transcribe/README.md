@@ -109,8 +109,10 @@ model loads on CPU and transcribes a second of silence.
 
 Linux, no GPU (`gpu = false`): CPU only, 12 GB RAM and 10 GB disk. The package is
 `exclusive`: a run waits for the machine's cores. The model runs in float32.
-Dependencies: `transformers[torch,audio]` (Apache-2.0), PyTorch's CPU wheels
-(BSD-3-Clause) and `av` (BSD-3-Clause, with FFmpeg under LGPL-2.1-or-later).
+Dependencies: `transformers[torch,audio]` (Apache-2.0), `torch` 2.11.0 (BSD-3-Clause)
+and `torchaudio` 2.11.0 (BSD-2-Clause), both as `+cpu` builds from
+https://download.pytorch.org/whl/cpu, and `av` (BSD-3-Clause, with FFmpeg under
+LGPL-2.1-or-later).
 
 ## Examples
 
