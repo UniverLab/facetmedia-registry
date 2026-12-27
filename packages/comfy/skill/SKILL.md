@@ -26,10 +26,15 @@ pixel size and by probing the MP4.
   (strongest edits, FLUX Kommunity licence, up to ten reference images).
   No denoise slider either way — reference-guided, not strength-guided.
   `flux2-klein-img2img` takes 4 min 24 s at 1344 × 768 on an RTX 5060 8 GB
-  (measured end to end, comfy 0.5.2, one run). `flux3-klein-edit` did not
-  finish within the 900 s limit on that card (reference 1100 × 1100, output
-  1024 × 1024, about 115 s per sampling step, stopped on step 5 of 16): on an
-  8 GB card use `flux2-klein-img2img`, the default.
+  (measured end to end, comfy 0.5.2, one run). `flux3-klein-edit` at 1024 × 1024
+  with a 1100 × 1100 reference takes 233 s to 306 s end to end on an RTX 5060
+  8 GB (comfy 0.5.4, measured end to end): the drawing of its 16 steps is
+  51 s to 69 s, its first step 74 s to 96 s of model initialization. Several
+  images in one piece do not save time. Edits shift flat background colours
+  slightly: on a (236, 230, 215) background the VAE round trip alone gave
+  (238, 231, 217) and the edit (238, 234, 224) to (239, 235, 226), so most of
+  the blue shift comes from the model; when exact colours matter, correct them
+  in a later step (the video-ops and imagemagick-style steps of the piece).
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v` is movement-only: the prompt describes
   what moves inside the frame, never a camera move over a flat image. About
@@ -167,7 +172,7 @@ each graph's placeholders, params and uploads.
 | `z-image-turbo` | `still` | photographic realism, not measured yet |
 | `flux3-klein` | `still` | composed scenes, 3 min 26 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
 | `flux2-klein-4b` | `still` | uncapped commercial use, 3 min 38 s at 1024 × 576 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
-| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, did not finish within 900 s at 1100 × 1100 reference (RTX 5060 8 GB, comfy 0.5.2, one run) |
+| `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, 233 s to 306 s at 1024 × 1024 with a 1100 × 1100 reference (RTX 5060 8 GB, comfy 0.5.4, measured end to end) |
 | `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, 4 min 24 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
 | `wan22-i2v` | `clip` | movement inside a still: fog, steam, 5 min 17 s for 640 × 384, 25 frames (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
 | `wan22-i2v-fast` | `clip` | motion drafts, not measured yet |

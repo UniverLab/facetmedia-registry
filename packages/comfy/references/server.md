@@ -24,6 +24,22 @@ python main.py --listen 127.0.0.1 --port <free port> --disable-pinned-memory
 at 18 of 19 GB of RAM without it, and it changes nothing for the still
 flows.
 
+Server start variants measured on an RTX 5060 8 GB, `flux3-klein-edit`, comfy
+0.5.4, 3 steps, one run each:
+
+| Arguments | Time |
+|-----------|------|
+| current arguments | 163 s |
+| `--disable-comfy-compiler` | 202 s |
+| without `--disable-pinned-memory` | 195 s |
+| `--disable-dynamic-vram` | 126 s |
+
+With 16 steps `--disable-dynamic-vram` was worse and irregular: 269 s on the
+first run (10 s to 11 s per step), and the second did not finish in 420 s. The
+current arguments are the best tested and must not change on these grounds. A
+13 GB memory cap gave 281 s (the same as 12 GB) with disk reads of 1.3 to
+1.5 GB/s, so neither is the cause; the cause inside ComfyUI is not established.
+
 ## Reaching it
 
 The runner reaches the server through `FACET_SERVER_URL` (default
