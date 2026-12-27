@@ -1,19 +1,17 @@
-"""The cohere-transcribe package runner: offline transcription on CPU.
+"""The cohere-transcribe package runner: Cohere Transcribe 2 on CPU through transformers.
 
 Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
-environment at pull): ``run`` transcribes the audio with the Cohere
-Transcribe 2 Nano snapshot through sherpa-onnx on CPU — ``nano`` is the
-only model today, reserved for the full 2B model later — and writes the
-transcript, the subtitles and the timed JSON sidecar; ``verify`` judges
-the transcript by its presence, its timed words and, when the piece
-carries the reference text, by the word error rate against it; ``preview``
-writes the generic preview file; ``doctor`` checks the tool at ``quick``
-and ``full`` depth.
+environment at pull). ``run`` serves two capabilities: ``transcribe`` writes
+the transcript, the subtitles and the timed JSON sidecar from the clip, and
+``align`` times a known text (the script the caller already has) against the
+clip. ``verify`` judges the files: transcripts by their timed words and, when
+the piece carries reference text, by the word error rate; aligned scripts by
+their unaligned words and their order. ``preview`` writes the generic preview
+file; ``doctor`` checks the tool at ``quick`` and ``full`` depth.
 
-Heavy imports go through ``importlib`` inside the functions: the pure side
-(``textnorm``, ``formats``) is stdlib-only, so a broken environment still
-lets the doctor report *which* import fails instead of dying on a top-level
-import.
+The model runs in float32 on the CPU only. The heavy work lives in
+``engine``; this module holds the verbs, the segment and file writers and the
+checks, and imports only the pure side (``formats``, ``textnorm``) at the top.
 """
 
 from __future__ import annotations
@@ -34,6 +32,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import engine
 import formats
 from facet_lib import textnorm
 from facet_runner_sdk import Request, Runner
@@ -42,33 +41,53 @@ runner = Runner()
 
 #: The manifest's model ids, one per ``model`` input value.
 MODEL_IDS = {
-    "nano": "cohere-nano-transcribe",
+    "nano": "cohere-transcribe-2-nano",
+    "large": "cohere-transcribe-2",
 }
-VERIFIER = "cohere-nano@7c4a1d9"
+VERIFIER = "cohere-transcribe-2-nano@d99838e"
 #: The tool is pinned by the manifest and the lock.
-TOOL = {"name": "sherpa-onnx", "version": "2.0.4"}
-#: The manifest's only verify threshold, repeated here so a run never drifts.
+TOOL = {"name": "transformers", "version": "5.27.1"}
+#: The device every run is on; the package never leaves the CPU.
+DEVICE = "cpu"
+#: The manifest's only transcribe verify threshold, repeated so a run never drifts.
 WER_MAX = 0.10
 THRESHOLDS = {
     "wer_max": WER_MAX,
 }
-#: ``language`` values that let the backend detect the language itself.
+#: ``language`` values that let the model detect the language itself.
 AUTO_LANGUAGES = frozenset({"", "auto"})
+#: The languages the model takes, as the manifest's enums list them.
+LANGUAGES = frozenset(
+    {"ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"}
+)
+#: Languages written without spaces between words: their words join with nothing.
+NO_SPACE_LANGUAGES = frozenset({"ja", "zh"})
+#: Han ideographs and kana: the code-point ranges Chinese and Japanese are written in.
+CJK_RANGES = (
+    (0x3040, 0x30FF),
+    (0x31F0, 0x31FF),
+    (0x3400, 0x4DBF),
+    (0x4E00, 0x9FFF),
+    (0xF900, 0xFAFF),
+    (0xFF66, 0xFF9F),
+    (0x20000, 0x2A6DF),
+)
 #: Imports the doctor proves, with the distribution each comes from.
 DOCTOR_IMPORTS = (
-    ("sherpa_onnx", "sherpa-onnx"),
+    ("transformers", "transformers"),
+    ("torch", "torch"),
     ("av", "av"),
 )
-#: The sample rate every decode is resampled to, and the doctor clip's rate.
-DOCTOR_RATE_HZ = 16000
-#: The doctor's throwaway clip: one second of digital silence.
+#: The sample rate the doctor's clip is written at, and its length.
+DOCTOR_RATE_HZ = engine.RATE_HZ
 DOCTOR_SECONDS_S = 1.0
 #: A pause longer than this between two words starts a new segment.
 SEGMENT_GAP_S = 0.6
 #: A cue longer than this many words is cut: subtitles stay readable.
 SEGMENT_MAX_WORDS = 30
-#: Bracketed non-speech markers the clean mode drops.
-MARKER_RE = re.compile(r"\[[^\[\]]*\]")
+#: Markdown marks the align ``clean`` mode drops, with the link target in parentheses.
+LINK_RE = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
+MARK_RE = re.compile(r"[#*_`\[\]]")
 
 
 def _manifest() -> dict[str, Any]:
@@ -87,104 +106,43 @@ def _model_id(params: Mapping[str, Any]) -> str:
 
 
 def _mode(params: Mapping[str, Any]) -> str:
-    """The piece's ``mode`` input, defaulted to ``clean``."""
+    """The piece's ``mode`` input for transcribe, defaulted to ``clean``."""
     return str(params.get("mode") or "clean")
 
 
-def _model(req: Request, model_id: str, language: str) -> Any:
-    """The Nano recognizer on CPU, built from the pulled snapshot's files."""
-    module = importlib.import_module("sherpa_onnx")
-    root = req.model_path(model_id)
-    return module.OfflineRecognizer.from_whisper(
-        encoder=str(root / "encoder.onnx"),
-        decoder=str(root / "decoder.onnx"),
-        tokens=str(root / "tokens.txt"),
-        language="" if language in AUTO_LANGUAGES else language,
-        task="transcribe",
-        provider="cpu",
-    )
+def _language(params: Mapping[str, Any]) -> str:
+    """The piece's language, defaulted the way the manifest does."""
+    return str(params.get("language") or "auto")
 
 
-def _transcribe(recognizer: Any, path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The audio's segments and info: one stream, whole clip, timed words."""
-    samples = _read_audio(path)
-    stream = recognizer.create_stream()
-    stream.accept_waveform(DOCTOR_RATE_HZ, samples)
-    recognizer.decode_stream(stream)
-    result = recognizer.get_result(stream)
-    duration = len(samples) / DOCTOR_RATE_HZ if samples else 0.0
-    words = _words(result, duration)
-    info = {
-        "language": str(getattr(result, "language", "") or ""),
-        "duration_s": duration,
-    }
-    return _to_segments(words), info
+def _engine_language(language: str) -> str | None:
+    """The language the model takes: ``None`` lets it detect the language itself."""
+    return None if language in AUTO_LANGUAGES else language
 
 
-def _read_audio(path: Path) -> list[float]:
-    """The clip resampled to 16 kHz mono floats through the bundled FFmpeg."""
-    av = importlib.import_module("av")
-    samples: list[float] = []
-    with av.open(str(path)) as container:
-        stream = container.streams.audio[0]
-        resampler = av.AudioResampler(format="flt", layout="mono", rate=DOCTOR_RATE_HZ)
-        for frame in container.decode(stream):
-            for part in resampler.resample(frame):
-                data = part.to_ndarray()
-                rows = data.tolist() if hasattr(data, "tolist") else [list(row) for row in data]
-                samples.extend(float(value) for value in rows[0])
-    return samples
+def _joiner(language: str, text: str) -> str:
+    """What words join with: nothing for Chinese and Japanese, a space otherwise.
+
+    With ``auto`` the language is unknown, so the decoded text decides: most of
+    its letters being Chinese characters or kana means nothing between words.
+    """
+    if language in NO_SPACE_LANGUAGES or (language in AUTO_LANGUAGES and _unspaced(text)):
+        return ""
+    return " "
 
 
-def _words(result: Any, duration: float) -> list[dict[str, Any]]:
-    """Timed words from the backend's tokens, or evenly divided as fallback."""
-    text = str(getattr(result, "text", "") or "")
-    tokens = list(getattr(result, "tokens", None) or [])
-    stamps = list(getattr(result, "timestamps", None) or [])
-    if tokens and len(tokens) == len(stamps):
-        return _grouped(tokens, stamps, duration)
-    return _even_words(text.split(), duration)
+def _unspaced(text: str) -> bool:
+    """Whether most letters of ``text`` are Chinese characters or kana (written without spaces)."""
+    letters = [char for char in text if char.isalpha()]
+    return bool(letters) and 2 * sum(_is_cjk(char) for char in letters) > len(letters)
 
 
-def _grouped(tokens: Sequence[Any], stamps: Sequence[Any], duration: float) -> list[dict[str, Any]]:
-    """BPE pieces (``▁`` starts a word) grouped into words with timestamps."""
-    pending: dict[str, Any] | None = None
-    words: list[dict[str, Any]] = []
-    for token, stamp in zip(tokens, stamps, strict=True):
-        piece = str(token)
-        starts = piece.startswith("▁")
-        piece = piece[1:] if starts else piece
-        if starts or pending is None:
-            if pending is not None:
-                pending["end_s"] = float(stamp)
-                words.append(pending)
-            pending = {"start_s": float(stamp), "text": piece}
-        else:
-            pending["text"] += piece
-    if pending is not None:
-        pending["end_s"] = float(duration)
-        words.append(pending)
-    return [
-        {"start_s": word["start_s"], "end_s": word["end_s"], "word": word["text"].strip()}
-        for word in words
-        if str(word["text"]).strip()
-    ]
+def _is_cjk(char: str) -> bool:
+    """A Han ideograph or a kana, the scripts Chinese and Japanese are written in."""
+    return any(low <= ord(char) <= high for low, high in CJK_RANGES)
 
 
-def _even_words(tokens: Sequence[str], duration: float) -> list[dict[str, Any]]:
-    """Fallback alignment: the text's words spread evenly over the duration."""
-    clean = [str(token).strip() for token in tokens]
-    clean = [token for token in clean if token]
-    if not clean:
-        return []
-    span = duration / len(clean)
-    return [
-        {"start_s": round(index * span, 3), "end_s": round((index + 1) * span, 3), "word": token}
-        for index, token in enumerate(clean)
-    ]
-
-
-def _to_segments(words: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _to_segments(words: Sequence[Mapping[str, Any]], joiner: str = " ") -> list[dict[str, Any]]:
     """Words split into segments on long pauses, cut when a cue grows long."""
     segments: list[dict[str, Any]] = []
     current: list[Mapping[str, Any]] = []
@@ -193,62 +151,92 @@ def _to_segments(words: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             float(word["start_s"]) - float(current[-1]["end_s"]) > SEGMENT_GAP_S
             or len(current) >= SEGMENT_MAX_WORDS
         ):
-            segments.append(_join(current))
+            segments.append(_join(current, joiner))
             current = []
         current.append(word)
     if current:
-        segments.append(_join(current))
+        segments.append(_join(current, joiner))
     return segments
 
 
-def _join(words: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _join(words: Sequence[Mapping[str, Any]], joiner: str) -> dict[str, Any]:
     """One segment spanning its words, texted by them."""
     return {
         "start_s": float(words[0]["start_s"]),
         "end_s": float(words[-1]["end_s"]),
-        "text": " ".join(str(word["word"]) for word in words),
+        "text": joiner.join(str(word["word"]) for word in words),
         "words": list(words),
     }
 
 
-def _clean(text: str, mode: str) -> str:
-    """The segment text under the piece's mode: markers dropped when clean."""
-    if mode == "verbatim":
-        return text
-    return " ".join(MARKER_RE.sub("", text).split())
+def _script(text: str, mode: str) -> str:
+    """The known text as the aligner reads it: ``literal`` keeps it, ``clean`` drops markdown."""
+    if mode == "clean":
+        text = LINK_RE.sub(r"\1", text)
+        text = MARK_RE.sub("", text)
+        text = " ".join(line for line in text.splitlines() if line.strip())
+    return " ".join(text.split())
 
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
     params = dict(req.inputs)
+    if "text" in params:
+        return _run_align(req, params)
+    return _run_transcribe(req, params)
+
+
+def _run_transcribe(req: Request, params: dict[str, Any]) -> dict[str, Any]:
+    """The clip transcribed with its prompt: the transcript, subtitles and timed sidecar."""
     audio = Path(str(params["audio"]))
+    language = _language(params)
+    loaded = engine.load(req.model_path(_model_id(params)))
+    samples = engine.read_audio(audio)
+    timed = engine.transcribe(loaded, samples, _engine_language(language), _mode(params))
+    return _emit(req, params, timed, samples, {})
+
+
+def _run_align(req: Request, params: dict[str, Any]) -> dict[str, Any]:
+    """The known text timed against the clip, with the words the aligner could not time."""
+    language = str(params["language"])
+    if language not in LANGUAGES:
+        raise ValueError(f"align needs one of the {len(LANGUAGES)} languages, not {language!r}")
+    text = _script(str(params["text"]), str(params.get("mode") or "literal"))
+    if not text:
+        raise ValueError("align needs a text with at least one word")
+    audio = Path(str(params["audio"]))
+    loaded = engine.load(req.model_path(_model_id(params)))
+    samples = engine.read_audio(audio)
+    timed = engine.align(loaded, samples, text, language)
+    return _emit(req, params, timed, samples, {"unaligned_words": timed.unaligned_words})
+
+
+def _emit(
+    req: Request,
+    params: Mapping[str, Any],
+    timed: engine.Timed,
+    samples: Any,
+    extra: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Write the three assets from the timed words and return their records."""
     name = str(params["name"])
     language = _language(params)
-    mode = _mode(params)
-    model = _model_name(params)
-    model_id = _model_id(params)
-    segments, info = _transcribe(_model(req, model_id, language), audio)
-    for segment in segments:
-        segment["text"] = _clean(str(segment["text"]), mode)
+    model = _model_id(params)
+    segments = _to_segments(timed.words, _joiner(language, timed.text))
+    reported = None if language in AUTO_LANGUAGES else language
     transcript = "\n".join(str(segment["text"]).strip() for segment in segments).strip()
-    detected = str(info.get("language") or "")
     sidecar = formats.to_json(
-        _sidecar_language(detected, language),
-        float(info.get("duration_s") or 0.0),
+        reported,
+        engine.duration_s(samples),
         segments,
         model,
+        device=DEVICE,
+        language_probability=None,
+        **extra,
     )
     _write(req.out_dir, name, transcript, formats.to_srt(segments), sidecar)
+    audio = Path(str(params["audio"]))
     return {"tool": dict(TOOL), "assets": _assets(params, segments, sidecar, audio, model)}
-
-
-def _sidecar_language(detected: str, requested: str) -> str:
-    """The language the sidecar records: the backend's, else the piece's."""
-    if detected:
-        return detected
-    if requested in AUTO_LANGUAGES:
-        return "auto"
-    return requested
 
 
 def _write(out_dir: Path, name: str, transcript: str, srt: str, sidecar: dict[str, Any]) -> None:
@@ -279,7 +267,7 @@ def _assets(
     shared = {
         "name": name,
         "properties": properties,
-        "params": _params(params, model),
+        "params": _params(params),
         "seed": None,
         "inputs": [str(audio)],
     }
@@ -290,15 +278,19 @@ def _assets(
     ]
 
 
-def _params(params: Mapping[str, Any], model: str) -> dict[str, Any]:
+def _params(params: Mapping[str, Any]) -> dict[str, Any]:
     """The piece's fields under their manifest names, reference text included."""
     resolved = {
         "audio": str(params["audio"]),
         "language": str(params.get("language", "auto")),
-        "model": model,
+        "model": _model_name(params),
         "name": str(params["name"]),
-        "mode": _mode(params),
     }
+    if "text" in params:
+        resolved["text"] = str(params["text"])
+        resolved["mode"] = str(params.get("mode") or "literal")
+        return resolved
+    resolved["mode"] = _mode(params)
     expect = _expect_text(params)
     if expect is not None:
         resolved["expect-text"] = expect
@@ -312,11 +304,6 @@ def _expect_text(params: Mapping[str, Any]) -> str | None:
         return None
     text = str(value).strip()
     return text or None
-
-
-def _language(params: Mapping[str, Any]) -> str:
-    """The piece's language, defaulted the way the manifest does."""
-    return str(params.get("language") or "auto")
 
 
 @runner.verb("verify")
@@ -335,13 +322,15 @@ def _verify_asset(path: Path, expect: str | None, requested: str) -> dict[str, A
 
 
 def _verify_transcript(path: Path, expect: str | None, requested: str) -> dict[str, Any]:
-    """Judge the transcript: not empty, timed words present, WER under max."""
+    """Judge the transcript (or the aligned script) by its sidecar."""
     try:
         transcript = path.read_text(encoding="utf-8").strip()
         sidecar = _sidecar(path)
     except (OSError, ValueError) as exc:
         return _verdict(path.name, False, {"error": str(exc)})
     segments = _segments(sidecar)
+    if "unaligned_words" in sidecar:
+        return _verify_align(path.name, transcript, sidecar, segments)
     metrics = _metrics(transcript, sidecar, expect, requested, segments)
     return {
         "file": path.name,
@@ -352,13 +341,35 @@ def _verify_transcript(path: Path, expect: str | None, requested: str) -> dict[s
     }
 
 
-def _verdict(file: str, passed: bool, metrics: dict[str, Any]) -> dict[str, Any]:
-    """One verdict, for a transcript whose sidecar could not be read."""
+def _verify_align(
+    file: str, transcript: str, sidecar: Mapping[str, Any], segments: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """An aligned script passes when every word is timed, in order, and none is missing."""
+    unaligned = sidecar.get("unaligned_words")
+    missing = unaligned if isinstance(unaligned, list) else []
+    aligned = _word_count(segments)
+    total = aligned + len(missing)
+    share = round(aligned / total, 4) if total else 0.0
+    metrics = {
+        "words": aligned,
+        "unaligned": len(missing),
+        "aligned_share": share,
+        "language": str(sidecar.get("language") or ""),
+        "model": str(sidecar.get("model") or ""),
+    }
+    passed = bool(transcript) and aligned > 0 and not missing and _times_ordered(segments)
+    return _verdict(file, passed, metrics, thresholds={})
+
+
+def _verdict(
+    file: str, passed: bool, metrics: dict[str, Any], thresholds: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """One verdict for a transcript or an aligned script."""
     return {
         "file": file,
         "passed": passed,
         "metrics": metrics,
-        "thresholds": dict(THRESHOLDS),
+        "thresholds": dict(THRESHOLDS) if thresholds is None else thresholds,
         "verifier": VERIFIER,
     }
 
@@ -427,6 +438,18 @@ def _words_timed(segments: Sequence[Mapping[str, Any]]) -> bool:
     return True
 
 
+def _times_ordered(segments: Sequence[Mapping[str, Any]]) -> bool:
+    """Every word ends no earlier than it starts, and starts no earlier than the one before."""
+    previous = float("-inf")
+    for segment in segments:
+        for word in segment.get("words") or []:
+            start, end = float(word["start_s"]), float(word["end_s"])
+            if start > end or start < previous:
+                return False
+            previous = start
+    return True
+
+
 def _metrics(
     transcript: str,
     sidecar: Mapping[str, Any],
@@ -435,31 +458,19 @@ def _metrics(
     segments: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     """What verify reports: the words, their pace, and the WER when known."""
-    language = str(sidecar.get("language") or "")
     duration = float(sidecar.get("duration_s") or 0.0)
     words = _word_count(segments)
     minutes = duration / 60.0 if duration else 0.0
     wer = None
     if expect is not None:
-        normalise = _normalisation_language(requested, language)
-        wer = _wer(transcript, expect, normalise)
+        wer = _wer(transcript, expect, requested)
     return {
-        "language": language,
+        "language": sidecar.get("language"),
         "words": words,
         "words_per_minute": round(words / minutes) if minutes else 0,
         "wer": wer,
         "model": str(sidecar.get("model") or "nano"),
     }
-
-
-def _normalisation_language(requested: str, detected: str) -> str:
-    """The language whose rules normalise the reference: the piece's when named.
-
-    ``auto`` means the piece names none, so the detected one is the only
-    evidence. A named language wins even when the model heard another: the
-    reference text is known to be in the caller's language.
-    """
-    return detected if requested in AUTO_LANGUAGES else requested
 
 
 def _word_count(segments: Sequence[Mapping[str, Any]]) -> int:
@@ -477,10 +488,10 @@ def _wer(transcript: str, expect: str, language: str) -> float:
 def _passed(
     transcript: str, segments: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any]
 ) -> bool:
-    """The manifest's three conditions, in order; the first failure decides."""
+    """The manifest's conditions, in order; the first failure decides."""
     if not transcript:
         return False
-    if not _words_timed(segments):
+    if not _words_timed(segments) or not _times_ordered(segments):
         return False
     wer = metrics["wer"]
     return wer is None or float(wer) <= WER_MAX
@@ -607,13 +618,14 @@ def _tree_bytes(path: Path) -> int | None:
 
 
 def _doctor_transcribe(req: Request) -> dict[str, Any]:
-    """Full depth: the model loads on CPU and hears a second of silence."""
+    """Full depth: the model loads on CPU and transcribes a second of silence."""
     started = time.monotonic()
     try:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "doctor.wav"
             _write_silence(path)
-            segments, _info = _transcribe(_model(req, _model_id(req.inputs), "auto"), path)
+            loaded = engine.load(req.model_path(_model_id(req.inputs)))
+            timed = engine.transcribe(loaded, engine.read_audio(path), None, "clean")
     except Exception as exc:  # catch-all: the check reports, the verb survives
         elapsed = time.monotonic() - started
         return _doctor_verdict(
@@ -622,7 +634,7 @@ def _doctor_transcribe(req: Request) -> dict[str, Any]:
     elapsed = time.monotonic() - started
     detail = (
         f"{DOCTOR_SECONDS_S:.0f} s of silence at {DOCTOR_RATE_HZ} Hz: "
-        f"{len(segments)} segment(s) in {elapsed:.1f} s"
+        f"{len(timed.words)} word(s) in {elapsed:.1f} s"
     )
     return _doctor_verdict("transcribe", True, detail)
 
@@ -638,4 +650,5 @@ def _write_silence(path: Path) -> None:
         stream.writeframes(frames)
 
 
-runner.main()
+if __name__ == "__main__":
+    runner.main()

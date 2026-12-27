@@ -1,10 +1,10 @@
 name = "cohere-transcribe"
-version = "0.1.0"
+version = "0.2.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
-provider = "Cohere (Transcribe 2 Nano model) · k2-fsa (sherpa-onnx runtime)"
-tool_name = "sherpa-onnx"
-description = "Transcripts and subtitles from audio on CPU with the Cohere Transcribe 2 Nano model, checked by the word error rate against reference text"
+provider = "Cohere (Transcribe 2 models) · Hugging Face transformers · PyTorch"
+tool_name = "transformers"
+description = "Transcripts, subtitles, timed words and forced alignment of a known text from audio on CPU with the Cohere Transcribe 2 models, checked by the word error rate or by the aligned words"
 facet = "voice"
 uses = ["textnorm"]
 
@@ -18,8 +18,8 @@ entry = "runner.py"
 
 [requirements]
 gpu = false
-ram_gb = 6
-disk_gb = 4
+ram_gb = 12
+disk_gb = 10
 exclusive = true
 platforms = ["linux"]
 
@@ -28,12 +28,16 @@ subject = "cohere-transcribe-2-nano"
 spdx = "Apache-2.0"
 
 [[licenses]]
-subject = "sherpa-onnx"
+subject = "cohere-transcribe-2"
 spdx = "Apache-2.0"
 
 [[licenses]]
-subject = "onnxruntime"
-spdx = "MIT"
+subject = "transformers"
+spdx = "Apache-2.0"
+
+[[licenses]]
+subject = "torch"
+spdx = "BSD-3-Clause"
 
 [[licenses]]
 subject = "av"
@@ -44,21 +48,31 @@ subject = "FFmpeg (bundled in the av wheels)"
 spdx = "LGPL-2.1-or-later"
 
 [[models]]
-id = "cohere-nano-transcribe"
-hf_repo = "CohereLabs/cohere-transcribe-2-nano-onnx"
-revision = "7c4a1d9e2f5b836047ad19ce5b6204d8f3e771aa"
-bytes = 612372480
+id = "cohere-transcribe-2-nano"
+hf_repo = "CohereLabs/cohere-transcribe-2.0-nano"
+revision = "d99838e261282b5198596c33d7a106ca66230ff0"
+bytes = 915636154
 spdx = "Apache-2.0"
 commercial_use = true
 requires_acceptance = false
-terms_url = "https://huggingface.co/CohereLabs/cohere-transcribe-2-nano-onnx"
+terms_url = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"
+
+[[models]]
+id = "cohere-transcribe-2"
+hf_repo = "CohereLabs/cohere-transcribe-2.0"
+revision = "e7a14c47621a0b2f905fe22e42f601ac0e218201"
+bytes = 4298331156
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+terms_url = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"
 
 [capabilities.transcribe]
-summary = "Transcript, subtitles and timed words from an audio file on CPU with the Nano model, checked by optional reference text"
+summary = "Transcript, subtitles and timed words from an audio file on CPU with the Cohere Transcribe 2 models, checked by optional reference text"
 kind = "text"
 
 [capabilities.transcribe.i18n.es]
-summary = "Transcripción, subtítulos y palabras temporizadas desde un archivo de audio en CPU con el modelo Nano, verificados por texto de referencia opcional"
+summary = "Transcripción, subtítulos y palabras temporizadas desde un archivo de audio en CPU con los modelos Cohere Transcribe 2, verificados por texto de referencia opcional"
 
 [capabilities.transcribe.inputs.audio]
 type = "path"
@@ -67,15 +81,15 @@ description = "Audio to transcribe; any format the bundled FFmpeg decodes (WAV, 
 
 [capabilities.transcribe.inputs.language]
 type = "enum"
-values = ["auto", "es", "en"]
+values = ["auto", "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]
 default = "auto"
-description = "Spoken language; auto detects it, es and en name it."
+description = "Spoken language; auto lets the model decide it, a code names it. Chinese and Japanese are timed per token, the other languages per word."
 
 [capabilities.transcribe.inputs.model]
 type = "enum"
-values = ["nano"]
+values = ["nano", "large"]
 default = "nano"
-description = "Cohere Transcribe 2 model; nano is the shipped 2B-class snapshot, reserved for the full 2B model later."
+description = "Cohere Transcribe 2 model; nano (450M, the default) is the small one, large is the 2B model for harder recordings."
 
 [capabilities.transcribe.inputs.name]
 type = "string"
@@ -91,10 +105,57 @@ description = "What was said, when known; the word error rate is measured agains
 type = "enum"
 values = ["verbatim", "clean"]
 default = "clean"
-description = "Transcript surface; verbatim keeps the model's text untouched, clean drops bracketed non-speech markers and extra whitespace."
+description = "Transcript style, passed to the model; verbatim keeps disfluencies such as fillers and repetitions, clean removes them."
 
 [capabilities.transcribe.verify]
 thresholds = { wer_max = 0.10 }
 
 [capabilities.transcribe.preview]
+viewer = "generic"
+
+[capabilities.align]
+summary = "Timed words of a text you already have, aligned to an audio file on CPU with the Cohere Transcribe 2 models, with the words that could not be timed listed"
+kind = "text"
+
+[capabilities.align.i18n.es]
+summary = "Palabras temporizadas de un texto que ya tienes, alineadas con un archivo de audio en CPU con los modelos Cohere Transcribe 2, con las palabras que no pudieron temporizarse listadas"
+
+[capabilities.align.inputs.audio]
+type = "path"
+required = true
+description = "Audio the text was spoken over; any format the bundled FFmpeg decodes (WAV, FLAC, MP3, OGG, M4A)."
+
+[capabilities.align.inputs.text]
+type = "string"
+required = true
+description = "The known script, as written; the words are timed in the order given."
+
+[capabilities.align.inputs.language]
+type = "enum"
+values = ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"]
+required = true
+description = "Language of the text and the audio; required, there is no auto-detection when aligning."
+
+[capabilities.align.inputs.model]
+type = "enum"
+values = ["nano", "large"]
+default = "nano"
+description = "Cohere Transcribe 2 model whose encoder times the words; nano (450M, the default) or large (2B)."
+
+[capabilities.align.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Asset base name of lowercase letters, digits and hyphens, starting with a letter or a digit; writes <name>.txt, <name>.srt and <name>.json."
+
+[capabilities.align.inputs.mode]
+type = "enum"
+values = ["literal", "clean"]
+default = "literal"
+description = "literal aligns the text as given, collapsing whitespace only; clean first drops markdown marks, link targets and blank lines, and each word keeps its written form."
+
+[capabilities.align.verify]
+thresholds = {}
+
+[capabilities.align.preview]
 viewer = "generic"
