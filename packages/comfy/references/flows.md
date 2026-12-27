@@ -23,6 +23,8 @@ byte-identical except the edit flows, whose params open to
 
 `flux3-klein.json` samples as BFL's official workflow does: a ModelSamplingFlux (shifts 2.77259) feeds one KSampler on the simple scheduler, with an empty CLIPTextEncode as the negative. `flux3-klein-edit.json` samples the same way and gathers its source and up to nine extra references in one ReferenceMultiLatent at 1 MP (resize), whose positive and negative outputs feed the KSampler; a reference slot the piece leaves empty is left out of the graph.
 
+On an RTX 5060 8 GB, `flux3-klein-edit` at 1024 × 1024 with a 1100 × 1100 reference takes 233 s to 306 s end to end (comfy 0.5.4), of which the 16 steps draw in 51 s to 69 s after a first step of 74 s to 96 s of model initialization; several images in one piece do not save time.
+
 The unet, clip, vae and LoRA load by the filenames of the manifest models;
 the z-image-turbo and FLUX.2 flows share the one Qwen clip file (`qwen_3_4b_fp8_mixed.safetensors`,
 listed twice in the manifest as `z-image-qwen-clip` and `flux2-qwen-clip`),

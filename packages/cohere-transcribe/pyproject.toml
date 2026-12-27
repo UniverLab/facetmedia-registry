@@ -1,14 +1,23 @@
 [project]
 name = "facet-cohere-transcribe"
-version = "0.1.0"
-description = "Transcripts, subtitles and timed words from audio on CPU with the Cohere Transcribe 2 Nano model, checked by optional reference text."
+version = "0.2.0"
+description = "Transcripts, subtitles, timed words and forced alignment of a known text from audio on CPU with the Cohere Transcribe 2 models."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "sherpa-onnx==2.0.4",
-  "av==18.1.0",
+  "transformers[torch,audio]>=5.27.0",
+  "torch>=2.16.0",
+  "av>=18.1.1",
 ]
 
 [tool.uv]
 package = false
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

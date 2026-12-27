@@ -1,0 +1,9 @@
+capability = "cohere-transcribe.transcribe"
+
+[inputs]
+audio = "sample.wav"
+language = "en"
+model = "nano"
+name = "sample"
+mode = "clean"
+expect-text = "The harbour crew tests the short-form pipeline end to end."

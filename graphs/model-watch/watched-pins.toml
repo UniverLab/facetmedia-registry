@@ -58,11 +58,19 @@ check = "https://api.github.com/repos/patorjk/figlet.js/commits?per_page=5"
 
 [[pin]]
 package = "cohere-transcribe"
-id = "cohere-nano-transcribe"
+id = "cohere-transcribe-2-nano"
 kind = "hf-revision"
-hf_repo = "CohereLabs/cohere-transcribe-2-nano-onnx"
-revision = "7c4a1d9e2f5b836047ad19ce5b6204d8f3e771aa"
-check = "https://huggingface.co/api/models/CohereLabs/cohere-transcribe-2-nano-onnx"
+hf_repo = "CohereLabs/cohere-transcribe-2.0-nano"
+revision = "d99838e261282b5198596c33d7a106ca66230ff0"
+check = "https://huggingface.co/api/models/CohereLabs/cohere-transcribe-2.0-nano"
+
+[[pin]]
+package = "cohere-transcribe"
+id = "cohere-transcribe-2"
+kind = "hf-revision"
+hf_repo = "CohereLabs/cohere-transcribe-2.0"
+revision = "e7a14c47621a0b2f905fe22e42f601ac0e218201"
+check = "https://huggingface.co/api/models/CohereLabs/cohere-transcribe-2.0"
 
 [[pin]]
 package = "comfy"

@@ -1,7 +1,7 @@
 """Tests for the cohere-transcribe package's pure format writers (no model needed).
 
-``formats`` turns the segment list the runner builds from the sherpa-onnx
-result into the two derived assets. The cases pin what a reviewer reads:
+``formats`` turns the segment list the runner builds from the timed words
+the engine returns into the two derived assets. The cases pin what a reviewer reads:
 cues are numbered from one and separated by a blank line, a timestamp
 rounds to the millisecond and carries the hour when it crosses one
 (3599.9996 s is 01:00:00,000, not 00:59:59,999), and the sidecar keeps the
@@ -124,6 +124,19 @@ class TestJson(unittest.TestCase):
         self.assertEqual(segment["avg_logprob"], -0.2533)
         self.assertEqual(segment["no_speech_prob"], 0.0123)
         self.assertEqual(segment["words"][0]["probability"], 0.9812)
+
+
+class TestExtraKeys(unittest.TestCase):
+    def test_extra_keys_join_the_top_level_additively(self) -> None:
+        data = formats.to_json("en", 2.0, SEGMENTS, "cohere-transcribe-2-nano", device="cpu")
+        self.assertEqual(data["device"], "cpu")
+        self.assertEqual(data["model"], "cohere-transcribe-2-nano")
+        self.assertEqual(data["language"], "en")
+        self.assertEqual(len(data["segments"]), len(SEGMENTS))
+
+    def test_no_extra_keys_keep_the_shape_of_the_sidecar(self) -> None:
+        data = formats.to_json("en", 2.0, SEGMENTS, "cohere-transcribe-2-nano")
+        self.assertEqual(set(data), {"language", "duration_s", "model", "segments"})
 
 
 if __name__ == "__main__":
