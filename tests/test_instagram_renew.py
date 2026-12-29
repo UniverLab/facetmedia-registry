@@ -93,6 +93,8 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
         "TOKEN_EXPIRES_AT",
         "CLIENT_ID",
         "CLIENT_SECRET",
+        "CONFIG_ID",
+        "SIGNIN_METHOD",
         "REDIRECT_URI",
     ):
         monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
@@ -114,7 +116,7 @@ def _store(monkeypatch: pytest.MonkeyPatch, **secrets: str) -> None:
 def test_renewal_with_a_stored_token_needs_no_client_secrets(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at="2030-06-01T00:00:00Z")
     graph.route(
         "GET",
         "/v27.0/refresh_access_token",
@@ -132,7 +134,7 @@ def test_renewal_with_a_stored_token_needs_no_client_secrets(
 def test_an_expired_refusal_says_so_by_its_subcode(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at="2030-06-01T00:00:00Z")
     graph.route(
         "GET", "/v27.0/refresh_access_token", meta_error("Expired", code=190, subcode=463), 400
     )
@@ -148,14 +150,14 @@ def test_an_expired_refusal_says_so_by_its_subcode(
 def test_an_ambiguous_refusal_names_every_possibility(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at="2030-06-01T00:00:00Z")
     graph.route("GET", "/v27.0/refresh_access_token", meta_error("Invalid", code=190), 400)
     with pytest.raises(ValueError) as caught:
         RUNNER.auth(Request())
     text = str(caught.value)
     assert "under 24 hours old" in text
     assert "expired" in text
-    assert "instagram_business_basic" in text
+    assert "instagram_basic" in text
     assert REMOVE_FIX in text
     assert AUTH_FIX in text
     assert TOKEN not in text
@@ -164,7 +166,7 @@ def test_an_ambiguous_refusal_names_every_possibility(
 def test_an_incomplete_renewal_names_the_way_back_to_a_sign_in(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at="2030-06-01T00:00:00Z")
     graph.route("GET", "/v27.0/refresh_access_token", {"expires_in": 60})
     with pytest.raises(ValueError) as caught:
         RUNNER.auth(Request())
@@ -174,60 +176,66 @@ def test_an_incomplete_renewal_names_the_way_back_to_a_sign_in(
     assert "generate a fresh token in the App Dashboard" in text
 
 
-@pytest.mark.parametrize(
-    ("stored", "missing"),
-    [
-        ({"client_secret": CLIENT_SECRET}, "client-id"),
-        ({"client_id": CLIENT_ID}, "client-secret"),
-        ({}, "client-id"),
-    ],
-)
-def test_the_missing_secrets_message_names_what_is_missing(
-    env: pytest.MonkeyPatch, stored: dict[str, str], missing: str
-) -> None:
-    _store(env, **stored)
+def test_the_missing_secret_message_names_the_meta_app_secret(env: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError) as caught:
         RUNNER.auth(Request())
     text = str(caught.value)
-    if missing == "client-id" or stored == {}:
-        assert "client-id (the Instagram App ID in" in text
-    if missing == "client-secret" or stored == {}:
-        assert "client-secret (the Instagram App Secret in" in text
-    assert "Business login settings" in text
-    assert "http://127.0.0.1:8080/callback/" in text
-    assert "Add account" in text
-    assert "instagram_business_basic" in text
-    assert "instagram_business_content_publish" in text
+    assert "client-secret (the Meta App Secret in" in text
+    assert "Settings > Basic" in text
+    assert "Use cases" in text
+    assert "API setup with Unified login" in text
+    assert "Create new configuration" in text
+    assert "character for character" in text
+    assert "Instagram Tester" in text
+    assert "instagram_basic" in text
+    assert "instagram_content_publish" in text
     assert ACCESS_FIX in text
     assert CLIENT_SECRET not in text
     assert CLIENT_ID not in text
     assert TOKEN not in text
 
 
-def test_the_missing_message_prints_the_stored_redirect_uri(env: pytest.MonkeyPatch) -> None:
-    _store(env, redirect_uri="https://owned.example/cb")
-    with pytest.raises(ValueError) as caught:
-        RUNNER.auth(Request())
-    assert "https://owned.example/cb" in str(caught.value)
-
-
-def test_the_full_connection_runs_when_both_client_secrets_are_stored(
+def test_the_wizard_types_the_missing_values_separately(
     env: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _store(env, client_id=CLIENT_ID, client_secret=CLIENT_SECRET)
+    _store(env, client_secret=CLIENT_SECRET, redirect_uri="https://owned.example/cb")
     seen: dict[str, Any] = {}
 
-    def fake_authorize(client_id: str, secret: str, redirect: str, **kwargs: Any) -> dict[str, str]:
-        seen["args"] = (client_id, secret, redirect)
+    def fake_authorize(
+        client_id: str, secret: str, redirect: str, config: str, **kwargs: Any
+    ) -> dict[str, str]:
+        seen["args"] = (client_id, secret, redirect, config)
+        return {"access-token": "IGQ-connected", "signin-method": "unified"}
+
+    monkeypatch.setattr(SIGNIN, "authorize", fake_authorize)
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    with pytest.raises(ValueError, match="client-id is missing"):
+        RUNNER.auth(Request())
+
+
+def test_the_full_connection_runs_when_everything_is_stored(
+    env: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _store(
+        env,
+        client_id=CLIENT_ID,
+        client_secret=CLIENT_SECRET,
+        config_id="CONFIG-9",
+        redirect_uri="https://owned.example/cb",
+    )
+    seen: dict[str, Any] = {}
+
+    def fake_authorize(
+        client_id: str, secret: str, redirect: str, config: str, **kwargs: Any
+    ) -> dict[str, str]:
+        seen["args"] = (client_id, secret, redirect, config)
         seen["announce"] = kwargs.get("announce")
         seen["read_paste"] = kwargs.get("read_paste")
-        return {"access-token": "IGQ-connected", "token-expires-at": "2031-01-01T00:00:00Z"}
+        return {"access-token": "IGQ-connected", "signin-method": "unified"}
 
     monkeypatch.setattr(SIGNIN, "authorize", fake_authorize)
     result = RUNNER.auth(Request())
-    assert result == {
-        "secrets": {"access-token": "IGQ-connected", "token-expires-at": "2031-01-01T00:00:00Z"}
-    }
-    assert seen["args"] == (CLIENT_ID, CLIENT_SECRET, "http://127.0.0.1:8080/callback/")
+    assert result == {"secrets": {"access-token": "IGQ-connected", "signin-method": "unified"}}
+    assert seen["args"] == (CLIENT_ID, CLIENT_SECRET, "https://owned.example/cb", "CONFIG-9")
     assert callable(seen["announce"])
     assert callable(seen["read_paste"])

@@ -93,7 +93,16 @@ Request = sys.modules["facet_runner_sdk"].Request
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """No secret is stored until a test sets one."""
-    for name in ("ACCESS_TOKEN", "TOKEN_EXPIRES_AT", "CLIENT_ID", "CLIENT_SECRET", *STORAGE_NAMES):
+    for name in (
+        "ACCESS_TOKEN",
+        "TOKEN_EXPIRES_AT",
+        "CLIENT_ID",
+        "CLIENT_SECRET",
+        "CONFIG_ID",
+        "SIGNIN_METHOD",
+        "REDIRECT_URI",
+        *STORAGE_NAMES,
+    ):
         monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
     return monkeypatch
 
@@ -281,7 +290,7 @@ def test_the_full_check_without_a_token_names_the_secret(env: pytest.MonkeyPatch
 def test_the_auth_renews_the_token_and_returns_the_new_expiry(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
     graph.route(
         "GET",
         "/v27.0/refresh_access_token",
@@ -309,7 +318,7 @@ def test_the_auth_without_a_stored_token_names_the_dashboard(env: pytest.MonkeyP
 def test_a_refused_renewal_keeps_the_stored_token_and_names_a_fresh_one(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
     graph.route("GET", "/v27.0/refresh_access_token", meta_error("Expired", code=190), 400)
     with pytest.raises(ValueError) as caught:
         RUNNER.auth(Request())
@@ -323,7 +332,7 @@ def test_a_refused_renewal_keeps_the_stored_token_and_names_a_fresh_one(
 def test_an_incomplete_renewal_names_the_fresh_token_hint(
     env: pytest.MonkeyPatch, graph: FakeGraph
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
     graph.route("GET", "/v27.0/refresh_access_token", {"expires_in": 60})
     with pytest.raises(ValueError) as caught:
         RUNNER.auth(Request())
@@ -334,7 +343,7 @@ def test_an_incomplete_renewal_names_the_fresh_token_hint(
 def test_a_network_failure_during_the_renewal_is_not_rewritten(
     env: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _store(env, access_token=TOKEN)
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
     monkeypatch.setattr(CLIENT, "API_BASE", "http://127.0.0.1:9")
     with pytest.raises(RuntimeError, match="^Instagram request failed: connection$"):
         RUNNER.auth(Request())

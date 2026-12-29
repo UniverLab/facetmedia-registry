@@ -91,6 +91,14 @@ def test_auth_login_renews_the_token_and_stores_its_expiry(tmp_path: Path) -> No
             stdin=FAKE_TOKEN + "\n",
         )
         assert stored.returncode == EXIT_OK, stored.stderr
+        expiry = (datetime.now(UTC) + timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dated = facet(
+            ["secret", "set", PACKAGE, "token-expires-at"],
+            env,
+            tmp_path,
+            stdin=expiry + "\n",
+        )
+        assert dated.returncode == EXIT_OK, dated.stderr
 
         login = facet(["auth", "login", PACKAGE], env, tmp_path)
         assert login.returncode == EXIT_OK, login.stderr
@@ -125,6 +133,14 @@ def test_the_full_doctor_reads_the_account_type(tmp_path: Path) -> None:
             stdin=FAKE_TOKEN + "\n",
         )
         assert stored.returncode == EXIT_OK, stored.stderr
+        expiry = (datetime.now(UTC) + timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dated = facet(
+            ["secret", "set", PACKAGE, "token-expires-at"],
+            env,
+            tmp_path,
+            stdin=expiry + "\n",
+        )
+        assert dated.returncode == EXIT_OK, dated.stderr
         full = facet(["doctor", PACKAGE, "--full"], env, tmp_path)
         assert "account" in full.stdout
         assert "@facetlab (BUSINESS)" in full.stdout
@@ -132,7 +148,10 @@ def test_the_full_doctor_reads_the_account_type(tmp_path: Path) -> None:
 
 
 def _store_access(env: dict[str, str], tmp_path: Path) -> None:
-    """Store the access token and an expiry sixty days out, as the sign-in leaves them."""
+    """Store the access token and an expiry sixty days out, as the sign-in leaves them.
+
+    Also stores the required redirect URI facet asks for before a run.
+    """
     stored = facet(
         ["secret", "set", PACKAGE, "access-token"], env, tmp_path, stdin=FAKE_TOKEN + "\n"
     )
@@ -142,6 +161,13 @@ def _store_access(env: dict[str, str], tmp_path: Path) -> None:
         ["secret", "set", PACKAGE, "token-expires-at"], env, tmp_path, stdin=expiry + "\n"
     )
     assert dated.returncode == EXIT_OK, dated.stderr
+    redirect = facet(
+        ["secret", "set", PACKAGE, "redirect-uri"],
+        env,
+        tmp_path,
+        stdin="https://facet-e2e.example/cb\n",
+    )
+    assert redirect.returncode == EXIT_OK, redirect.stderr
 
 
 def _piece(tmp_path: Path) -> Path:
