@@ -37,6 +37,7 @@ from facet_runner_sdk import Request, Runner
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 size_helper = importlib.import_module("size_helper")
+tile_decode = importlib.import_module("tile_decode")
 
 runner = Runner()
 
@@ -414,6 +415,29 @@ def _size_edit(
         entry["width"], entry["height"] = w, h
 
 
+def _tile_graph(
+    graph: dict[str, Any], inputs: dict[str, Any], video: bool, entry_values: dict[str, Any]
+) -> tuple[dict[str, Any], bool]:
+    """The graph to submit: tiled above 1280x1280 on AMD under WSL2.
+
+    Package image flows only: a clip and a person's own ``flow`` are
+    never rewritten. Prints one line to stderr when tiling applies.
+    """
+    width = int(entry_values.get("width", 0))
+    height = int(entry_values.get("height", 0))
+    if video or inputs.get("flow") is not None:
+        return graph, False
+    tiled = tile_decode.applies(width, height, tile_decode.amd_wsl2())
+    if not tiled:
+        return graph, False
+    print(
+        f"decoding in tiles (AMD under WSL2, {width}x{height})",
+        file=sys.stderr,
+        flush=True,
+    )
+    return tile_decode.tiled_graph(graph), True
+
+
 def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]) -> None:
     fw, fh = flow["params"]["width"], flow["params"]["height"]
     for entry in entries:
@@ -457,11 +481,16 @@ def run(req: Request) -> dict[str, Any]:
             entry_values["image"] = _upload_entry(req, entry)
         else:
             entry_values.update(uploads)
-        graph = comfyclient.fill(_slot_graph(flow["graph"], set(uploads)), entry_values)
+        graph = _slot_graph(flow["graph"], set(uploads))
+        graph, tiled = _tile_graph(graph, inputs, video, entry_values)
+        graph = comfyclient.fill(graph, entry_values)
         found = comfyclient.images(comfyclient.history(comfyclient.submit(graph), timeout_s=wait))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
-            assets.append(_asset({**entry_values, **meta}, path, license, video, draft))
+            asset = _asset({**entry_values, **meta}, path, license, video, draft)
+            if not video:
+                asset = {**asset, **tile_decode.record(tiled)}
+            assets.append(asset)
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 
 
