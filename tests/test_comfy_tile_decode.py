@@ -202,8 +202,8 @@ def test_a_small_still_decodes_whole_on_amd(
     result = runner.run(_still_request(tmp_path, 1024, 576))
     assert _decode_nodes(captured[0], "VAEDecode")
     assert not _decode_nodes(captured[0], "VAEDecodeTiled")
-    assert result["assets"][0]["decoded_in_tiles"] is False
-    assert "tile_decode" not in result["assets"][0]
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
+    assert "tile_decode" not in result["assets"][0]["properties"]
     assert capsys.readouterr().err == ""
 
 
@@ -217,7 +217,7 @@ def test_a_limit_still_decodes_whole_on_amd(
     result = runner.run(_still_request(tmp_path, 1280, 1280))
     assert _decode_nodes(captured[0], "VAEDecode")
     assert not _decode_nodes(captured[0], "VAEDecodeTiled")
-    assert result["assets"][0]["decoded_in_tiles"] is False
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
     assert capsys.readouterr().err == ""
 
 
@@ -236,8 +236,8 @@ def test_just_over_the_limit_still_tiles_on_amd(
     assert tiled[0]["inputs"]["samples"] == ["sampler", 0]
     assert tiled[0]["inputs"]["vae"] == ["vae", 0]
     asset = result["assets"][0]
-    assert asset["decoded_in_tiles"] is True
-    assert asset["tile_decode"] == dict(TILE_VALUES)
+    assert asset["properties"]["decoded_in_tiles"] is True
+    assert asset["properties"]["tile_decode"] == dict(TILE_VALUES)
     assert capsys.readouterr().err == "decoding in tiles (AMD under WSL2, 1281x1280)\n"
 
 
@@ -252,7 +252,7 @@ def test_a_large_still_tiles_on_amd(
     tiled = _decode_nodes(captured[0], "VAEDecodeTiled")
     assert len(tiled) == 1
     assert {key: tiled[0]["inputs"][key] for key in TILE_VALUES} == TILE_VALUES
-    assert result["assets"][0]["decoded_in_tiles"] is True
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is True
     assert capsys.readouterr().err == "decoding in tiles (AMD under WSL2, 2048x2048)\n"
 
 
@@ -268,7 +268,7 @@ def test_a_large_still_decodes_whole_on_nvidia(
         _pristine_still_flow()["graph"], result["assets"][0]["params"]
     )
     assert captured[0] == expected
-    assert result["assets"][0]["decoded_in_tiles"] is False
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
     assert capsys.readouterr().err == ""
 
 
@@ -298,7 +298,7 @@ def test_an_own_flow_is_never_rewritten(
     result = runner.run(req)
     assert _decode_nodes(captured[0], "VAEDecode")
     assert not _decode_nodes(captured[0], "VAEDecodeTiled")
-    assert result["assets"][0]["decoded_in_tiles"] is False
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
     assert capsys.readouterr().err == ""
 
 
@@ -327,8 +327,8 @@ def test_an_edit_tiles_above_the_limit_on_amd(
     tiled = _decode_nodes(captured[0], "VAEDecodeTiled")
     assert len(tiled) == 1
     assert {key: tiled[0]["inputs"][key] for key in TILE_VALUES} == TILE_VALUES
-    assert result["assets"][0]["decoded_in_tiles"] is True
-    assert result["assets"][0]["tile_decode"] == dict(TILE_VALUES)
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is True
+    assert result["assets"][0]["properties"]["tile_decode"] == dict(TILE_VALUES)
     assert "decoded_in_tiles" not in runner.comfyclient.flow(
         PACKAGE / "flows", "flux2-klein-img2img"
     )
@@ -400,8 +400,8 @@ def test_a_clip_tiles_on_amd_with_the_clip_values(
     assert inputs["samples"] == _pristine_clip_flow()["graph"]["decode"]["inputs"]["samples"]
     assert inputs["vae"] == _pristine_clip_flow()["graph"]["decode"]["inputs"]["vae"]
     asset = result["assets"][0]
-    assert asset["decoded_in_tiles"] is True
-    assert asset["tile_decode"] == {**CLIP_VALUES, "temporal_size": temporal}
+    assert asset["properties"]["decoded_in_tiles"] is True
+    assert asset["properties"]["tile_decode"] == {**CLIP_VALUES, "temporal_size": temporal}
     assert capsys.readouterr().err == (
         f"decoding in tiles (AMD under WSL2, {width}x{height}, {length} frames)\n"
     )
@@ -417,8 +417,8 @@ def test_a_small_clip_decodes_whole_on_amd(
     result = runner.run(_clip_request(tmp_path, 832, 480, 49))
     assert _decode_nodes(captured[0], "VAEDecode")
     assert not _decode_nodes(captured[0], "VAEDecodeTiled")
-    assert result["assets"][0]["decoded_in_tiles"] is False
-    assert "tile_decode" not in result["assets"][0]
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
+    assert "tile_decode" not in result["assets"][0]["properties"]
     assert capsys.readouterr().err == ""
 
 
@@ -469,7 +469,7 @@ def test_a_clip_decodes_whole_on_nvidia(
         _pristine_clip_flow()["graph"], result["assets"][0]["params"]
     )
     assert captured[0] == expected
-    assert result["assets"][0]["decoded_in_tiles"] is False
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
     assert capsys.readouterr().err == ""
 
 
@@ -486,7 +486,7 @@ def test_an_own_clip_flow_is_never_rewritten_nor_refused(
     result = runner.run(_clip_request(tmp_path, 1281, 704, 122, flow="own.json"))
     assert _decode_nodes(captured[0], "VAEDecode")
     assert not _decode_nodes(captured[0], "VAEDecodeTiled")
-    assert result["assets"][0]["decoded_in_tiles"] is False
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
     assert capsys.readouterr().err == ""
 
 

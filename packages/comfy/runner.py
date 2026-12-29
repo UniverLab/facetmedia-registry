@@ -534,7 +534,8 @@ def run(req: Request) -> dict[str, Any]:
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
             asset = _asset({**entry_values, **meta}, path, license, video, draft)
-            assets.append({**asset, **tile_fields})
+            asset["properties"] = {**asset["properties"], **tile_fields}
+            assets.append(asset)
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 
 
