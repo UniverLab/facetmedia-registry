@@ -25,6 +25,14 @@ from typing import Any, NamedTuple
 TIMEOUT_S = 30.0
 #: The host every call goes to; the fake server in the tests replaces it.
 API_BASE = "https://graph.instagram.com"
+#: The host the sign-in code exchange goes to; it takes no version prefix.
+SIGNIN_HOST = "https://api.instagram.com"
+#: The endpoint that trades the sign-in code for a short-lived token.
+TOKEN_PATH = "/oauth/access_token"
+#: The unversioned endpoint that trades the short-lived token for a 60-day one.
+EXCHANGE_URL = "https://graph.instagram.com/access_token"
+#: The permission scopes the browser sign-in asks Meta for.
+SCOPES = ("instagram_business_basic", "instagram_business_content_publish")
 #: The Graph API version every path is pinned to.
 API_VERSION = "v27.0"
 #: The format of the expiry the auth verb stores and the doctor reads (UTC).
@@ -65,6 +73,20 @@ def scrub(text: str, token: str) -> str:
     forms = {token, urllib.parse.quote(token, safe=""), urllib.parse.quote_plus(token)}
     for form in sorted(forms, key=len, reverse=True):
         text = text.replace(form, MASK)
+    return text
+
+
+def scrub_all(text: str, values: object) -> str:
+    """The text with every secret in ``values`` masked, longest first.
+
+    The code, the short-lived token and the app secret never reach an
+    error text: each is scrubbed in its plain and percent-encoded forms.
+    """
+    if not isinstance(values, (list, tuple, set)):
+        return text
+    cleaned = [value for value in values if isinstance(value, str) and value]
+    for value in sorted(set(cleaned), key=len, reverse=True):
+        text = scrub(text, value)
     return text
 
 
@@ -190,3 +212,86 @@ def refresh(token: str, now: datetime) -> Renewal:
 def me(token: str) -> dict[str, Any]:
     """The signed-in account's user id, username and account type."""
     return _request("GET", "/me", token, query={"fields": ME_FIELDS})
+
+
+def _signin_error(status: int, body: object, secrets: tuple[str, ...]) -> InstagramError:
+    """A refused sign-in call as Meta's code and message, scrubbed of every secret."""
+    fields = _error_fields(body)
+    code, subcode, message = fields if fields is not None else (None, None, f"HTTP {status}")
+    text = scrub_all(f"Instagram error {code}: {message}", secrets)
+    return InstagramError(status, code, subcode, text)
+
+
+def _read_signin_answer(
+    request: urllib.request.Request, secrets: tuple[str, ...]
+) -> dict[str, Any]:
+    """Send one sign-in request and return its JSON object, scrubbed of every secret."""
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            body: object = json.loads(exc.read().decode("utf-8"))
+        except (ValueError, OSError, http.client.HTTPException):
+            body = None
+        if _error_fields(body) is None:
+            raise RuntimeError("Instagram request failed: bad response") from None
+        raise _signin_error(exc.code, body, secrets) from None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        raise _transport_error(exc) from None
+    answer = _decode(raw)
+    if _error_fields(answer) is not None:
+        raise _signin_error(200, answer, secrets) from None
+    return answer
+
+
+def _token_of(answer: dict[str, Any]) -> str | None:
+    """The access token of a sign-in answer, flat or inside a ``data`` list."""
+    data = answer.get("data")
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        candidate: object = data[0].get("access_token")
+    else:
+        candidate = answer.get("access_token")
+    return candidate if isinstance(candidate, str) and candidate else None
+
+
+def short_lived(client_id: str, client_secret: str, code: str, redirect_uri: str) -> str:
+    """Trade the sign-in code for the short-lived token, flat or in a ``data`` list."""
+    secrets = (client_secret, code)
+    payload = urllib.parse.urlencode(
+        {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "grant_type": "authorization_code",
+            "redirect_uri": redirect_uri,
+            "code": code,
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(SIGNIN_HOST + TOKEN_PATH, data=payload, method="POST")
+    request.add_header("Content-Type", "application/x-www-form-urlencoded")
+    answer = _read_signin_answer(request, secrets)
+    token = _token_of(answer)
+    if token is None:
+        raise ValueError("the code exchange answer holds no access token")
+    return token
+
+
+def long_lived(client_secret: str, short_token: str, now: datetime) -> Renewal:
+    """Trade the short-lived token for the 60-day one; the expiry is ``now`` plus ``expires_in``."""
+    secrets = (client_secret, short_token)
+    query = urllib.parse.urlencode(
+        {
+            "grant_type": "ig_exchange_token",
+            "client_secret": client_secret,
+            "access_token": short_token,
+        }
+    )
+    request = urllib.request.Request(f"{EXCHANGE_URL}?{query}", method="GET")
+    answer = _read_signin_answer(request, secrets)
+    new_token = _token_of(answer)
+    lifetime = _expires_in(answer.get("expires_in"))
+    if new_token is None or lifetime is None:
+        raise ValueError("the token exchange answer is incomplete")
+    return Renewal(
+        access_token=new_token, expires_at=format_expiry(now + timedelta(seconds=lifetime))
+    )

@@ -7,6 +7,7 @@ tool_name = "Instagram"
 description = "Publishes one image to the lab's Instagram professional account with the lab's own Meta app and a long-lived access token; reels and carousels follow in a later release."
 facet = "publish"
 experimental = true
+uses = ["oauth_page"]
 
 [engine]
 type = "python-env"
@@ -28,10 +29,31 @@ subject = "Instagram Platform (Meta Platforms)"
 spdx = "LicenseRef-Meta-Platform-Terms"
 
 [[secrets]]
+name = "client-id"
+description = "The Instagram App ID of the lab's own Meta app, shown in its Business login settings"
+required = false
+obtain = "In the Meta App Dashboard open Instagram > API setup with Instagram login > 3. Set up Instagram business login > Business login settings and copy the Instagram App ID. It is not the Meta app's own ID. Run facet secret set instagram client-id."
+link = "https://developers.facebook.com/apps"
+
+[[secrets]]
+name = "client-secret"
+description = "The Instagram App Secret of the lab's own Meta app, shown with the Instagram App ID"
+required = false
+obtain = "In the same Business login settings panel as the Instagram App ID, copy the Instagram App Secret. It is not the Meta app's own app secret. Run facet secret set instagram client-secret."
+link = "https://developers.facebook.com/apps"
+
+[[secrets]]
+name = "redirect-uri"
+description = "The redirect URI the browser sign-in listens on; the default is http://127.0.0.1:8080/callback/"
+required = false
+obtain = "The default http://127.0.0.1:8080/callback/ needs nothing stored. Whatever URI is used must be added, character for character, to the OAuth redirect URIs of the same Business login settings panel. To use an https address you own instead, run facet secret set instagram redirect-uri."
+link = "https://developers.facebook.com/apps"
+
+[[secrets]]
 name = "access-token"
-description = "The long-lived Instagram User access token generated for the account in the Meta App Dashboard"
-required = true
-obtain = "In the Meta App Dashboard open Instagram > API setup with Instagram login > Generate access tokens, then run facet secret set instagram access-token."
+description = "The long-lived Instagram User access token for the account, stored by facet auth login instagram"
+required = false
+obtain = "Stored by facet auth login instagram after the browser sign-in, never typed by hand. As an alternative, generate the token by hand under Instagram > API setup with Instagram login > Generate access tokens, then run facet secret set instagram access-token."
 link = "https://developers.facebook.com/apps"
 
 [[secrets]]

@@ -12,25 +12,46 @@ Before a post goes out, facet shows it and asks for an explicit OK. After the se
 - For an account you own, Standard Access is enough. App Review is not needed.
 - A private S3-compatible bucket for staging the media (see [Storage](#storage)).
 
-## Access token
+## Sign-in
 
-1. In the Meta App Dashboard, open your app, then **Instagram** > **API setup with Instagram login**.
-2. Under **Generate access tokens**, generate the token for the account.
-3. In your own terminal, store it:
+The first sign-in connects the account with your own Meta app. In your own terminal, in this order:
+
+1. Create a Meta app of type **Business** in the Meta App Dashboard (developers.facebook.com/apps), add the **Instagram** product, and open **Instagram** > **API setup with Instagram login**.
+2. Under **3. Set up Instagram business login**, open **Business login settings** and copy the **Instagram App ID** and the **Instagram App Secret**. They are not the Meta app's own ID and secret. Store them; facet reads each value from a hidden prompt, so it never appears on the command line:
 
    ```sh
-   facet secret set instagram access-token
+   facet secret set instagram client-id
+   facet secret set instagram client-secret
    ```
 
-   facet reads the value from a hidden prompt, so it does not appear on the command line.
+3. In the same **Business login settings** panel, add the OAuth redirect URI `http://127.0.0.1:8080/callback/`, character for character. Nothing needs storing: that URI is the default `redirect-uri`.
+4. Add the lab's Instagram account to the app (**Instagram** > **API setup with Instagram login** > **Add account**) and accept the invitation from the Instagram account. The account must be professional, business or creator, with the permissions `instagram_business_basic` and `instagram_business_content_publish`. For an account you own, Standard Access is enough and App Review is not needed.
+5. Run the sign-in:
 
-Meta issues a long-lived token that lasts 60 days. Renew it before the 60 days pass:
+   ```sh
+   facet auth login instagram
+   ```
+
+   It opens the browser at Meta's authorize page, you approve, and the sign-in stores the long-lived `access-token` and its expiry `token-expires-at`.
+
+If the panel refuses to save the http address, register an https address you own instead, store it, and run the same command:
+
+```sh
+facet secret set instagram redirect-uri
+facet auth login instagram
+```
+
+The command then asks you to paste the full address the browser ended on. The page behind that address does not need to exist; the address bar is what is copied.
+
+Meta issues a long-lived token that lasts 60 days. Renew it with the same command before the 60 days pass:
 
 ```sh
 facet auth login instagram
 ```
 
-The renewal replaces the stored token in place and stores its new expiry as `token-expires-at`. `facet doctor instagram` warns when less than 10 days remain. If Meta refuses the renewal, the stored token stays as it was, and the error asks for a fresh token generated in the App Dashboard.
+The renewal replaces the stored token in place and stores its new expiry as `token-expires-at`, and it needs neither `client-id` nor `client-secret`. `facet doctor instagram` warns when less than 10 days remain. If Meta refuses the renewal, the stored token stays as it was; remove it with `facet secret rm instagram access-token` and run `facet auth login instagram` again, or generate a fresh token by hand in the App Dashboard as below.
+
+As an alternative, generate the token by hand under **Instagram** > **API setup with Instagram login** > **Generate access tokens** and store it with `facet secret set instagram access-token`. The renewal keeps accepting a token generated this way.
 
 ## Storage
 
