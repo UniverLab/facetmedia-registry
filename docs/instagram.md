@@ -10,7 +10,7 @@ Before a post goes out, facet shows it and asks for an explicit OK. After the se
 - A Meta app of type **Business**, with the **Instagram** product added. In its **API setup with Unified login** (Configuración de la API con inicio de sesión unificado) section, the account must be added to the app.
 - The permissions `instagram_basic` and `instagram_content_publish` on the app.
 - For an account you own, Standard Access is enough. App Review is not needed.
-- A private S3-compatible bucket for staging the media (see [Storage](#storage)).
+- A private S3-compatible bucket for staging images and old-method media (see [Storage](#storage)). A video-only piece on a Unified Login account needs none.
 
 ## Sign-in
 
@@ -79,9 +79,9 @@ As a safety net, add a bucket lifecycle rule that expires objects under the `fac
 
 If facet cannot delete a staged object, the run's receipt carries a warning that names the object, such as `could not delete facet/<name>: the object remains in the bucket`. The object is still in your bucket and you can delete it by hand, or let the 1-day rule remove it. Its address stops working after the hour, and the post does not depend on it.
 
-## Posting an image, a reel or a carousel
+## Posting an image, a reel, a story or a carousel
 
-`instagram.post` takes two inputs: a `caption` and a `media` array. The media decides the shape:
+`instagram.post` takes a `caption`, a `media` array and an optional `story` flag. The media decides the shape:
 
 | Shape | Media | Notes |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ facet run instagram.post
 A real run shows the same preview and asks for your explicit OK. After the OK, facet:
 
 1. reads the account and its publishing limit from Instagram,
-2. stages each file in the private bucket,
+2. stages each image (and each old-method video) in the private bucket and uploads each Unified Login video from disk,
 3. waits until Meta has processed every container (a carousel's items first, in order, then the carousel itself),
 4. deletes the staged objects,
 5. publishes, and reads the post back through its permalink.
