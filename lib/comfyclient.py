@@ -261,16 +261,45 @@ def upload(path: Path) -> str:
     return f"{subfolder}/{name}" if subfolder else name
 
 
+#: Stall watches opened by ``submit`` for a job, taken over by ``history`` for the same prompt id.
+_PENDING_WATCHES: dict[str, _StallWatch] = {}
+
+
 def submit(graph: dict[str, Any]) -> str:
-    """POST the graph; ComfyUI answers the prompt id that owns the job."""
+    """POST the graph; ComfyUI answers the prompt id that owns the job.
+
+    On AMD under WSL2 the stall watch's websocket is opened first and its client
+    id goes in the request too: ComfyUI sends ``executing`` and ``executed``
+    only to the client that submitted the job, so the watch needs to be that
+    client. Everywhere else the request is the bare graph, as always.
+    """
+    payload: dict[str, Any] = {"prompt": graph}
+    ws: _Ws | None = None
+    if _is_amd_wsl2():
+        client_id = str(uuid.uuid4())
+        try:
+            ws = _ws_connect(_ws_url(client_id))
+            payload["client_id"] = client_id
+        except OSError:
+            ws = None
     try:
-        answer = post_json("/prompt", {"prompt": graph})
+        answer = post_json("/prompt", payload)
     except urllib.error.HTTPError as error:
+        if ws is not None:
+            ws.sock.close()
         detail = error.read().decode("utf-8", "replace")[:ERROR_TAIL_CHARS]
         raise RuntimeError(f"ComfyUI rejected the flow: {detail}") from None
+    except BaseException:
+        if ws is not None:
+            ws.sock.close()
+        raise
     prompt_id = answer.get("prompt_id") if isinstance(answer, dict) else None
     if not isinstance(prompt_id, str) or not prompt_id:
+        if ws is not None:
+            ws.sock.close()
         raise RuntimeError("ComfyUI answered no prompt id")
+    if ws is not None:
+        _PENDING_WATCHES[prompt_id] = _StallWatch(ws, prompt_id, time.monotonic())
     return prompt_id
 
 
@@ -283,7 +312,7 @@ def history(prompt_id: str, timeout_s: float = HISTORY_TIMEOUT_S) -> dict[str, A
     """
     path = f"/history/{urllib.parse.quote(prompt_id)}"
     deadline = time.monotonic() + timeout_s
-    watch = _stall_watch(prompt_id)
+    watch = _PENDING_WATCHES.pop(prompt_id, None) or _stall_watch(prompt_id)
     try:
         while time.monotonic() < deadline:
             answer = get_json(path)
@@ -445,9 +474,11 @@ def _ws_recv_text(ws: _Ws, timeout: float) -> str | None:
             ws.sock.sendall(_masked_frame(WS_PONG, payload))
 
 
-def _ws_url() -> str:
-    """The websocket of the server facet talks to, under this run's client id."""
-    return f"ws://{urllib.parse.urlsplit(server_url()).netloc}/ws?clientId={uuid.uuid4()}"
+def _ws_url(client_id: str | None = None) -> str:
+    """The server websocket, under the given client id (a new one by default)."""
+    return (
+        f"ws://{urllib.parse.urlsplit(server_url()).netloc}/ws?clientId={client_id or uuid.uuid4()}"
+    )
 
 
 class _StallWatch:
@@ -662,9 +693,35 @@ def healthy(url: str) -> bool:
         return False
 
 
+AMD_PCI_VENDOR = "0x1002"
+
+
+def _amd_card_without_nvidia_smi() -> bool:
+    """True on a machine with an AMD card: native (/dev/kfd, the AMD vendor in sysfs) or under WSL2.
+
+    Under WSL2 /dev/dxg also exists with an NVIDIA card, so it proves nothing here: facet itself
+    sets HSA_ENABLE_DXG_DETECTION=1 in the runner's environment only when it found an AMD card
+    through WSL2, and that variable is what this reads. Only asked after nvidia-smi could not
+    run, so a working NVIDIA machine never gets here.
+    """
+    if os.environ.get("HSA_ENABLE_DXG_DETECTION") == "1" or Path("/dev/kfd").exists():
+        return True
+    try:
+        vendors = [
+            path.read_text().strip() for path in Path("/sys/class/drm").glob("card*/device/vendor")
+        ]
+    except OSError:
+        return False
+    return AMD_PCI_VENDOR in vendors
+
+
 def doctor_gpu() -> dict[str, Any]:
-    """nvidia-smi sees an NVIDIA GPU."""
+    """nvidia-smi sees an NVIDIA GPU; on an AMD machine facet's own doctor owns the card check."""
     done = nvidia_smi("-L")
+    if done is None and _amd_card_without_nvidia_smi():
+        return check(
+            "gpu", True, "an AMD card: facet's own GPU check covers it, nvidia-smi does not apply"
+        )
     if done is None:
         return check("gpu", False, "nvidia-smi cannot run", "install the NVIDIA driver")
     lines = [line for line in done.stdout.splitlines() if line.strip()]
@@ -678,6 +735,8 @@ def doctor_gpu_free() -> dict[str, Any]:
     if healthy(server_url() + "/system_stats"):
         return check("gpu_free", True, "the server facet started owns the GPU")
     done = nvidia_smi("--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader")
+    if done is None and _amd_card_without_nvidia_smi():
+        return check("gpu_free", True, "an AMD card: no per-process listing, one model at a time")
     if done is None:
         return check("gpu_free", False, "nvidia-smi cannot list compute apps", "check nvidia-smi")
     users = [line for line in done.stdout.splitlines() if line.strip()]
@@ -687,18 +746,28 @@ def doctor_gpu_free() -> dict[str, Any]:
 
 
 def doctor_models(req: Any, manifest: dict[str, Any], pull_fix: str) -> dict[str, Any]:
-    """Every manifest model is downloaded with its declared byte count."""
+    """Every manifest model is downloaded with its declared byte count.
+
+    A model that asks for the person's acceptance (``requires_acceptance``) and is not
+    downloaded is information, named in the detail: facet does not fetch it until the
+    licence is accepted, and the run gates it per piece. A model with no such condition that
+    is missing, and any downloaded model of another size, is a failure.
+    """
     present: list[str] = []
     problems: list[str] = []
+    pending: list[str] = []
     models = manifest.get("models")
     for model in models if isinstance(models, list) else []:
         model_id = str(model["id"])
         expected = int(model["bytes"])
+        waiting = bool(model.get("requires_acceptance"))
         try:
             path = req.model_path(model_id)
             size = path.stat().st_size
-        except KeyError:
-            problems.append(f"{model_id}: not in the request")
+        except (KeyError, FileNotFoundError):
+            (pending if waiting else problems).append(
+                model_id if waiting else f"{model_id}: missing"
+            )
             continue
         except OSError:
             problems.append(f"{model_id}: missing")
@@ -709,7 +778,9 @@ def doctor_models(req: Any, manifest: dict[str, Any], pull_fix: str) -> dict[str
             problems.append(f"{model_id}: {size} of {expected} bytes")
     ok = not problems
     detail = f"{len(present)} model(s) present" if ok else "; ".join(problems)
-    return check("models", ok, detail, pull_fix)
+    if pending:
+        detail += f"; not downloaded, licence not accepted yet: {', '.join(pending)}"
+    return check("models", ok, detail) if ok else check("models", ok, detail, pull_fix)
 
 
 #: The fix doctor names for capped weights unless a package gives its own.
