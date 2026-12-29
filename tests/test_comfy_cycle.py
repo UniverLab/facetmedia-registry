@@ -467,7 +467,12 @@ def test_the_cycle_links_the_models_returns_bare_names_and_verifies(tmp_path: Pa
         assert asset["file"] == "foto-producto.png"
         assert (asset["kind"], asset["mime"]) == ("image", "image/png")
         assert asset["seed"] == SEED
-        assert asset["properties"] == {"width": WIDTH, "height": HEIGHT, "seed": SEED}
+        assert asset["properties"] == {
+            "width": WIDTH,
+            "height": HEIGHT,
+            "seed": SEED,
+            "decoded_in_tiles": False,
+        }
         assert asset["license"] == {
             "model": "flux3-klein-unet",
             "spdx": "FLUX-Kommunity-NC",
@@ -901,7 +906,12 @@ def test_a_clip_uploads_its_first_frame_and_returns_the_mp4(tmp_path: Path) -> N
         assert asset["file"] == "bosque-niebla.mp4"
         assert (asset["kind"], asset["mime"]) == ("video", "video/mp4")
         assert asset["seed"] == SEED
-        assert asset["properties"] == {"width": WIDTH, "height": HEIGHT, "seed": SEED}
+        assert asset["properties"] == {
+            "width": WIDTH,
+            "height": HEIGHT,
+            "seed": SEED,
+            "decoded_in_tiles": False,
+        }
         assert (out / "bosque-niebla.mp4").read_bytes() == CLIP_FIXTURE.read_bytes()
         _assert_links(checkout, models)
         _assert_wan_graph(graph_file, WAN_DEFAULT_NEGATIVE)
@@ -1049,6 +1059,7 @@ def test_a_rapido_clip_is_a_borrador_draft(tmp_path: Path) -> None:
             "height": HEIGHT,
             "seed": SEED,
             "draft": True,
+            "decoded_in_tiles": False,
         }
         assert (out / f"bosque-niebla{DRAFT_SUFFIX}.mp4").read_bytes() == CLIP_FIXTURE.read_bytes()
         _assert_links(checkout, models)
@@ -1378,7 +1389,12 @@ def test_a_custom_flow_runs_like_the_package_flow(tmp_path: Path) -> None:
         assert "foto-producto.png ok" in printed
         asset = result["assets"][0]
         assert asset["file"] == "foto-producto.png"
-        assert asset["properties"] == {"width": WIDTH, "height": HEIGHT, "seed": SEED}
+        assert asset["properties"] == {
+            "width": WIDTH,
+            "height": HEIGHT,
+            "seed": SEED,
+            "decoded_in_tiles": False,
+        }
         assert asset["params"] == {
             "width": WIDTH,
             "height": HEIGHT,
