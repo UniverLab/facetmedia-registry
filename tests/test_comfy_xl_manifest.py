@@ -1045,7 +1045,7 @@ def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
 
 
 def test_the_package_version_rose_for_amd() -> None:
-    assert MANIFEST["version"] == "0.3.2"
+    assert MANIFEST["version"] == "0.3.3"
     assert MANIFEST["requires_facet"] == ">=0.1.0b8,<0.2"
 
 

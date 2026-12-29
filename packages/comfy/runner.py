@@ -495,6 +495,21 @@ def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]
         entry["width"], entry["height"] = w, h
 
 
+def _preflight_sizes(
+    req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
+) -> None:
+    """The source-aspect check before any server contact: edit and clip sizes now.
+
+    The mismatch error is pure arithmetic on the source image and the given
+    size, so it runs here — right after the flow loads, before the checkout,
+    the uploads and every submit — instead of after the server started.
+    """
+    if req.capability == EDIT_CAPABILITY:
+        _size_edit(req, flow, entries, inputs)
+    elif req.capability == CLIP_CAPABILITY:
+        _size_clip(req, flow, entries)
+
+
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
     if req.capability not in (STILL_CAPABILITY, EDIT_CAPABILITY, CLIP_CAPABILITY):
@@ -506,10 +521,7 @@ def run(req: Request) -> dict[str, Any]:
     video = req.capability == CLIP_CAPABILITY
     manifest = comfyclient.manifest(PACKAGE_DIR)
     flow, draft, meta = _load_flow(req, inputs)
-    if req.capability == EDIT_CAPABILITY:
-        _size_edit(req, flow, entries, inputs)
-    elif req.capability == CLIP_CAPABILITY:
-        _size_clip(req, flow, entries)
+    _preflight_sizes(req, flow, entries, inputs)
     planned = [comfyclient.values(flow, entry) for entry in entries]
     for entry_values in planned:
         _check_clip_size(req.capability, inputs, entry_values)
