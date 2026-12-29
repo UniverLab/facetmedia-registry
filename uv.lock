@@ -129,7 +129,7 @@ wheels = [
 [[package]]
 name = "facetmedia"
 version = "0.1.0b8"
-source = { git = "https://github.com/UniverLab/facetmedia?branch=main#e11c81738b5ae8202b5b2783d72eb5df7ec5f345" }
+source = { git = "https://github.com/UniverLab/facetmedia?branch=main#2ca5cd91258fc19c2db3c8485da51b989943e065" }
 dependencies = [
     { name = "packaging" },
     { name = "pynacl" },

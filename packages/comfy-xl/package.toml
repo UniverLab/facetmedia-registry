@@ -19,6 +19,7 @@ repo = "https://github.com/comfyanonymous/ComfyUI.git"
 rev = "3c1b7a17fdf239d35ce98cc777756f572d089795"
 requirements = "requirements.txt"
 launch = ["python", "main.py", "--listen", "127.0.0.1", "--port", "{{port}}", "--disable-pinned-memory"]
+wsl_launch_extra = ["--reserve-vram", "2"]
 health_url = "http://127.0.0.1:{{port}}/system_stats"
 
 [transport]

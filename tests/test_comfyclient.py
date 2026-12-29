@@ -626,3 +626,139 @@ def test_doctor_server_reports_the_probe(monkeypatch: pytest.MonkeyPatch) -> Non
         "detail": f"{BASE}/system_stats answers",
         "fix": "",
     }
+
+
+@pytest.fixture(autouse=True)
+def _amd_wsl2_guard_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Existing history tests run off WSL2 (this machine may be WSL2); guard tests switch it on."""
+    monkeypatch.setattr(comfyclient, "_is_wsl2", lambda: False)
+
+
+class _FakeSock:
+    def close(self) -> None:
+        pass
+
+
+class _EventStream:
+    """The websocket of a job: each ``(at_s, message)`` is delivered once the clock reaches it."""
+
+    def __init__(self, clock: _FakeClock, events: list[tuple[float, dict[str, object]]]) -> None:
+        self._clock = clock
+        self._events = sorted(events, key=lambda event: event[0])
+
+    def recv(self, ws: object, timeout: float) -> str | None:
+        if self._events and self._events[0][0] <= self._clock.now:
+            return json.dumps(self._events.pop(0)[1])
+        return None
+
+
+def _event(kind: str) -> dict[str, object]:
+    return {"type": kind, "data": {"prompt_id": PROMPT_ID, "value": 1, "max": 20}}
+
+
+def _job(
+    monkeypatch: pytest.MonkeyPatch,
+    clock: _FakeClock,
+    events: list[tuple[float, dict[str, object]]],
+    done_at: float,
+    amd: bool = True,
+) -> None:
+    """An AMD-under-WSL2 server (or not) whose job completes at ``done_at`` on the fake clock."""
+    stream = _EventStream(clock, events)
+
+    def fake_open(url: str, payload: object = None, timeout: float = 30.0) -> _JsonResponse:
+        if clock.now < done_at:
+            return _JsonResponse({})
+        entry = {"status": {"completed": True, "status_str": "success"}, "outputs": {}}
+        return _JsonResponse({PROMPT_ID: entry})
+
+    monkeypatch.setattr(comfyclient, "_is_amd_wsl2", lambda: amd)
+    monkeypatch.setattr(comfyclient, "_ws_connect", lambda url: comfyclient._Ws(_FakeSock()))
+    monkeypatch.setattr(comfyclient, "_ws_recv_text", stream.recv)
+    monkeypatch.setattr(comfyclient, "open_url", fake_open)
+    monkeypatch.setattr(comfyclient.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(comfyclient.time, "sleep", clock.sleep)
+    monkeypatch.setenv("FACET_SERVER_URL", BASE)
+
+
+def test_a_job_silent_for_300_seconds_after_progress_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    _job(monkeypatch, clock, [(0.0, _event("progress"))], done_at=5000.0)
+    with pytest.raises(RuntimeError, match="stopped advancing after 300 s") as error:
+        comfyclient.history(PROMPT_ID, timeout_s=2000.0)
+    assert clock.now == pytest.approx(300.0, abs=comfyclient.HISTORY_POLL_S)
+    assert "smaller size or fewer frames" in str(error.value)
+    assert "close other programs that use the card" in str(error.value)
+    assert "On AMD under WSL2 a full card can hang the process" in str(error.value)
+    assert "stop the hung ComfyUI server process" in str(error.value)
+
+
+def test_a_job_silent_for_600_seconds_while_loading_then_progressing_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    _job(monkeypatch, clock, [(600.0, _event("progress"))], done_at=700.0)
+    answer = comfyclient.history(PROMPT_ID, timeout_s=2000.0)
+    assert answer["status"]["status_str"] == "success"
+
+
+def test_a_job_that_sends_an_event_every_299_seconds_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    events = [(299.0 * step, _event("progress")) for step in range(6)]
+    _job(monkeypatch, clock, events, done_at=1600.0)
+    answer = comfyclient.history(PROMPT_ID, timeout_s=2000.0)
+    assert answer["status"]["status_str"] == "success"
+
+
+def test_an_event_for_another_prompt_does_not_reset_the_silence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    other = {"type": "progress", "data": {"prompt_id": "someone-else", "value": 1, "max": 2}}
+    _job(monkeypatch, clock, [(0.0, _event("progress")), (200.0, other)], done_at=5000.0)
+    with pytest.raises(RuntimeError, match="stopped advancing after 300 s"):
+        comfyclient.history(PROMPT_ID, timeout_s=2000.0)
+
+
+def test_off_amd_wsl2_a_silent_job_only_hits_the_total_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    _job(monkeypatch, clock, [(0.0, _event("progress"))], done_at=5000.0, amd=False)
+    with pytest.raises(RuntimeError, match="did not finish within 900 s") as error:
+        comfyclient.history(PROMPT_ID)
+    assert "stopped advancing" not in str(error.value)
+    assert clock.now == pytest.approx(900.0, abs=comfyclient.HISTORY_POLL_S)
+
+
+def test_is_amd_wsl2_reads_the_card_name_under_wsl2(monkeypatch: pytest.MonkeyPatch) -> None:
+    stats = {"devices": [{"name": "AMD Radeon RX 7900 XTX [native]", "type": "cuda"}]}
+    monkeypatch.setattr(comfyclient, "_is_wsl2", lambda: True)
+    monkeypatch.setattr(comfyclient, "get_json", lambda path, timeout=30.0: stats)
+    assert comfyclient._is_amd_wsl2() is True
+    monkeypatch.setattr(comfyclient, "get_json", lambda path, timeout=30.0: {"devices": []})
+    assert comfyclient._is_amd_wsl2() is False
+
+
+def test_is_amd_wsl2_is_false_off_wsl2_without_asking_the_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def must_not_ask(path: str, timeout: float = 30.0) -> object:
+        raise AssertionError("the server must not be asked off WSL2")
+
+    monkeypatch.setattr(comfyclient, "_is_wsl2", lambda: False)
+    monkeypatch.setattr(comfyclient, "get_json", must_not_ask)
+    assert comfyclient._is_amd_wsl2() is False
+
+
+def test_take_frame_reads_one_whole_server_frame() -> None:
+    buffer = bytearray(b"\x81\x05hello\x81\x03ab")
+    assert comfyclient._take_frame(buffer) == (1, b"hello")
+    assert comfyclient._take_frame(buffer) is None
+    assert comfyclient._take_frame(bytearray(b"\x81\x05hel")) is None
+    long_frame = bytearray(b"\x81\x7e" + (200).to_bytes(2, "big") + b"x" * 200)
+    assert comfyclient._take_frame(long_frame) == (1, b"x" * 200)

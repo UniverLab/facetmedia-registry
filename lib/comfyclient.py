@@ -12,16 +12,20 @@ Requires: imageio-ffmpeg
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
+import platform
 import re
+import socket
 import subprocess
 import time
 import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -273,17 +277,265 @@ def submit(graph: dict[str, Any]) -> str:
 def history(prompt_id: str, timeout_s: float = HISTORY_TIMEOUT_S) -> dict[str, Any]:
     """Poll /history until the job is complete, as the lab's script does.
 
-    The deadline is ``timeout_s`` seconds of total wait from this call.
+    The deadline is ``timeout_s`` seconds of total wait from this call. On AMD
+    under WSL2 a websocket also ends a job that stops advancing (see
+    ``_StallWatch``); everywhere else the wait is the total deadline alone.
     """
     path = f"/history/{urllib.parse.quote(prompt_id)}"
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        answer = get_json(path)
-        entry = answer.get(prompt_id) if isinstance(answer, dict) else None
-        if isinstance(entry, dict) and entry.get("status", {}).get("completed") is not None:
-            return entry
-        time.sleep(HISTORY_POLL_S)
+    watch = _stall_watch(prompt_id)
+    try:
+        while time.monotonic() < deadline:
+            answer = get_json(path)
+            entry = answer.get(prompt_id) if isinstance(answer, dict) else None
+            if isinstance(entry, dict) and entry.get("status", {}).get("completed") is not None:
+                return entry
+            if watch is not None:
+                watch.poll(time.monotonic())
+            time.sleep(HISTORY_POLL_S)
+    finally:
+        if watch is not None:
+            watch.close()
     raise RuntimeError(f"{prompt_id}: ComfyUI did not finish within {timeout_s:.0f} s")
+
+
+#: Silence a job may keep before it counts as stopped. Loading a model is
+#: silent until the first sampling step, and a slow WSL disk can take minutes.
+STALL_BEFORE_PROGRESS_S = 900.0
+STALL_AFTER_PROGRESS_S = 300.0
+#: How long one drain of the websocket waits for the next frame.
+WS_DRAIN_S = 0.05
+WS_RECV_BYTES = 65536
+#: Frame layout: two header bytes, then a 16- or 64-bit length when the short length says so.
+WS_HEAD_BYTES = 2
+WS_LEN_MASK = 0x7F
+WS_LEN_SHORT_MAX = 125
+WS_LEN_16 = 126
+WS_LEN_64 = 127
+WS_MASK_BYTES = 4
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+WS_TEXT = 0x1
+WS_CLOSE = 0x8
+WS_PING = 0x9
+WS_PONG = 0xA
+#: The ComfyUI events that show a job moving; ``progress`` also ends the loading wait.
+ADVANCING_EVENTS = frozenset({"progress", "executing", "executed"})
+#: A system-stats device name or type that marks an AMD card.
+AMD_DEVICE_MARKERS = ("amd", "radeon", "gfx")
+STALL_TEMPLATE = (
+    "{prompt_id}: the job stopped advancing after {seconds:.0f} s with no progress from "
+    "ComfyUI. On AMD under WSL2 a full card can hang the process instead of raising a memory "
+    "error. Try a smaller size or fewer frames, close other programs that use the card, then "
+    "stop the hung ComfyUI server process before trying again."
+)
+
+
+class _Ws:
+    """A connected websocket: its socket and the bytes not yet read as frames."""
+
+    def __init__(self, sock: socket.socket, buffer: bytes = b"") -> None:
+        self.sock = sock
+        self.buffer = bytearray(buffer)
+
+
+def _take_frame(buffer: bytearray) -> tuple[int, bytes] | None:
+    """Remove one whole server frame from ``buffer`` and return its opcode and payload."""
+    if len(buffer) < WS_HEAD_BYTES:
+        return None
+    opcode = buffer[0] & 0x0F
+    length = buffer[1] & WS_LEN_MASK
+    offset = WS_HEAD_BYTES
+    if length in (WS_LEN_16, WS_LEN_64):
+        size = 2 if length == WS_LEN_16 else 8
+        offset = WS_HEAD_BYTES + size
+        if len(buffer) < offset:
+            return None
+        length = int.from_bytes(buffer[WS_HEAD_BYTES:offset], "big")
+    if len(buffer) < offset + length:
+        return None
+    payload = bytes(buffer[offset : offset + length])
+    del buffer[: offset + length]
+    return opcode, payload
+
+
+def _masked_frame(opcode: int, payload: bytes) -> bytes:
+    """A client frame: FIN set, the payload masked as RFC 6455 requires."""
+    mask = os.urandom(WS_MASK_BYTES)
+    size = len(payload)
+    if size <= WS_LEN_SHORT_MAX:
+        head = bytes([0x80 | opcode, 0x80 | size])
+    else:
+        head = bytes([0x80 | opcode, 0x80 | WS_LEN_16]) + size.to_bytes(2, "big")
+    return (
+        head
+        + mask
+        + bytes(byte ^ mask[index % WS_MASK_BYTES] for index, byte in enumerate(payload))
+    )
+
+
+def _read_head(sock: socket.socket) -> tuple[bytes, bytes]:
+    """The HTTP response head and whatever followed it in the same reads."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(WS_RECV_BYTES)
+        if not chunk:
+            raise ConnectionError("ComfyUI closed the websocket handshake")
+        data += chunk
+    head, _, rest = data.partition(b"\r\n\r\n")
+    return head, rest
+
+
+def _handshake(sock: socket.socket, url: str, key: str) -> bytes:
+    """Send the upgrade request and check the 101 answer; returns the bytes read past it."""
+    parts = urllib.parse.urlsplit(url)
+    target = parts.path + (f"?{parts.query}" if parts.query else "")
+    sock.sendall(
+        (
+            f"GET {target} HTTP/1.1\r\nHost: {parts.netloc}\r\nUpgrade: websocket\r\n"
+            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        ).encode()
+    )
+    head, rest = _read_head(sock)
+    digest = hashlib.sha1((key + WS_GUID).encode(), usedforsecurity=False).digest()
+    accept = base64.b64encode(digest).decode()
+    lines = head.decode("latin-1").split("\r\n")
+    if " 101 " not in lines[0] or f"Sec-WebSocket-Accept: {accept}" not in lines:
+        raise ConnectionError(f"{url}: ComfyUI refused the websocket: {lines[0]}")
+    return rest
+
+
+def _ws_connect(url: str) -> _Ws:
+    """Open a ``ws://`` URL with the stdlib: the RFC 6455 handshake, nothing else."""
+    parts = urllib.parse.urlsplit(url)
+    sock = socket.create_connection(
+        (parts.hostname or "127.0.0.1", parts.port or 80), timeout=HEALTH_TIMEOUT_S
+    )
+    key = base64.b64encode(os.urandom(16)).decode()
+    try:
+        rest = _handshake(sock, url, key)
+    except OSError:
+        sock.close()
+        raise
+    return _Ws(sock, rest)
+
+
+def _ws_recv_text(ws: _Ws, timeout: float) -> str | None:
+    """The next text message, or ``None`` when none arrives within ``timeout``.
+
+    Binary frames (ComfyUI's previews) are read and dropped; a ping is answered.
+    """
+    ws.sock.settimeout(timeout)
+    while True:
+        frame = _take_frame(ws.buffer)
+        if frame is None:
+            try:
+                chunk = ws.sock.recv(WS_RECV_BYTES)
+            except TimeoutError:
+                return None
+            if not chunk:
+                raise ConnectionError("ComfyUI closed the websocket")
+            ws.buffer.extend(chunk)
+            continue
+        opcode, payload = frame
+        if opcode == WS_TEXT:
+            return payload.decode("utf-8", "replace")
+        if opcode == WS_CLOSE:
+            raise ConnectionError("ComfyUI closed the websocket")
+        if opcode == WS_PING:
+            ws.sock.sendall(_masked_frame(WS_PONG, payload))
+
+
+def _ws_url() -> str:
+    """The websocket of the server facet talks to, under this run's client id."""
+    return f"ws://{urllib.parse.urlsplit(server_url()).netloc}/ws?clientId={uuid.uuid4()}"
+
+
+class _StallWatch:
+    """Ends a job that stops advancing: silence on its websocket past the limit.
+
+    A ``progress``, ``executing`` or ``executed`` event for the job resets the
+    silence. The limit is ``STALL_BEFORE_PROGRESS_S`` until the first
+    ``progress`` event, then ``STALL_AFTER_PROGRESS_S``. A closed websocket
+    turns the watch off: the total deadline still holds.
+    """
+
+    def __init__(self, ws: _Ws, prompt_id: str, now: float) -> None:
+        self._ws = ws
+        self._prompt_id = prompt_id
+        self._last = now
+        self._progressed = False
+        self._lost = False
+
+    def poll(self, now: float) -> None:
+        """Read what ComfyUI sent since the last poll; raise once the job is silent too long."""
+        self._drain(now)
+        limit = STALL_AFTER_PROGRESS_S if self._progressed else STALL_BEFORE_PROGRESS_S
+        silent = now - self._last
+        if not self._lost and silent >= limit:
+            raise RuntimeError(STALL_TEMPLATE.format(prompt_id=self._prompt_id, seconds=silent))
+
+    def close(self) -> None:
+        self._ws.sock.close()
+
+    def _drain(self, now: float) -> None:
+        if self._lost:
+            return
+        try:
+            while (text := _ws_recv_text(self._ws, WS_DRAIN_S)) is not None:
+                self._note(text, now)
+        except OSError:
+            self._lost = True
+
+    def _note(self, text: str, now: float) -> None:
+        try:
+            message = json.loads(text)
+        except ValueError:
+            return
+        data = message.get("data") if isinstance(message, dict) else None
+        if not isinstance(data, dict) or data.get("prompt_id") != self._prompt_id:
+            return
+        kind = message.get("type")
+        if kind not in ADVANCING_EVENTS:
+            return
+        self._last = now
+        self._progressed = self._progressed or kind == "progress"
+
+
+def _is_wsl2() -> bool:
+    """True under WSL2: the kernel release says so, or WSL sets its variables."""
+    if "microsoft" in platform.release().lower():
+        return True
+    return bool(os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP"))
+
+
+def _is_amd_device(device: Any) -> bool:
+    if not isinstance(device, dict):
+        return False
+    text = f"{device.get('name', '')} {device.get('type', '')}".lower()
+    return any(marker in text for marker in AMD_DEVICE_MARKERS)
+
+
+def _is_amd_wsl2() -> bool:
+    """True on an AMD card under WSL2, read from ComfyUI's system stats; any failure is False."""
+    if not _is_wsl2():
+        return False
+    try:
+        stats = get_json("/system_stats", HEALTH_TIMEOUT_S)
+    except (OSError, ValueError):
+        return False
+    devices = stats.get("devices") if isinstance(stats, dict) else None
+    return isinstance(devices, list) and any(_is_amd_device(device) for device in devices)
+
+
+def _stall_watch(prompt_id: str) -> _StallWatch | None:
+    """A stall watch for the job on AMD under WSL2; ``None`` everywhere else."""
+    if not _is_amd_wsl2():
+        return None
+    try:
+        ws = _ws_connect(_ws_url())
+    except OSError:
+        return None
+    return _StallWatch(ws, prompt_id, time.monotonic())
 
 
 def error_detail(status: dict[str, Any]) -> Any:

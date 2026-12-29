@@ -1046,6 +1046,7 @@ def test_the_package_runs_on_amd_as_experimental_with_a_rocm_lock() -> None:
         "lock": "rocm.lock",
         "index_url": "https://download.pytorch.org/whl/rocm7.2",
     }
+    assert MANIFEST["engine"]["server"]["wsl_launch_extra"] == ["--reserve-vram", "2"]
 
 
 def test_the_seedvr2_license_row_is_apache_2() -> None:

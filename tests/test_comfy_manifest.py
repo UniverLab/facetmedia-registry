@@ -410,6 +410,7 @@ def test_the_package_runs_on_nvidia_and_amd_with_a_rocm_lock() -> None:
         "lock": "rocm.lock",
         "index_url": "https://download.pytorch.org/whl/rocm7.2",
     }
+    assert MANIFEST["engine"]["server"]["wsl_launch_extra"] == ["--reserve-vram", "2"]
 
 
 MEASURED_DURATIONS = (
