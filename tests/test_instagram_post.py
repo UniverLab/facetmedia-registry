@@ -40,6 +40,7 @@ MEDIA_PATH = f"/v27.0/{MEDIA}"
 ENV_NAMES = {
     "access-token": "FACET_SECRET_ACCESS_TOKEN",
     "token-expires-at": "FACET_SECRET_TOKEN_EXPIRES_AT",
+    "signin-method": "FACET_SECRET_SIGNIN_METHOD",
     "storage-endpoint": "FACET_SECRET_STORAGE_ENDPOINT",
     "storage-bucket": "FACET_SECRET_STORAGE_BUCKET",
     "storage-region": "FACET_SECRET_STORAGE_REGION",
@@ -192,7 +193,9 @@ def _route_publish(graph: FakeGraph, account_type: str = "BUSINESS") -> None:
 
 
 def _token(env: pytest.MonkeyPatch) -> None:
+    """A stored old-method token: its sign-in stored an expiry, so media stages in the bucket."""
     env.setenv(ENV_NAMES["access-token"], FAKE_TOKEN)
+    env.setenv(ENV_NAMES["token-expires-at"], "2027-01-01T00:00:00Z")
 
 
 def _image(tmp_path: Path, size: tuple[int, int] = (800, 1000)) -> Path:
@@ -724,8 +727,9 @@ def test_an_interruption_during_the_polls_deletes_every_staged_object(
 
 
 def test_the_dry_run_of_a_reel_and_a_carousel_names_the_shape_and_sends_nothing(
-    tmp_path: Path, graph: FakeGraph, bucket: FakeS3
+    tmp_path: Path, env: Any, graph: FakeGraph, bucket: FakeS3
 ) -> None:
+    _token(env)
     reel = POST.dry_run_answer(
         Request({"caption": "c", "media": [{"path": _video(tmp_path)}]}, tmp_path)
     )["posts"][0]
@@ -737,3 +741,17 @@ def test_the_dry_run_of_a_reel_and_a_carousel_names_the_shape_and_sends_nothing(
     assert "3 objects will be staged" in " ".join(carousel["warnings"])
     assert graph.requests == []
     assert bucket.requests == []
+
+
+def test_a_unified_video_dry_run_stages_nothing_and_asks_for_no_storage(
+    tmp_path: Path, env: Any, graph: FakeGraph
+) -> None:
+    env.setenv(ENV_NAMES["access-token"], FAKE_TOKEN)
+    env.setenv(ENV_NAMES["signin-method"], "unified")
+    reel = POST.dry_run_answer(
+        Request({"caption": "c", "media": [{"path": _video(tmp_path)}]}, tmp_path)
+    )["posts"][0]
+    assert POST.REEL_WARNING in reel["warnings"]
+    assert not any("staged" in warning for warning in reel["warnings"])
+    assert not any("storage" in warning for warning in reel["warnings"])
+    assert graph.requests == []

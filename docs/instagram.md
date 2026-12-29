@@ -1,6 +1,6 @@
 # instagram
 
-The `instagram` package publishes an image, a reel or a carousel to an Instagram professional account through the Instagram API with Unified Login. It is experimental: the commands and the receipt may change before a stable release.
+The `instagram` package publishes an image, a reel, a story or a carousel to an Instagram professional account through the Instagram API with Unified Login. It is experimental: the commands and the receipt may change before a stable release.
 
 Before a post goes out, facet shows it and asks for an explicit OK. After the send, facet reads the post back through its permalink.
 
@@ -10,7 +10,7 @@ Before a post goes out, facet shows it and asks for an explicit OK. After the se
 - A Meta app of type **Business**, with the **Instagram** product added. In its **API setup with Unified login** (Configuración de la API con inicio de sesión unificado) section, the account must be added to the app.
 - The permissions `instagram_basic` and `instagram_content_publish` on the app.
 - For an account you own, Standard Access is enough. App Review is not needed.
-- A private S3-compatible bucket for staging the media (see [Storage](#storage)).
+- A private S3-compatible bucket for staging images and old-method media (see [Storage](#storage)). A video-only piece on a Unified Login account needs none.
 
 ## Sign-in
 
@@ -55,7 +55,9 @@ As an alternative, generate the token by hand under **Instagram** > **API setup 
 
 ## Storage
 
-Instagram does not accept uploaded files. It reads each image or video from a URL, so the media must sit in a bucket that Instagram can reach for a short time. Any S3-compatible storage works. The example below uses Cloudflare R2.
+Instagram does not accept uploaded files for images, and an account connected with the old method has its video read from a URL as well. For those, the media must sit in a bucket that Instagram can reach for a short time. Any S3-compatible storage works. The example below uses Cloudflare R2.
+
+A video on an account connected with Unified Login needs no bucket: facet uploads a reel, a story or a carousel's video straight from disk. So a person who publishes only video needs none of the `storage-*` secrets; they are required for images and for accounts connected with the old method.
 
 1. Create a **private** bucket. Do not enable public access, and do not add any public rule.
 2. Create an API token limited to read, write and delete on that one bucket. In R2 this is **Manage API tokens**, with the permission set to **Object Read & Write** scoped to the bucket. Copy the access key ID and the secret access key; the secret is shown once.
@@ -73,17 +75,20 @@ The bucket stays private. For each object, facet hands Instagram a signed addres
 
 As a safety net, add a bucket lifecycle rule that expires objects under the `facet/` prefix after 1 day. Then an object that facet could not delete is removed anyway.
 
+**AWS S3** works the same way with the same five secrets. Set `storage-endpoint` to `https://s3.<region>.amazonaws.com`, `storage-region` to the bucket's own region (for example `eu-west-1`), and use the access key and secret key of an IAM user that can read, write and delete on that one bucket. Any other S3-compatible storage works the same way: its HTTPS API address, its region, and a key pair limited to the one bucket.
+
 If facet cannot delete a staged object, the run's receipt carries a warning that names the object, such as `could not delete facet/<name>: the object remains in the bucket`. The object is still in your bucket and you can delete it by hand, or let the 1-day rule remove it. Its address stops working after the hour, and the post does not depend on it.
 
-## Posting an image, a reel or a carousel
+## Posting an image, a reel, a story or a carousel
 
-`instagram.post` takes two inputs: a `caption` and a `media` array. The media decides the shape:
+`instagram.post` takes a `caption`, a `media` array and an optional `story` flag. The media decides the shape:
 
 | Shape | Media | Notes |
 | --- | --- | --- |
 | Image post | One image | Needs `alt` text, at most 1000 characters. |
 | Reel | One `.mp4` or `.mov` video | The `alt` is not sent. |
 | Carousel | Two to twenty items, images or videos in any mix | Published in the order given. The same file may appear more than once. |
+| Story | One `.mp4` or `.mov` video, with `story = true` | Needs an account connected with Unified Login. The `caption` is not sent: Instagram shows a story without one. |
 
 The `caption` is at most 2200 characters and at most 30 hashtags. Each `path` in `media` is resolved relative to the piece.
 
@@ -96,6 +101,7 @@ The `caption` is at most 2200 characters and at most 30 hashtags. Each `path` in
 ### Video rules
 
 - A video must be MP4 or MOV, at most 300 MB.
+- On an account connected with Unified Login, a reel, a story or a carousel's video is uploaded from disk. An interrupted upload resumes from the byte Instagram confirmed, up to three times, and the progress is printed to the terminal.
 - Instagram checks the codec, the duration and the frame rate. If one does not fit, Instagram's own message is shown in the run's output.
 
 ### Preview and OK
@@ -113,7 +119,7 @@ facet run instagram.post
 A real run shows the same preview and asks for your explicit OK. After the OK, facet:
 
 1. reads the account and its publishing limit from Instagram,
-2. stages each file in the private bucket,
+2. stages each image (and each old-method video) in the private bucket and uploads each Unified Login video from disk,
 3. waits until Meta has processed every container (a carousel's items first, in order, then the carousel itself),
 4. deletes the staged objects,
 5. publishes, and reads the post back through its permalink.
@@ -141,5 +147,5 @@ facet doctor instagram
 facet doctor instagram --full
 ```
 
-- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored. A unified token with no expiry passes `token-expires-at` as "the token does not expire". It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
+- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored. On an account connected with Unified Login the five `storage-*` checks pass when they are unset, because a video-only piece needs none; they say the secrets are needed for images and old-method accounts. A unified token with no expiry passes `token-expires-at` as "the token does not expire". It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
 - The full check also reads the account: through the assigned accounts for a unified connection (passing when at least one account is assigned), and through the account read, passing only for a business or creator account, for an old-method connection.

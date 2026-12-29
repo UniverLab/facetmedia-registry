@@ -1,6 +1,6 @@
 [project]
 name = "facet-instagram"
-version = "0.3.0"
+version = "0.4.0"
 description = "Publish to an Instagram professional account through the Instagram API with Unified Login."
 readme = "README.md"
 license = "MIT"
