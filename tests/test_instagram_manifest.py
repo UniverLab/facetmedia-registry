@@ -13,7 +13,7 @@ INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 
 def test_the_package_is_experimental_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "instagram"
-    assert MANIFEST["version"] == "0.5.0"
+    assert MANIFEST["version"] == "0.6.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["facet"] == "publish"
     assert MANIFEST["experimental"] is True
@@ -73,9 +73,25 @@ def test_the_storage_secrets_name_r2_and_bucket_only_keys() -> None:
         assert "Cloudflare R2" in secrets[name]["obtain"]
         assert "read, write and delete" in secrets[name]["obtain"]
         assert "that one bucket" in secrets[name]["obtain"]
-    for name in ("storage-endpoint", "storage-bucket", "storage-region"):
-        assert secrets[name]["required"] is True
+    for name in (
+        "storage-endpoint",
+        "storage-bucket",
+        "storage-region",
+        "storage-access-key",
+        "storage-secret-key",
+    ):
+        assert secrets[name]["required"] is False
+    for name in (
+        "storage-endpoint",
+        "storage-bucket",
+        "storage-region",
+        "storage-access-key",
+        "storage-secret-key",
+    ):
+        assert "images and old-method" in secrets[name]["description"]
     assert secrets["storage-endpoint"]["obtain"].startswith("Cloudflare R2")
+    assert "https://s3.<region>.amazonaws.com" in secrets["storage-endpoint"]["obtain"]
+    assert "Any S3-compatible storage works" in secrets["storage-endpoint"]["obtain"]
     assert set(secrets) >= {"storage-access-key", "storage-secret-key"}
 
 
@@ -104,3 +120,10 @@ def test_the_pyproject_pins_pillow_and_is_locked() -> None:
     assert pyproject["project"]["dependencies"] == ["pillow==13.0.0"]
     assert pyproject["tool"]["uv"]["package"] is False
     assert (PACKAGE / "uv.lock").is_file()
+
+
+def test_the_story_input_is_an_optional_boolean_that_needs_unified_login() -> None:
+    story = MANIFEST["capabilities"]["post"]["inputs"]["story"]
+    assert story["type"] == "boolean"
+    assert story["required"] is False
+    assert "Unified Login" in story["description"]
