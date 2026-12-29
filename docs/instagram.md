@@ -141,5 +141,5 @@ facet doctor instagram
 facet doctor instagram --full
 ```
 
-- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored, and that the token lasts more than 10 days. A missing secret fails with the `facet secret set instagram <name>` command that stores it.
+- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored, and that the token lasts more than 10 days. It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored because renewal does not need it, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
 - The full check also reads the account and passes only for a business or creator account.
