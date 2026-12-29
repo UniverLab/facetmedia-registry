@@ -346,16 +346,26 @@ def test_the_package_is_the_image_facet_with_still_edit_clip_and_restore() -> No
 
 def test_the_server_is_the_pinned_comfyui_shared_with_comfy() -> None:
     # comfy moved to ComfyUI v0.48.0 for FLUX 3; comfy-xl keeps its own pin.
+    # comfy alone adds --disable-smart-memory to its WSL2 launch; comfy-xl keeps its own list.
     xl_engine = {
         **MANIFEST["engine"],
-        "server": {k: v for k, v in MANIFEST["engine"]["server"].items() if k != "rev"},
+        "server": {
+            k: v
+            for k, v in MANIFEST["engine"]["server"].items()
+            if k not in ("rev", "wsl_launch_extra")
+        },
     }
     comfy_engine = {
         **COMFY_MANIFEST["engine"],
-        "server": {k: v for k, v in COMFY_MANIFEST["engine"]["server"].items() if k != "rev"},
+        "server": {
+            k: v
+            for k, v in COMFY_MANIFEST["engine"]["server"].items()
+            if k not in ("rev", "wsl_launch_extra")
+        },
     }
     assert xl_engine == comfy_engine
     server = MANIFEST["engine"]["server"]
+    assert server["wsl_launch_extra"] == ["--reserve-vram", "2"]
     assert server["repo"] == "https://github.com/comfyanonymous/ComfyUI.git"
     assert server["rev"] == "3c1b7a17fdf239d35ce98cc777756f572d089795"
     assert server["launch"][:2] == ["python", "main.py"]

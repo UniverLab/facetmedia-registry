@@ -415,27 +415,71 @@ def _size_edit(
         entry["width"], entry["height"] = w, h
 
 
-def _tile_graph(
-    graph: dict[str, Any], inputs: dict[str, Any], video: bool, entry_values: dict[str, Any]
-) -> tuple[dict[str, Any], bool]:
-    """The graph to submit: tiled above 1280x1280 on AMD under WSL2.
+def _entry_size(entry_values: dict[str, Any]) -> tuple[int, int]:
+    return int(entry_values.get("width", 0)), int(entry_values.get("height", 0))
 
-    Package image flows only: a clip and a person's own ``flow`` are
-    never rewritten. Prints one line to stderr when tiling applies.
+
+def _clip_frames(entry_values: dict[str, Any]) -> int:
+    return int(entry_values.get("length", DEFAULT_CLIP_LENGTH))
+
+
+def _check_clip_size(capability: str, inputs: dict[str, Any], entry_values: dict[str, Any]) -> None:
+    """Refuse a built-in clip above the tested maximum, before any server contact."""
+    if capability != CLIP_CAPABILITY or inputs.get("flow") is not None:
+        return
+    if not tile_decode.amd_wsl2():
+        return
+    width, height = _entry_size(entry_values)
+    frames = _clip_frames(entry_values)
+    if tile_decode.clip_over_limit(width, height, frames):
+        raise RuntimeError("runner_failed: " + tile_decode.clip_limit_msg(width, height, frames))
+
+
+def _tile_clip(
+    graph: dict[str, Any], entry_values: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    width, height = _entry_size(entry_values)
+    frames = _clip_frames(entry_values)
+    if not tile_decode.clip_applies(width, height, frames, tile_decode.amd_wsl2()):
+        return graph, tile_decode.record(False)
+    print(
+        f"decoding in tiles (AMD under WSL2, {width}x{height}, {frames} frames)",
+        file=sys.stderr,
+        flush=True,
+    )
+    temporal = tile_decode.clip_temporal_size(frames)
+    tiled = tile_decode.tiled_graph(
+        graph,
+        tile_decode.CLIP_TILE_SIZE,
+        tile_decode.CLIP_OVERLAP,
+        temporal,
+        tile_decode.CLIP_TEMPORAL_OVERLAP,
+    )
+    return tiled, tile_decode.record(True, temporal)
+
+
+def _tile_graph(
+    graph: dict[str, Any], inputs: dict[str, Any], capability: str, entry_values: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The graph to submit and its record fields: tiled on AMD under WSL2.
+
+    A person's own ``flow`` is never rewritten. A built clip tiles above
+    832x480 or 49 frames; a still or an edit tiles above 1280x1280.
+    Prints one line to stderr when tiling applies.
     """
-    width = int(entry_values.get("width", 0))
-    height = int(entry_values.get("height", 0))
-    if video or inputs.get("flow") is not None:
-        return graph, False
-    tiled = tile_decode.applies(width, height, tile_decode.amd_wsl2())
-    if not tiled:
-        return graph, False
+    if inputs.get("flow") is not None:
+        return graph, tile_decode.record(False)
+    if capability == CLIP_CAPABILITY:
+        return _tile_clip(graph, entry_values)
+    width, height = _entry_size(entry_values)
+    if not tile_decode.applies(width, height, tile_decode.amd_wsl2()):
+        return graph, tile_decode.record(False)
     print(
         f"decoding in tiles (AMD under WSL2, {width}x{height})",
         file=sys.stderr,
         flush=True,
     )
-    return tile_decode.tiled_graph(graph), True
+    return tile_decode.tiled_graph(graph), tile_decode.record(True)
 
 
 def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]) -> None:
@@ -467,6 +511,8 @@ def run(req: Request) -> dict[str, Any]:
     elif req.capability == CLIP_CAPABILITY:
         _size_clip(req, flow, entries)
     planned = [comfyclient.values(flow, entry) for entry in entries]
+    for entry_values in planned:
+        _check_clip_size(req.capability, inputs, entry_values)
     allowed = comfyclient.model_files(manifest)
     for entry_values in planned:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
@@ -482,15 +528,13 @@ def run(req: Request) -> dict[str, Any]:
         else:
             entry_values.update(uploads)
         graph = _slot_graph(flow["graph"], set(uploads))
-        graph, tiled = _tile_graph(graph, inputs, video, entry_values)
+        graph, tile_fields = _tile_graph(graph, inputs, req.capability, entry_values)
         graph = comfyclient.fill(graph, entry_values)
         found = comfyclient.images(comfyclient.history(comfyclient.submit(graph), timeout_s=wait))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
             asset = _asset({**entry_values, **meta}, path, license, video, draft)
-            if not video:
-                asset = {**asset, **tile_decode.record(tiled)}
-            assets.append(asset)
+            assets.append({**asset, **tile_fields})
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 
 
