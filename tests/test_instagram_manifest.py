@@ -13,11 +13,11 @@ INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 
 def test_the_package_is_experimental_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "instagram"
-    assert MANIFEST["version"] == "0.4.0"
+    assert MANIFEST["version"] == "0.5.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["facet"] == "publish"
     assert MANIFEST["experimental"] is True
-    assert MANIFEST["provider"] == "Meta Platforms · Instagram API with Instagram Login"
+    assert MANIFEST["provider"] == "Meta Platforms · Instagram API with Unified Login"
 
 
 def test_the_secrets_are_the_access_token_and_its_expiry() -> None:
@@ -25,7 +25,9 @@ def test_the_secrets_are_the_access_token_and_its_expiry() -> None:
     assert set(secrets) == {
         "client-id",
         "client-secret",
+        "config-id",
         "redirect-uri",
+        "signin-method",
         "access-token",
         "token-expires-at",
         "storage-endpoint",
@@ -37,24 +39,28 @@ def test_the_secrets_are_the_access_token_and_its_expiry() -> None:
     assert secrets["access-token"].get("produced_by") is None
     assert secrets["access-token"]["required"] is False
     assert secrets["token-expires-at"]["produced_by"] == "auth"
+    assert secrets["signin-method"]["produced_by"] == "auth"
     assert secrets["client-id"]["required"] is False
     assert secrets["client-secret"]["required"] is False
-    assert secrets["redirect-uri"]["required"] is False
+    assert secrets["config-id"]["required"] is False
+    assert secrets["redirect-uri"]["required"] is True
     for entry in secrets.values():
         assert entry["description"]
         assert entry["obtain"]
 
 
-def test_the_sign_in_secrets_name_the_business_login_settings() -> None:
+def test_the_sign_in_secrets_name_the_meta_app_and_the_configuration() -> None:
     secrets = {entry["name"]: entry for entry in MANIFEST["secrets"]}
-    assert "Instagram App ID" in secrets["client-id"]["obtain"]
-    assert "Instagram App Secret" in secrets["client-secret"]["obtain"]
+    assert "Meta App ID" in secrets["client-id"]["obtain"]
+    assert "Meta App Secret" in secrets["client-secret"]["obtain"]
     for name in ("client-id", "client-secret"):
-        assert "Business login settings" in secrets[name]["obtain"]
-        assert "not the Meta app's own" in secrets[name]["obtain"]
-    assert "http://127.0.0.1:8080/callback/" in secrets["redirect-uri"]["obtain"]
+        assert "Settings > Basic" in secrets[name]["obtain"]
+    assert "Create new configuration" in secrets["config-id"]["obtain"]
+    assert "not a secret" in secrets["config-id"]["description"]
+    assert "facet secret set instagram config-id" in secrets["config-id"]["obtain"]
+    assert "https" in secrets["redirect-uri"]["obtain"]
     assert "character for character" in secrets["redirect-uri"]["obtain"]
-    assert "Business login settings" in secrets["redirect-uri"]["obtain"]
+    assert "API setup with Unified login" in secrets["redirect-uri"]["obtain"]
     assert "facet secret set instagram redirect-uri" in secrets["redirect-uri"]["obtain"]
     assert "Generate access tokens" in secrets["access-token"]["obtain"]
 

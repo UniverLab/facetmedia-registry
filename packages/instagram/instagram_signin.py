@@ -1,52 +1,35 @@
-"""The instagram browser sign-in with the person's own Meta app.
+"""The instagram browser sign-in with the person's own Meta app through Unified Login.
 
-Stdlib only: the authorize address, the loopback listener the other
-packages use, the paste fallback for any other redirect URI, and the two
-exchanges that turn the code into the 60-day token facet stores. The
-loopback listener answers the browser with the same completed/denied page
-the other packages show. The code, the short-lived token and the app
-secret never reach an error text: every exchange failure is re-scrubbed
-over all three before it leaves.
+Stdlib only: the authorize address (Facebook Login for Business with an
+Instagram configuration), the paste of the address the browser ends on, the
+code exchange that turns the code into the system-user token, and the
+assigned-accounts read that confirms which Instagram account the login
+reaches. The sign-in is paste-only: the redirect URI is an https address the
+person owns, so no listener can bind it. The code, the token and the app
+secret never reach an error text: every exchange failure is re-scrubbed over
+all three before it leaves.
 
 Requires: stdlib
 """
 
 from __future__ import annotations
 
-import html
-import http.server
 import secrets
-import threading
-import time
 import urllib.parse
 from collections.abc import Callable
-from datetime import UTC, datetime
-
-try:
-    from facet_lib.oauth_page import render as _render_oauth_page
-except ImportError:  # pragma: no cover - standalone test fallback
-    try:
-        from lib.oauth_page import render as _render_oauth_page
-    except ImportError:
-
-        def _render_oauth_page(ok: bool, provider: str, detail: str = "") -> bytes:
-            msg = f"{provider} signed in; return to the terminal" if ok else f"{provider}: {detail}"
-            return f"<!doctype html><html><body><p>{html.escape(msg)}</p></body></html>".encode()
-
+from datetime import UTC, datetime, timedelta
 
 import instagram_client
 from instagram_client import InstagramError
 
-#: Where the browser sign-in starts.
-AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize"
-#: How long the loopback listener waits for the redirect before the paste fallback.
-SIGNIN_TIMEOUT_S = 300.0
-#: The hosts a redirect URI must name for the listener to bind it.
-LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
-#: The message a refused state carries, on the page and in the terminal.
+#: Where the browser sign-in starts: the Facebook dialog with an Instagram configuration.
+AUTHORIZE_URL = "https://www.facebook.com/dialog/oauth"
+#: The message a refused state carries, in the terminal.
 STATE_MESSAGE = "OAuth state mismatch"
 #: The message a denied grant ends with; nothing is stored then.
 DENIED_MESSAGE = "you denied the request: nothing was stored"
+#: The stored sign-in method a unified connection carries; old connections have none.
+SIGNIN_METHOD = "unified"
 
 
 class Clock:
@@ -56,35 +39,50 @@ class Clock:
         """The current UTC moment, for the stored expiry."""
         return datetime.now(UTC)
 
-    def monotonic(self) -> float:
-        """The steady clock the listener's deadline reads."""
-        return time.monotonic()
-
-    def sleep(self, seconds: float) -> None:
-        """Pause between listener polls."""
-        time.sleep(seconds)
-
 
 #: The real clock the sign-in uses unless a test injects one.
 SYSTEM_CLOCK = Clock()
 
 
-class _NoRedirectError(Exception):
-    """No redirect arrived before the deadline: the caller falls back to paste."""
+def authorize_url(client_id: str, config_id: str, redirect_uri: str, state: str) -> str:
+    """The browser address that starts the sign-in with the person's own app.
 
-
-def authorize_url(client_id: str, redirect_uri: str, state: str) -> str:
-    """The browser address that starts the sign-in with the person's own app."""
+    The eight parameters are the ones the real panel's login URL carries: the
+    Meta App ID, the configuration ID, the redirect URI, ``response_type=code``
+    with the default response type overridden, the popup display, the login
+    prompt, and facet's own state.
+    """
     query = urllib.parse.urlencode(
         {
             "client_id": client_id,
+            "config_id": config_id,
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": ",".join(instagram_client.SCOPES),
+            "override_default_response_type": "true",
+            "display": "popup",
+            "prompt": "login",
             "state": state,
         }
     )
     return f"{AUTHORIZE_URL}?{query}"
+
+
+def parse_login_url(url: str) -> tuple[str, str, str]:
+    """The ``(client_id, config_id, redirect_uri)`` triple a pasted panel login URL carries.
+
+    The person pastes the panel's whole login URL once instead of typing the
+    three values separately. A ``state`` the URL carries is ignored: facet
+    generates and verifies its own when the address comes back.
+    """
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(url.strip()).query)
+    values = {
+        name: query.get(name, [""])[0].strip()
+        for name in ("client_id", "config_id", "redirect_uri")
+    }
+    missing = [name.replace("_", "-") for name, value in values.items() if not value]
+    if missing:
+        raise ValueError(f"the pasted login URL names no {' or '.join(missing)}")
+    return (values["client_id"], values["config_id"], values["redirect_uri"])
 
 
 def _code_from_query(query: dict[str, list[str]], state: str) -> str:
@@ -110,107 +108,82 @@ def parse_redirect(address: str, state: str) -> str:
     return _code_from_query(query, state)
 
 
-def _is_loopback(redirect_uri: str) -> bool:
-    """Whether the listener can bind the redirect URI: http to this machine."""
-    try:
-        parsed = urllib.parse.urlparse(redirect_uri)
-    except ValueError:
-        return False
-    return parsed.scheme == "http" and parsed.hostname in LOOPBACK_HOSTS
-
-
 def _print_address(address: str) -> None:
     """Show the sign-in address on the terminal, whole and copyable."""
     print(f"open this address and sign in:\n{address}")
 
 
-def _send_html(handler: http.server.BaseHTTPRequestHandler, status: int, body: bytes) -> None:
-    """Send an HTML response with Content-Type and Content-Length."""
-    handler.send_response(status)
-    handler.send_header("Content-Type", "text/html; charset=utf-8")
-    handler.send_header("Content-Length", str(len(body)))
-    handler.end_headers()
-    handler.wfile.write(body)
+def _redirect_is_https(redirect_uri: str) -> bool:
+    """Whether the redirect URI is an https address the person owns."""
+    try:
+        return urllib.parse.urlparse(redirect_uri).scheme == "https"
+    except ValueError:
+        return False
 
 
-def listen(
-    redirect_uri: str,
-    state: str,
-    clock: Clock = SYSTEM_CLOCK,
-    timeout_s: float = SIGNIN_TIMEOUT_S,
-) -> str:
-    """Wait on the loopback redirect URI for the code; refuse or time out loudly.
-
-    A refused grant or a mismatched state raises ``ValueError``; a bind
-    failure raises ``OSError`` and a silent browser raises ``_NoRedirectError``,
-    and both fall back to paste in :func:`authorize`.
-    """
-    parsed = urllib.parse.urlparse(redirect_uri)
-    expected_path = parsed.path.removesuffix("/")
-    code_holder: dict[str, str] = {}
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
-            req_url = urllib.parse.urlparse(self.path)
-            if req_url.path.removesuffix("/") != expected_path:
-                self.send_response(404)
-                self.end_headers()
-                return
-            query = urllib.parse.parse_qs(req_url.query)
-            try:
-                code_holder["code"] = _code_from_query(query, state)
-            except ValueError as exc:
-                code_holder["error"] = str(exc)
-                _send_html(self, 400, _render_oauth_page(False, "Instagram", str(exc)))
-            else:
-                _send_html(self, 200, _render_oauth_page(True, "Instagram"))
-
-        def log_message(self, *args: object) -> None:
-            return
-
-    server = http.server.HTTPServer((parsed.hostname or "127.0.0.1", parsed.port or 80), Handler)
-    thread = threading.Thread(target=server.handle_request, daemon=True)
-    thread.start()
-    deadline = clock.monotonic() + timeout_s
-    while "code" not in code_holder and "error" not in code_holder and clock.monotonic() < deadline:
-        clock.sleep(0.2)
-    server.server_close()
-    if code_holder.get("error"):
-        raise ValueError(code_holder["error"])
-    code = code_holder.get("code")
-    if not code:
-        raise _NoRedirectError("no redirect arrived before the sign-in timed out")
-    return code
+def _choose_account(accounts: list[dict[str, str]], read_paste: Callable[[str], str]) -> str:
+    """The username the person connects: the only one, or their pick, never the first by silence."""
+    if not accounts:
+        raise ValueError(
+            "Meta reports no Instagram account for this login: add the account to the app "
+            "(Instagram > API setup with Unified login), accept the invitation from the "
+            "Instagram account with the Instagram Tester role, then run facet auth login "
+            "instagram again"
+        )
+    if len(accounts) == 1:
+        return accounts[0]["username"]
+    names = [account["username"] for account in accounts]
+    listing = "\n".join(f"- @{name}" for name in names)
+    answer = (
+        read_paste(
+            "several Instagram accounts share this login; type the username to connect:\n"
+            f"{listing}\nusername:\n"
+        )
+        .strip()
+        .removeprefix("@")
+    )
+    if answer in names:
+        return answer
+    raise ValueError(f"no account named {answer}: choose one of {', '.join(names)}")
 
 
 def authorize(
     client_id: str,
     client_secret: str,
     redirect_uri: str,
+    config_id: str,
     announce: Callable[[str], None] = _print_address,
     read_paste: Callable[[str], str] = input,
     clock: Clock = SYSTEM_CLOCK,
-    timeout_s: float = SIGNIN_TIMEOUT_S,
 ) -> dict[str, str]:
-    """Run the browser sign-in and answer the secrets map facet stores."""
+    """Run the unified browser sign-in and answer the secrets map facet stores."""
+    if not _redirect_is_https(redirect_uri):
+        actual = redirect_uri or "nothing stored"
+        raise ValueError(
+            f"redirect-uri must be an https address you own, not {actual}: register it in the app "
+            "(Instagram > API setup with Unified login), store it with "
+            "facet secret set instagram redirect-uri, and run facet auth login instagram again"
+        )
     state = secrets.token_urlsafe(16)
-    announce(authorize_url(client_id, redirect_uri, state))
-    code: str | None = None
-    if _is_loopback(redirect_uri):
-        try:
-            code = listen(redirect_uri, state, clock, timeout_s)
-        except (OSError, _NoRedirectError):
-            code = None
-    if code is None:
-        address = read_paste("paste the full address the browser ended on:\n")
-        code = parse_redirect(address, state)
+    announce(authorize_url(client_id, config_id, redirect_uri, state))
+    address = read_paste("paste the full address the browser ended on:\n")
+    code = parse_redirect(address, state)
     known = (client_secret, code)
     try:
-        short_token = instagram_client.short_lived(client_id, client_secret, code, redirect_uri)
+        exchange = instagram_client.exchange_with_retry(
+            client_id, client_secret, code, redirect_uri
+        )
     except (InstagramError, ValueError, RuntimeError) as exc:
         raise ValueError(instagram_client.scrub_all(str(exc), known)) from exc
+    token = exchange.access_token
     try:
-        renewal = instagram_client.long_lived(client_secret, short_token, clock.now())
+        accounts = instagram_client.assigned_accounts(token)
     except (InstagramError, ValueError, RuntimeError) as exc:
-        raise ValueError(instagram_client.scrub_all(str(exc), (*known, short_token))) from exc
-    return {"access-token": renewal.access_token, "token-expires-at": renewal.expires_at}
+        raise ValueError(instagram_client.scrub_all(str(exc), (*known, token))) from exc
+    # The pick is the person's confirmation of which account the login reaches.
+    _choose_account(accounts, read_paste)
+    stored = {"access-token": token, "signin-method": SIGNIN_METHOD}
+    if exchange.expires_in is not None:
+        expiry = clock.now() + timedelta(seconds=exchange.expires_in)
+        stored["token-expires-at"] = instagram_client.format_expiry(expiry)
+    return stored

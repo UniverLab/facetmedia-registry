@@ -19,7 +19,7 @@ FAKE_TOKEN = "IGQVJ-fake-access-token-0123456789"
 #: The fake renewed token Meta answers with; it is stored, never printed.
 RENEWED_TOKEN = "IGQVJ-fake-renewed-token-9876543210"
 #: The address line the test copy of the client rewrites to point at the fake.
-API_BASE_LINE = 'API_BASE = "https://graph.instagram.com"'
+API_BASE_LINE = 'API_BASE = "https://graph.facebook.com"'
 #: The fake staging bucket's five storage secrets; the endpoint is loopback http, never a real host.
 STORAGE_SECRETS = {
     "storage-endpoint": "http://127.0.0.1:9",

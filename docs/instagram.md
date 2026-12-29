@@ -1,57 +1,57 @@
 # instagram
 
-The `instagram` package publishes an image, a reel or a carousel to an Instagram professional account through the Instagram API with Instagram Login. It is experimental: the commands and the receipt may change before a stable release.
+The `instagram` package publishes an image, a reel or a carousel to an Instagram professional account through the Instagram API with Unified Login. It is experimental: the commands and the receipt may change before a stable release.
 
 Before a post goes out, facet shows it and asks for an explicit OK. After the send, facet reads the post back through its permalink.
 
 ## Requirements
 
 - An Instagram professional account, business or creator. Personal accounts cannot publish through the API.
-- A Meta app of type **Business**, with the **Instagram** product added. In its **API setup with Instagram login** section, the account must be added to the app.
-- The permissions `instagram_business_basic` and `instagram_business_content_publish` on the app.
+- A Meta app of type **Business**, with the **Instagram** product added. In its **API setup with Unified login** (Configuración de la API con inicio de sesión unificado) section, the account must be added to the app.
+- The permissions `instagram_basic` and `instagram_content_publish` on the app.
 - For an account you own, Standard Access is enough. App Review is not needed.
 - A private S3-compatible bucket for staging the media (see [Storage](#storage)).
 
 ## Sign-in
 
-The first sign-in connects the account with your own Meta app. In your own terminal, in this order:
+New apps cannot use "Instagram API with Instagram login": that setup is not available in the newest apps. Every new integration connects with Unified Login (Facebook Login for Business with an Instagram configuration). Accounts connected with the old method keep working untouched: their stored `access-token` keeps renewing through the old host with its refresh, and they never need to sign in again.
 
-1. Create a Meta app of type **Business** in the Meta App Dashboard (developers.facebook.com/apps), add the **Instagram** product, and open **Instagram** > **API setup with Instagram login**.
-2. Under **3. Set up Instagram business login**, open **Business login settings** and copy the **Instagram App ID** and the **Instagram App Secret**. They are not the Meta app's own ID and secret. Store them; facet reads each value from a hidden prompt, so it never appears on the command line:
+The first sign-in connects the account with your own Meta app, using Unified Login. In your own terminal, in this order:
+
+1. Create a Meta app of type **Business** in the Meta App Dashboard (developers.facebook.com/apps), add the **Instagram** product, and open its **Use cases** (Casos de uso). Then open **Instagram** > **API setup with Unified login** (Configuración de la API con inicio de sesión unificado).
+2. Under **API setup with Unified login**, open **Create new configuration** (Crear una configuración nueva) and copy the `config-id`. It is a plain identifier, not a secret. Store it with:
+
+   ```sh
+   facet secret set instagram config-id
+   ```
+
+3. In the App Dashboard open **Settings** > **Basic** and copy the **Meta App ID** and the **Meta App Secret**. They are the app's own ID and secret. Store them; facet reads each value from a hidden prompt, so it never appears on the command line:
 
    ```sh
    facet secret set instagram client-id
    facet secret set instagram client-secret
    ```
 
-3. In the same **Business login settings** panel, add the OAuth redirect URI `http://127.0.0.1:8080/callback/`, character for character. Nothing needs storing: that URI is the default `redirect-uri`.
-4. Add the lab's Instagram account to the app (**Instagram** > **API setup with Instagram login** > **Add account**) and accept the invitation from the Instagram account. The account must be professional, business or creator, with the permissions `instagram_business_basic` and `instagram_business_content_publish`. For an account you own, Standard Access is enough and App Review is not needed.
-5. Run the sign-in:
+4. In the same **API setup with Unified login** panel, add the OAuth redirect URI: an `https` address you own, character for character. There is no default: the sign-in refuses anything that is not `https`. Store it with:
+
+   ```sh
+   facet secret set instagram redirect-uri
+   ```
+
+   The page behind the address does not need to exist, but the browser must not redirect away from it, because a redirect loses the code: the address bar is what is copied.
+
+5. Add the lab's Instagram account to the app (**Instagram** > **API setup with Unified login** > **Add account**) and accept the invitation from the Instagram account **with the Instagram Tester (Evaluador de Instagram) role, not the pre-selected Developer (Desarrollador) role**, which fails with "does not resolve to a valid user ID". The account must be professional, business or creator, with the permissions `instagram_basic` and `instagram_content_publish`. For an account you own, Standard Access is enough and App Review is not needed.
+6. Run the sign-in:
 
    ```sh
    facet auth login instagram
    ```
 
-   It opens the browser at Meta's authorize page, you approve, and the sign-in stores the long-lived `access-token` and its expiry `token-expires-at`.
+   It shows the panel login URL: paste the whole URL once and the sign-in takes `client-id`, `config-id` and `redirect-uri` from it (a `state` the URL carries is ignored and replaced by facet's own), or press Enter and type the three values separately. It then shows the browser address, which carries the Meta App ID (`client-id`), the configuration ID (`config-id`), the redirect URI (`redirect-uri`), `response_type=code`, `override_default_response_type=true`, `display=popup`, `prompt=login` and a state facet verifies. You approve, and paste the full address the browser ends on. When several Instagram accounts share the login, you type the `username` to connect; the first one is never picked silently. The sign-in stores the `access-token`, the `signin-method` (`unified`) and, when Meta reports an expiry, its `token-expires-at`. When Meta reports none, the token does not expire and nothing is stored for it.
 
-If the panel refuses to save the http address, register an https address you own instead, store it, and run the same command:
+A system-user token has no refresh: `facet auth login instagram` on a stored token validates it by reading the assigned accounts instead of renewing it.
 
-```sh
-facet secret set instagram redirect-uri
-facet auth login instagram
-```
-
-The command then asks you to paste the full address the browser ended on. The page behind that address does not need to exist; the address bar is what is copied.
-
-Meta issues a long-lived token that lasts 60 days. Renew it with the same command before the 60 days pass:
-
-```sh
-facet auth login instagram
-```
-
-The renewal replaces the stored token in place and stores its new expiry as `token-expires-at`, and it needs neither `client-id` nor `client-secret`. `facet doctor instagram` warns when less than 10 days remain. If Meta refuses the renewal, the stored token stays as it was; remove it with `facet secret rm instagram access-token` and run `facet auth login instagram` again, or generate a fresh token by hand in the App Dashboard as below.
-
-As an alternative, generate the token by hand under **Instagram** > **API setup with Instagram login** > **Generate access tokens** and store it with `facet secret set instagram access-token`. The renewal keeps accepting a token generated this way.
+As an alternative, generate the token by hand under **Instagram** > **API setup with Unified login** > **Generate access tokens** (Generar tokens de acceso) and store it with `facet secret set instagram access-token`. The next `facet auth login instagram` validates it by reading the assigned accounts and stores the `signin-method` beside it.
 
 ## Storage
 
@@ -104,7 +104,7 @@ The `caption` is at most 2200 characters and at most 30 hashtags. Each `path` in
 facet run instagram.post --dry-run
 ```
 
-`--dry-run` validates the caption and the media, converts the images, and shows the post. It sends nothing and uploads nothing, and it does not call Instagram. Its warnings name the shape, the number of objects that will be staged, and, for a carousel, the cropping Instagram applies. An image or video whose record marks it as generated by a model also gets a warning that the post will be marked as AI-generated.
+`--dry-run` validates the `caption` and the `media`, converts the images, and shows the post. It sends nothing and uploads nothing, and it does not call Instagram. Its warnings name the shape, the number of objects that will be staged, and, for a carousel, the cropping Instagram applies. An image or video whose record marks it as generated by a model also gets a warning that the post will be marked as AI-generated.
 
 ```sh
 facet run instagram.post
@@ -141,5 +141,5 @@ facet doctor instagram
 facet doctor instagram --full
 ```
 
-- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored, and that the token lasts more than 10 days. It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored because renewal does not need it, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
-- The full check also reads the account and passes only for a business or creator account.
+- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored. A unified token with no expiry passes `token-expires-at` as "the token does not expire". It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
+- The full check also reads the account: through the assigned accounts for a unified connection (passing when at least one account is assigned), and through the account read, passing only for a business or creator account, for an old-method connection.

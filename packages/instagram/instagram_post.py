@@ -109,6 +109,15 @@ NOT_PUBLISHED = (
 SECRET_NAMES = ("access-token", "token-expires-at", *instagram_storage.SECRET_NAMES)
 
 
+def _base() -> str:
+    """The API host publishing reads and writes through.
+
+    Publishing keeps the old method's host: only the connection, credentials
+    and host of the unified method change, and the unified read-back is a later release.
+    """
+    return instagram_client.legacy_base()
+
+
 class Piece(NamedTuple):
     """A validated post: its caption, shape, the file of each item and the image's alt text."""
 
@@ -321,7 +330,11 @@ def _quota_entry(answer: Mapping[str, Any]) -> Mapping[str, Any]:
 def _check_quota(token: str, user_id: str) -> None:
     """Refuse before any upload when the account has used its publishing quota."""
     answer = instagram_client._request(
-        "GET", f"/{user_id}/content_publishing_limit", token, query={"fields": QUOTA_FIELDS}
+        "GET",
+        f"/{user_id}/content_publishing_limit",
+        token,
+        query={"fields": QUOTA_FIELDS},
+        base=_base(),
     )
     entry = _quota_entry(answer)
     usage = entry.get("quota_usage")
@@ -362,7 +375,9 @@ def _mask_all(text: str, urls: Sequence[str]) -> str:
 
 def _create_container(token: str, user_id: str, query: Mapping[str, str]) -> str:
     """Create one container from its query, whatever its shape; answer its id."""
-    answer = instagram_client._request("POST", f"/{user_id}/media", token, query=dict(query))
+    answer = instagram_client._request(
+        "POST", f"/{user_id}/media", token, query=dict(query), base=_base()
+    )
     container = answer.get("id")
     if not isinstance(container, str) or not container:
         raise ValueError("Instagram answered no container id")
@@ -390,7 +405,7 @@ def _child_query(path: Path, url: str) -> dict[str, str]:
 def _status(token: str, container: str) -> tuple[str, str]:
     """The container's status code and Meta's status text; empty texts when Meta names none."""
     answer = instagram_client._request(
-        "GET", f"/{container}", token, query={"fields": "status_code,status"}
+        "GET", f"/{container}", token, query={"fields": "status_code,status"}, base=_base()
     )
     status = answer.get("status_code")
     detail = answer.get("status")
@@ -459,7 +474,7 @@ def _build_container(
 def _publish(token: str, user_id: str, container: str) -> str:
     """Publish the finished container; answer the media id."""
     answer = instagram_client._request(
-        "POST", f"/{user_id}/media_publish", token, query={"creation_id": container}
+        "POST", f"/{user_id}/media_publish", token, query={"creation_id": container}, base=_base()
     )
     media = answer.get("id")
     if not isinstance(media, str) or not media:
@@ -470,7 +485,9 @@ def _publish(token: str, user_id: str, container: str) -> str:
 def _permalink(token: str, media: str) -> str | None:
     """The media's permalink, or None when it cannot be read."""
     try:
-        answer = instagram_client._request("GET", f"/{media}", token, query={"fields": "permalink"})
+        answer = instagram_client._request(
+            "GET", f"/{media}", token, query={"fields": "permalink"}, base=_base()
+        )
     except (RuntimeError, ValueError):
         return None
     link = answer.get("permalink")

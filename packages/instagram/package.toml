@@ -1,10 +1,10 @@
 name = "instagram"
-version = "0.4.0"
+version = "0.5.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
-provider = "Meta Platforms · Instagram API with Instagram Login"
+provider = "Meta Platforms · Instagram API with Unified Login"
 tool_name = "Instagram"
-description = "Publishes one image to the lab's Instagram professional account with the lab's own Meta app and a long-lived access token; reels and carousels follow in a later release."
+description = "Publishes one image to the lab's Instagram professional account with the lab's own Meta app and a Unified Login token; reels and carousels follow in a later release."
 facet = "publish"
 experimental = true
 uses = ["oauth_page"]
@@ -30,36 +30,50 @@ spdx = "LicenseRef-Meta-Platform-Terms"
 
 [[secrets]]
 name = "client-id"
-description = "The Instagram App ID of the lab's own Meta app, shown in its Business login settings"
+description = "The Meta App ID of the lab's own Meta app, shown in its Settings"
 required = false
-obtain = "In the Meta App Dashboard open Instagram > API setup with Instagram login > 3. Set up Instagram business login > Business login settings and copy the Instagram App ID. It is not the Meta app's own ID. Run facet secret set instagram client-id."
+obtain = "In the Meta App Dashboard open Settings > Basic and copy the Meta App ID. It is the app's own ID. Run facet secret set instagram client-id."
 link = "https://developers.facebook.com/apps"
 
 [[secrets]]
 name = "client-secret"
-description = "The Instagram App Secret of the lab's own Meta app, shown with the Instagram App ID"
+description = "The Meta App Secret of the lab's own Meta app, shown with the Meta App ID"
 required = false
-obtain = "In the same Business login settings panel as the Instagram App ID, copy the Instagram App Secret. It is not the Meta app's own app secret. Run facet secret set instagram client-secret."
+obtain = "In the same Settings > Basic panel as the Meta App ID, copy the Meta App Secret. It is the app's own app secret. Run facet secret set instagram client-secret."
+link = "https://developers.facebook.com/apps"
+
+[[secrets]]
+name = "config-id"
+description = "The Instagram configuration ID of the lab's own Meta app; a plain identifier, not a secret"
+required = false
+obtain = "In the Meta App Dashboard open Instagram > API setup with Unified login > Create new configuration and copy the configuration ID. It is not a secret. Run facet secret set instagram config-id."
 link = "https://developers.facebook.com/apps"
 
 [[secrets]]
 name = "redirect-uri"
-description = "The redirect URI the browser sign-in listens on; the default is http://127.0.0.1:8080/callback/"
-required = false
-obtain = "The default http://127.0.0.1:8080/callback/ needs nothing stored. Whatever URI is used must be added, character for character, to the OAuth redirect URIs of the same Business login settings panel. To use an https address you own instead, run facet secret set instagram redirect-uri."
+description = "The https redirect URI of the browser sign-in, an address you own; there is no default"
+required = true
+obtain = "Register an https address you own in the OAuth redirect URIs of Instagram > API setup with Unified login, character for character, and run facet secret set instagram redirect-uri. The page behind the address does not need to exist; the address bar is what is copied."
 link = "https://developers.facebook.com/apps"
 
 [[secrets]]
-name = "access-token"
-description = "The long-lived Instagram User access token for the account, stored by facet auth login instagram"
+name = "signin-method"
+description = "The sign-in method the connection uses (unified), stored by facet auth login instagram"
 required = false
-obtain = "Stored by facet auth login instagram after the browser sign-in, never typed by hand. As an alternative, generate the token by hand under Instagram > API setup with Instagram login > Generate access tokens, then run facet secret set instagram access-token."
+obtain = "Produced by facet auth login instagram, never typed by hand"
+produced_by = "auth"
+
+[[secrets]]
+name = "access-token"
+description = "The system-user access token for the account, stored by facet auth login instagram"
+required = false
+obtain = "Stored by facet auth login instagram after the browser sign-in, never typed by hand. As an alternative, generate the token by hand under Instagram > API setup with Unified login > Generate access tokens, then run facet secret set instagram access-token."
 link = "https://developers.facebook.com/apps"
 
 [[secrets]]
 name = "token-expires-at"
-description = "When the access token expires (UTC), stored by facet auth login instagram after it renews the token"
-required = true
+description = "When the access token expires (UTC), stored by facet auth login instagram when Meta reports an expiry; a unified token with no expiry stores nothing"
+required = false
 obtain = "Produced by facet auth login instagram, never typed by hand"
 produced_by = "auth"
 

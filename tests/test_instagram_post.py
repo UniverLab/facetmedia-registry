@@ -380,11 +380,12 @@ def test_a_meta_error_masks_the_presigned_url(
         token: str,
         query: dict[str, str] | None = None,
         token_in_query: bool = False,
+        base: str | None = None,
     ) -> dict[str, Any]:
         if path == f"/{ACCOUNT_ID}/media":
             image_url = (query or {}).get("image_url")
             raise POST.instagram_client.InstagramError(400, 100, None, f"bad image {image_url}")
-        return original(method, path, token, query=query, token_in_query=token_in_query)
+        return original(method, path, token, query=query, token_in_query=token_in_query, base=base)
 
     env.setattr(POST.instagram_client, "_request", fail)
     with pytest.raises(POST.instagram_client.InstagramError) as caught:

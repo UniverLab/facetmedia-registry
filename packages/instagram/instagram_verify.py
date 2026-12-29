@@ -24,6 +24,13 @@ from instagram_client import InstagramError
 #: The Graph error code and subcode Meta answers for a media id that does not exist yet.
 MISSING_CODE = 100
 MISSING_SUBCODE = 33
+
+
+def _base() -> str:
+    """The API host the read-back goes through: the old method's host, as publishing does."""
+    return instagram_client.legacy_base()
+
+
 #: The media type of a carousel: its media list is its children, not itself.
 CAROUSEL = "CAROUSEL_ALBUM"
 #: The fields the media read asks for.
@@ -64,7 +71,7 @@ def _read_media(token: str, post_id: str) -> dict[str, Any] | None:
     """The media's fields, or None while Instagram does not hold the media yet."""
     try:
         return instagram_client._request(
-            "GET", f"/{post_id}", token, query={"fields": MEDIA_FIELDS}
+            "GET", f"/{post_id}", token, query={"fields": MEDIA_FIELDS}, base=_base()
         )
     except InstagramError as exc:
         if _is_missing(exc):
@@ -76,7 +83,7 @@ def _child_ids(token: str, post_id: str) -> list[str] | None:
     """The carousel's child ids, or None while Instagram does not hold them yet."""
     try:
         answer = instagram_client._request(
-            "GET", f"/{post_id}/children", token, query={"fields": CHILD_FIELDS}
+            "GET", f"/{post_id}/children", token, query={"fields": CHILD_FIELDS}, base=_base()
         )
     except InstagramError as exc:
         if _is_missing(exc):
