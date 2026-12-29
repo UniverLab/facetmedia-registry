@@ -586,10 +586,22 @@ def _checks(
     return checks
 
 
+def _video_id(receipt: dict[str, Any]) -> str:
+    """The video id the receipt names: posts[0].id, the place the core's receipt keeps it."""
+    posts = receipt.get("posts")
+    if not isinstance(posts, list) or not posts:
+        return ""
+    first = posts[0]
+    if not isinstance(first, dict):
+        return ""
+    value = first.get("id")
+    return value if isinstance(value, str) else ""
+
+
 def verify(req: Any) -> dict[str, Any]:
     """Read the video back and compare each named field with what the receipt says it became."""
     post = dict(req.post)
-    video_id = str(post.get("id") or "")
+    video_id = _video_id(post)
     if not video_id:
         raise ValueError("the receipt names no video id")
     creds = _creds()
@@ -617,7 +629,7 @@ def preview(req: Any) -> dict[str, Any]:
     text = "\n".join(f"{c['field']}: {c['old']} -> {c['new']}" for c in changes)
     network = str(receipt.get("network", NETWORK))
     account = str(receipt.get("account", ""))
-    video_id = str(receipt.get("id") or "")
+    video_id = _video_id(receipt)
     data = {
         "preview": 1,
         "kind": "post",
