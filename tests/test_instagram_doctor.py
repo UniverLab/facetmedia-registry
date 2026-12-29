@@ -74,7 +74,16 @@ def _stub_sdk() -> types.ModuleType:
 
 def _load_runner() -> Any:
     sys.modules["facet_runner_sdk"] = _stub_sdk()
-    for name in ("instagram_runner", "instagram_client"):
+    for name in (
+        "instagram_runner",
+        "instagram_client",
+        "instagram_post",
+        "instagram_resumable",
+        "instagram_signin",
+        "instagram_storage",
+        "instagram_media",
+        "instagram_verify",
+    ):
         sys.modules.pop(name, None)
     spec = importlib.util.spec_from_file_location("instagram_runner", PACKAGE / "runner.py")
     assert spec is not None and spec.loader is not None
@@ -411,3 +420,46 @@ def test_a_missing_client_secret_fails_without_a_token_and_names_the_sign_in(
     check = _checks()[name]
     assert check["ok"] is False
     assert check["fix"] == AUTH_FIX
+
+
+STORAGE_CHECKS = (
+    "storage-endpoint",
+    "storage-bucket",
+    "storage-region",
+    "storage-access-key",
+    "storage-secret-key",
+)
+UNIFIED_STORAGE_OPTIONAL = "optional, needed for images and old-method accounts"
+
+
+def _unified_video_only(env: pytest.MonkeyPatch) -> None:
+    """A unified token with no storage secret: the account publishes video only."""
+    env.setenv("FACET_SECRET_ACCESS_TOKEN", TOKEN)
+    env.setenv("FACET_SECRET_SIGNIN_METHOD", "unified")
+
+
+def test_a_unified_video_only_quick_doctor_passes_with_no_storage_secrets(
+    env: pytest.MonkeyPatch,
+) -> None:
+    _unified_video_only(env)
+    checks = _checks()
+    for name in STORAGE_CHECKS:
+        check = checks[name]
+        assert check["ok"] is True
+        assert UNIFIED_STORAGE_OPTIONAL in check["detail"]
+        assert check["fix"] == ""
+
+
+def test_a_unified_video_only_full_doctor_passes_with_no_storage_secrets(
+    env: pytest.MonkeyPatch, graph: FakeGraph
+) -> None:
+    _unified_video_only(env)
+    graph.route(
+        "GET",
+        "/v27.0/me/assigned_instagram_accounts",
+        {"data": [{"id": "17", "username": "facetlab"}]},
+    )
+    checks = _checks("full")
+    for name in STORAGE_CHECKS:
+        assert checks[name]["ok"] is True
+    assert checks["account"]["ok"] is True

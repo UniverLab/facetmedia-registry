@@ -237,9 +237,9 @@ def refresh(token: str, now: datetime) -> Renewal:
     return Renewal(access_token=new_token, expires_at=expires_at)
 
 
-def me(token: str) -> dict[str, Any]:
-    """The signed-in account's user id, username and account type."""
-    return _request("GET", "/me", token, query={"fields": ME_FIELDS}, base=legacy_base())
+def me(token: str, base: str | None = None) -> dict[str, Any]:
+    """The signed-in account's user id, username and account type, read from ``base``."""
+    return _request("GET", "/me", token, query={"fields": ME_FIELDS}, base=base or legacy_base())
 
 
 #: The path that trades the unified sign-in code for the system-user token.

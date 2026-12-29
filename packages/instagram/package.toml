@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.5.0"
+version = "0.6.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Unified Login"
@@ -79,32 +79,32 @@ produced_by = "auth"
 
 [[secrets]]
 name = "storage-endpoint"
-description = "The S3-compatible API address of the bucket that stages the media for Meta (https only)"
-required = true
-obtain = "Cloudflare R2 is the documented example: the account's R2 API endpoint, https://<account-id>.r2.cloudflarestorage.com. Run facet secret set instagram storage-endpoint."
+description = "The S3-compatible API address of the bucket that stages images and old-method media for Meta (https only); not needed for a video-only piece on a unified account"
+required = false
+obtain = "Cloudflare R2: https://<account-id>.r2.cloudflarestorage.com. AWS S3: https://s3.<region>.amazonaws.com. Any S3-compatible storage works. Run facet secret set instagram storage-endpoint."
 
 [[secrets]]
 name = "storage-bucket"
-description = "The name of the private bucket that holds the staged media for the hour Meta fetches it"
-required = true
+description = "The name of the private bucket that holds the staged images and old-method media for the hour Meta fetches it; not needed for a video-only unified piece"
+required = false
 obtain = "Create a private bucket in the Cloudflare R2 dashboard, then run facet secret set instagram storage-bucket. Keep it private: the package never makes objects public."
 
 [[secrets]]
 name = "storage-region"
-description = "The signing region of the bucket's S3 API"
-required = true
-obtain = "Cloudflare R2 uses the region auto. Run facet secret set instagram storage-region."
+description = "The signing region of the bucket's S3 API that stages images and old-method media; not needed for a video-only piece on a unified account"
+required = false
+obtain = "Cloudflare R2 uses the region auto; AWS S3 uses the bucket's own region. Run facet secret set instagram storage-region."
 
 [[secrets]]
 name = "storage-access-key"
-description = "The access key ID of an S3 API token that can read, write and delete in the one staging bucket"
-required = true
+description = "The access key ID of an S3 API token that can read, write and delete images and old-method media in the one staging bucket; not needed for a video-only piece on a unified account"
+required = false
 obtain = "In Cloudflare R2 create an API token (Manage API tokens) with read, write and delete permission on that one bucket only, then run facet secret set instagram storage-access-key."
 
 [[secrets]]
 name = "storage-secret-key"
-description = "The secret access key paired with the storage access key"
-required = true
+description = "The secret access key paired with the storage access key for images and old-method media; not needed for a video-only piece on a unified account"
+required = false
 obtain = "Shown once with the access key in the Cloudflare R2 token dialog, with read, write and delete permission on that one bucket only; run facet secret set instagram storage-secret-key."
 
 [capabilities.post]
@@ -134,6 +134,11 @@ description = "The media the post carries, each resolved relative to the piece; 
 type = "path"
 required = true
 description = "One image file for the post, resolved relative to the piece."
+
+[capabilities.post.inputs.story]
+type = "boolean"
+required = false
+description = "Publish the one video as a story instead of a reel. Needs an account connected with Unified Login; the story takes no caption."
 
 [capabilities.post.inputs.media.items.alt]
 type = "string"

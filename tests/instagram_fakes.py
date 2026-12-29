@@ -44,6 +44,7 @@ class FakeGraph:
     url: str
     routes: dict[tuple[str, str], Reply] = field(default_factory=dict)
     responders: dict[tuple[str, str], Responder] = field(default_factory=dict)
+    sequences: dict[tuple[str, str], list[Reply]] = field(default_factory=dict)
     requests: list[dict[str, Any]] = field(default_factory=list)
 
     def route(
@@ -60,6 +61,10 @@ class FakeGraph:
         else:
             raw = json.dumps(body if body is not None else {}).encode("utf-8")
         self.routes[(method, path)] = Reply(status=status, body=raw, delay_s=delay_s)
+
+    def sequence(self, method: str, path: str, replies: list[Reply]) -> None:
+        """Answer the calls of ``method path`` in order with ``replies``; the last one repeats."""
+        self.sequences[(method, path)] = list(replies)
 
     def respond(self, method: str, path: str, responder: Responder) -> None:
         """Answer ``method path`` with what ``responder`` computes from each request's query."""
@@ -85,17 +90,23 @@ def _make_handler(graph: FakeGraph) -> type[http.server.BaseHTTPRequestHandler]:
         def _answer(self) -> None:
             parts = urllib.parse.urlsplit(self.path)
             query = {key: values[-1] for key, values in urllib.parse.parse_qs(parts.query).items()}
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            body = self.rfile.read(length) if length else b""
             graph.requests.append(
                 {
                     "method": self.command,
                     "path": parts.path,
                     "query": query,
                     "headers": dict(self.headers.items()),
+                    "body": body,
                 }
             )
             key = (self.command, parts.path)
             responder = graph.responders.get(key)
-            if responder is not None:
+            queued = graph.sequences.get(key)
+            if queued:
+                reply = queued.pop(0) if len(queued) > 1 else queued[0]
+            elif responder is not None:
                 reply = Reply(status=200, body=json.dumps(responder(query)).encode("utf-8"))
             else:
                 reply = graph.routes.get(key)
