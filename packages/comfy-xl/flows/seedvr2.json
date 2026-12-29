@@ -22,7 +22,7 @@
     "conditioning": { "class_type": "SeedVR2Conditioning", "inputs": { "model": ["unet", 0], "vae_conditioning": ["latent", 0] } },
     "sampler": { "class_type": "KSampler", "inputs": { "model": ["unet", 0], "positive": ["conditioning", 0], "negative": ["conditioning", 1], "latent_image": ["latent", 0], "seed": "$seed", "steps": "$steps", "cfg": "$cfg", "sampler_name": "$sampler", "scheduler": "$scheduler", "denoise": 1 } },
     "decode": { "class_type": "VAEDecode", "inputs": { "samples": ["sampler", 0], "vae": ["vae", 0] } },
-    "postprocess": { "class_type": "SeedVR2PostProcessing", "inputs": { "images": ["decode", 0], "original_resized_images": ["sized", 0], "color_correction_method": "none" } },
+    "postprocess": { "class_type": "SeedVR2PostProcessing", "inputs": { "images": ["decode", 0], "original_resized_images": ["sized", 0], "color_correction_method": "lab" } },
     "save": { "class_type": "SaveImage", "inputs": { "images": ["postprocess", 0], "filename_prefix": "$name" } }
   }
 }
