@@ -397,10 +397,19 @@ def test_the_thirteen_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_5_5() -> None:
-    assert MANIFEST["version"] == "0.5.5"
+def test_the_package_is_at_version_0_6_0() -> None:
+    assert MANIFEST["version"] == "0.6.0"
     assert MANIFEST["name"] == "comfy"
-    assert MANIFEST["requires_facet"] == ">=0.1.0b7,<0.2"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b8,<0.2"
+
+
+def test_the_package_runs_on_nvidia_and_amd_with_a_rocm_lock() -> None:
+    assert MANIFEST["requirements"]["gpu_vendors"] == ["nvidia", "amd"]
+    assert "experimental_vendors" not in MANIFEST["requirements"]
+    assert MANIFEST["engine"]["server"]["amd"] == {
+        "lock": "rocm.lock",
+        "index_url": "https://download.pytorch.org/whl/rocm7.2",
+    }
 
 
 MEASURED_DURATIONS = (

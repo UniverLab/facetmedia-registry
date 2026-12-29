@@ -16,12 +16,14 @@ ComfyUI and loading the models):
 | `comfy.still` | `flux2-klein-4b` | 1024 × 576 | 3 min 38 s |
 | `comfy.still` | `flux3-klein` | 1344 × 768 | 3 min 26 s |
 | `comfy.edit` | `flux2-klein-img2img` | 1344 × 768 | 4 min 24 s |
-| `comfy.edit` | `flux3-klein-edit` | reference 1100 × 1100, output 1024 × 1024 | did not finish within the 900 s limit: about 115 s per sampling step, stopped on step 5 of 16 |
+| `comfy.edit` | `flux3-klein-edit` | reference 1100 × 1100, output 1024 × 1024 | 233 s to 306 s per image (comfy 0.5.4, measured end to end): drawing 51 s to 69 s, the rest is model loading |
 | `comfy.clip` | `wan22-i2v` | 640 × 384, 25 frames | 5 min 17 s |
 | `comfy.still` | `z-image-turbo` | | not measured yet |
 | `comfy.clip` | `wan22-i2v-fast` | | not measured yet |
 
-Cause of the slow steps (about 115 s each): not established.
+On 8 GB the first step takes 74 s to 96 s of model initialization and several images in one piece do not save time; see `references/server.md`.
+
+**AMD Radeon on Linux.** On a native Linux machine with an AMD Radeon card and the amdgpu driver, the server installs PyTorch for ROCm 7.2 from its hashed `rocm.lock` instead of the NVIDIA build. The supported card for now is the RX 7900 XTX class with 24 GB. Windows and WSL are not supported, and this path has not been verified on a card yet. `rocm.lock` uses PyTorch 2.14.1 for ROCm 7.2 from pytorch.org; AMD does not test those wheels, and its official PyTorch for Radeon (gfx1100 included) is 2.9.1 for ROCm 7.2.1 from repo.radeon.com. `rocm-official.lock` pins AMD's wheels as a fallback; it is not used until a package's `[engine.server.amd] lock` points to it.
 
 ComfyUI 0.48.0 runs as a facet-pinned checkout under an `[engine.server]`:
 `facet pull comfy` clones the pinned

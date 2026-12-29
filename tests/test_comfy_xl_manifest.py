@@ -1034,9 +1034,18 @@ def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
     assert "multishot" in flow["about"]
 
 
-def test_the_package_version_rose_for_ltx() -> None:
-    assert MANIFEST["version"] == "0.2.1"
-    assert MANIFEST["requires_facet"] == ">=0.1.0b4,<0.2"
+def test_the_package_version_rose_for_amd() -> None:
+    assert MANIFEST["version"] == "0.3.0"
+    assert MANIFEST["requires_facet"] == ">=0.1.0b8,<0.2"
+
+
+def test_the_package_runs_on_amd_as_experimental_with_a_rocm_lock() -> None:
+    assert MANIFEST["requirements"]["gpu_vendors"] == ["nvidia", "amd"]
+    assert MANIFEST["requirements"]["experimental_vendors"] == ["amd"]
+    assert MANIFEST["engine"]["server"]["amd"] == {
+        "lock": "rocm.lock",
+        "index_url": "https://download.pytorch.org/whl/rocm7.2",
+    }
 
 
 def test_the_seedvr2_license_row_is_apache_2() -> None:

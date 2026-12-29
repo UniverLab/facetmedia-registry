@@ -22,6 +22,8 @@ VRAM**. The 8 GB lab card cannot run this tier — there is no silent OOM.
 `facet doctor comfy-xl` runs the `restore_vram` check and refuses GPUs
 below 18 GB VRAM, naming **RelayVSR X2** as the fallback.
 
+**AMD Radeon on Linux.** On a native Linux machine with an AMD Radeon card and the amdgpu driver, the server installs PyTorch for ROCm 7.2 from its hashed `rocm.lock` instead of the NVIDIA build. The supported card for now is the RX 7900 XTX class with 24 GB. This package is experimental on AMD. Windows and WSL are not supported, and this path has not been verified on a card yet.
+
 ## When to use
 
 - `comfy-xl.still` for illustration, backgrounds or mood: a scene, an
