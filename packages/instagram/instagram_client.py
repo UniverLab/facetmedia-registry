@@ -1,9 +1,10 @@
 """The instagram package's thin Instagram API client over ``urllib``.
 
 Stdlib only: the token renewal (``refresh_access_token``), the account read
-(``/me``) and the expiry format the doctor and the auth verb share. Every
-call names the endpoint it hits, sends the token as a bearer header (the
-renewal passes it as its documented query parameter over HTTPS), and
+(``/me``) and the expiry format the doctor and the auth verb share, plus the
+Unified Login calls (the code exchange and ``assigned_instagram_accounts``).
+Every call names the endpoint it hits, sends the token as a bearer header
+(the renewal passes it as its documented query parameter over HTTPS), and
 returns the decoded JSON object, so a failure reads as Meta's own code and
 message. The token never appears in an error text: every message is
 scrubbed of the token, plain or percent-encoded.
@@ -23,16 +24,18 @@ from typing import Any, NamedTuple
 
 #: How long one API call may take; the endpoints answer in well under a second.
 TIMEOUT_S = 30.0
-#: The host every call goes to; the fake server in the tests replaces it.
-API_BASE = "https://graph.instagram.com"
+#: The host every call of the unified method goes to; the fakes in the tests replace it.
+API_BASE = "https://graph.facebook.com"
+#: The host the old (Instagram-login) method keeps using for its refresh and reads.
+LEGACY_API_BASE = "https://graph.instagram.com"
 #: The host the sign-in code exchange goes to; it takes no version prefix.
 SIGNIN_HOST = "https://api.instagram.com"
 #: The endpoint that trades the sign-in code for a short-lived token.
 TOKEN_PATH = "/oauth/access_token"
 #: The unversioned endpoint that trades the short-lived token for a 60-day one.
 EXCHANGE_URL = "https://graph.instagram.com/access_token"
-#: The permission scopes the browser sign-in asks Meta for.
-SCOPES = ("instagram_business_basic", "instagram_business_content_publish")
+#: The permission scopes the unified sign-in asks Meta for.
+SCOPES = ("instagram_basic", "instagram_content_publish")
 #: The Graph API version every path is pinned to.
 API_VERSION = "v27.0"
 #: The format of the expiry the auth verb stores and the doctor reads (UTC).
@@ -60,6 +63,29 @@ class Renewal(NamedTuple):
 
     access_token: str
     expires_at: str
+
+
+class UnifiedExchange(NamedTuple):
+    """A system-user token from the unified code exchange and its lifetime.
+
+    ``expires_in`` is None when Meta reports no expiry: the token does not expire.
+    """
+
+    access_token: str
+    expires_in: int | None
+
+
+def legacy_base() -> str:
+    """The host the old (Instagram-login) calls go to.
+
+    In production that is ``LEGACY_API_BASE``, so connections made with the
+    old method keep using it. The tests redirect the whole API surface by
+    pointing ``API_BASE`` at the fake (by patching or by rewriting the line,
+    as the end-to-end copy does), and the legacy calls follow that address.
+    """
+    if API_BASE == "https://graph.facebook.com":
+        return LEGACY_API_BASE
+    return API_BASE
 
 
 def scrub(text: str, token: str) -> str:
@@ -158,12 +184,13 @@ def _request(
     token: str,
     query: dict[str, str] | None = None,
     token_in_query: bool = False,
+    base: str | None = None,
 ) -> dict[str, Any]:
-    """One call to ``{API_BASE}/{API_VERSION}{path}``, the token as bearer or query."""
+    """One call to ``{base or API_BASE}/{API_VERSION}{path}``, the token as bearer or query."""
     params = dict(query or {})
     if token_in_query:
         params["access_token"] = token
-    url = f"{API_BASE}/{API_VERSION}{path}"
+    url = f"{base or API_BASE}/{API_VERSION}{path}"
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     request = urllib.request.Request(url, method=method)
@@ -200,6 +227,7 @@ def refresh(token: str, now: datetime) -> Renewal:
         token,
         query={"grant_type": "ig_refresh_token"},
         token_in_query=True,
+        base=legacy_base(),
     )
     new_token = answer.get("access_token")
     lifetime = _expires_in(answer.get("expires_in"))
@@ -211,7 +239,80 @@ def refresh(token: str, now: datetime) -> Renewal:
 
 def me(token: str) -> dict[str, Any]:
     """The signed-in account's user id, username and account type."""
-    return _request("GET", "/me", token, query={"fields": ME_FIELDS})
+    return _request("GET", "/me", token, query={"fields": ME_FIELDS}, base=legacy_base())
+
+
+#: The path that trades the unified sign-in code for the system-user token.
+UNIFIED_TOKEN_PATH = "/oauth/access_token"
+#: The path that lists the Instagram accounts one login can publish to.
+ASSIGNED_ACCOUNTS_PATH = "/me/assigned_instagram_accounts"
+#: The fields the assigned-accounts read asks for.
+ASSIGNED_FIELDS = "id,username"
+
+
+def exchange_token(
+    client_id: str,
+    client_secret: str,
+    code: str,
+    redirect_uri: str | None = None,
+) -> UnifiedExchange:
+    """Trade the unified sign-in code for the system-user token, as Meta documents it.
+
+    One GET to ``{API_BASE}/{API_VERSION}/oauth/access_token`` with the client
+    id, the client secret and the code, and no ``redirect_uri``. The answer
+    carries the token and, usually, its lifetime in seconds; it carries no
+    lifetime when the token does not expire.
+    """
+    query = {"client_id": client_id, "client_secret": client_secret, "code": code}
+    if redirect_uri is not None:
+        query["redirect_uri"] = redirect_uri
+    url = f"{API_BASE}/{API_VERSION}{UNIFIED_TOKEN_PATH}?{urllib.parse.urlencode(query)}"
+    request = urllib.request.Request(url, method="GET")
+    answer = _read_signin_answer(request, (client_secret, code))
+    token = answer.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise ValueError("the code exchange answer holds no access token")
+    return UnifiedExchange(access_token=token, expires_in=_expires_in(answer.get("expires_in")))
+
+
+def exchange_with_retry(
+    client_id: str, client_secret: str, code: str, redirect_uri: str
+) -> UnifiedExchange:
+    """The code exchange, repeated once with the redirect URI when Meta asks for it.
+
+    The first call sends no ``redirect_uri``. When Meta refuses it saying a
+    redirect URI is required or does not match, the call repeats exactly once
+    with the same redirect URI the dialog opened with; any other refusal, and
+    a second refusal, raise.
+    """
+    try:
+        return exchange_token(client_id, client_secret, code)
+    except InstagramError as exc:
+        if "redirect_uri" not in str(exc).lower():
+            raise
+    return exchange_token(client_id, client_secret, code, redirect_uri)
+
+
+def assigned_accounts(token: str) -> list[dict[str, str]]:
+    """The Instagram accounts the unified login reaches, each with its id and username."""
+    answer = _request(
+        "GET",
+        ASSIGNED_ACCOUNTS_PATH,
+        token,
+        query={"fields": ASSIGNED_FIELDS},
+    )
+    data = answer.get("data")
+    if not isinstance(data, list):
+        return []
+    accounts: list[dict[str, str]] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        user_id = entry.get("id")
+        username = entry.get("username")
+        if isinstance(user_id, str) and user_id and isinstance(username, str) and username:
+            accounts.append({"id": user_id, "username": username})
+    return accounts
 
 
 def _signin_error(status: int, body: object, secrets: tuple[str, ...]) -> InstagramError:

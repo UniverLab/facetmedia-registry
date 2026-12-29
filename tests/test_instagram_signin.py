@@ -1,18 +1,15 @@
-"""The instagram browser sign-in: loopback, paste, refusals, exchanges and masking."""
+"""The instagram Unified Login sign-in: the dialog URL, paste, refusals, exchanges and masking."""
 
 from __future__ import annotations
 
 import importlib.util
 import io
 import json
-import socket
 import sys
-import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +18,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "instagram"
 
-CLIENT_ID = "INSTAGRAM-APP-ID-1"
-CLIENT_SECRET = "INSTAGRAM-APP-SECRET-1"
+CLIENT_ID = "META-APP-ID-1"
+CLIENT_SECRET = "META-APP-SECRET-1"
+CONFIG_ID = "CONFIGURATION-ID-1"
+REDIRECT_URI = "https://owned.example/cb"
 CODE = "SIGNIN-CODE-1"
 SHORT_TOKEN = "SHORT-LIVED-TOKEN-1"
 LONG_TOKEN = "IGQ-LONG-LIVED-TOKEN-1"
+SYSTEM_TOKEN = "UNIFIED-SYSTEM-TOKEN-1"
 NOW = datetime(2030, 5, 4, 3, 2, 1, tzinfo=UTC)
 
 
@@ -42,31 +42,11 @@ CLIENT = _load("instagram_client")
 SIGNIN = _load("instagram_signin")
 
 
-class _StuckClock(SIGNIN.Clock):
-    """A clock that advances one second per read, at a fixed moment."""
-
-    def __init__(self) -> None:
-        self._tick = 0.0
-
-    def monotonic(self) -> float:
-        self._tick += 1.0
-        return 1e9 + self._tick
+class _FixedClock(SIGNIN.Clock):
+    """A clock stuck at the fixed moment, for the stored expiry."""
 
     def now(self) -> datetime:
         return NOW
-
-    def sleep(self, seconds: float) -> None:
-        return None
-
-
-def _no_paste(prompt: str) -> str:
-    raise AssertionError("the sign-in must not ask for a paste")
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 def _state_of(url: str) -> str:
@@ -74,200 +54,210 @@ def _state_of(url: str) -> str:
     return str(query["state"][0])
 
 
-def _drive_browser(url: str, suffix: str) -> None:
-    """Play the browser: hit the announced redirect URI until the listener answers."""
-    query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
-    target = str(query["redirect_uri"][0]) + suffix.replace("STATE", query["state"][0])
-    for _ in range(200):
-        try:
-            with urllib.request.urlopen(target, timeout=5):
-                return
-        except urllib.error.HTTPError:
-            return
-        except OSError:
-            time.sleep(0.05)
+def _stub_unified(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]) -> None:
+    """The fake Meta: the code becomes the system token, assigned to one account."""
+
+    def fake_exchange(client_id: str, secret: str, code: str, redirect: str) -> Any:
+        seen["exchange"] = (client_id, secret, code, redirect)
+        return CLIENT.UnifiedExchange(SYSTEM_TOKEN, 5183999)
+
+    def fake_accounts(token: str) -> list[dict[str, str]]:
+        seen["accounts"] = token
+        return [{"id": "17841400001", "username": "facetlab"}]
+
+    monkeypatch.setattr(CLIENT, "exchange_with_retry", fake_exchange)
+    monkeypatch.setattr(CLIENT, "assigned_accounts", fake_accounts)
 
 
-def _announce_driving(announced: list[str], suffix: str):  # type: ignore[no-untyped-def]
-    def announce(url: str) -> None:
-        announced.append(url)
-        thread = threading.Thread(target=_drive_browser, args=(url, suffix), daemon=True)
-        thread.start()
-
-    return announce
-
-
-def _stub_exchanges(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]) -> None:
-    """The fake Meta: the code becomes the short token, then the 60-day one."""
-
-    def fake_short(client_id: str, secret: str, code: str, redirect: str) -> str:
-        seen["short"] = (client_id, secret, code, redirect)
-        return SHORT_TOKEN
-
-    def fake_long(secret: str, short: str, now: datetime) -> Any:
-        seen["long"] = (secret, short, now)
-        return CLIENT.Renewal(LONG_TOKEN, "2030-07-03T03:02:01Z")
-
-    monkeypatch.setattr(CLIENT, "short_lived", fake_short)
-    monkeypatch.setattr(CLIENT, "long_lived", fake_long)
-
-
-def test_loopback_signin_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
+def _authorize(
+    monkeypatch: pytest.MonkeyPatch,
+    seen: dict[str, Any],
+    pasted: list[str],
+    prompts: list[str] | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """Run the unified authorize against scripted pastes; answer the announced URL and result."""
+    _stub_unified(monkeypatch, seen)
     announced: list[str] = []
-    announce = _announce_driving(announced, "?code=AUTH-CODE-1&state=STATE")
-    redirect = f"http://127.0.0.1:{_free_port()}/callback/"
+
+    def read_paste(prompt: str) -> str:
+        if prompts is not None:
+            prompts.append(prompt)
+        if len(pasted) == 1 and pasted[0] == "CALLBACK":
+            pasted[0] = f"{REDIRECT_URI}?code={CODE}&state={_state_of(announced[0])}"
+        return pasted.pop(0)
+
     result = SIGNIN.authorize(
-        CLIENT_ID, CLIENT_SECRET, redirect, announce=announce, read_paste=_no_paste
+        CLIENT_ID,
+        CLIENT_SECRET,
+        REDIRECT_URI,
+        CONFIG_ID,
+        announce=announced.append,
+        read_paste=read_paste,
+        clock=_FixedClock(),
     )
-    assert result == {"access-token": LONG_TOKEN, "token-expires-at": "2030-07-03T03:02:01Z"}
-    assert seen["short"] == (CLIENT_ID, CLIENT_SECRET, "AUTH-CODE-1", redirect)
-    assert seen["long"] == (CLIENT_SECRET, SHORT_TOKEN, seen["long"][2])
+    return announced, result
+
+
+def test_unified_signin_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+    announced, result = _authorize(monkeypatch, seen, ["CALLBACK"])
+    assert result == {
+        "access-token": SYSTEM_TOKEN,
+        "signin-method": "unified",
+        "token-expires-at": (NOW + timedelta(seconds=5183999)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    assert seen["exchange"] == (CLIENT_ID, CLIENT_SECRET, CODE, REDIRECT_URI)
+    assert seen["accounts"] == SYSTEM_TOKEN
     (address,) = announced
     assert CLIENT_SECRET not in address
+    assert address.startswith("https://www.facebook.com/dialog/oauth?")
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(address).query)
-    assert query["response_type"] == ["code"]
-    assert query["scope"] == ["instagram_business_basic,instagram_business_content_publish"]
-    assert query["redirect_uri"] == [redirect]
+    assert query == {
+        "client_id": [CLIENT_ID],
+        "config_id": [CONFIG_ID],
+        "redirect_uri": [REDIRECT_URI],
+        "response_type": ["code"],
+        "override_default_response_type": ["true"],
+        "display": ["popup"],
+        "prompt": ["login"],
+        "state": [query["state"][0]],
+    }
 
 
-def test_loopback_denied_grant_fails_without_calling_the_exchange(
+def test_a_non_https_redirect_uri_refuses_before_any_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    announced: list[str] = []
+    with pytest.raises(ValueError, match="https"):
+        SIGNIN.authorize(
+            CLIENT_ID,
+            CLIENT_SECRET,
+            "http://127.0.0.1:8080/callback/",
+            CONFIG_ID,
+            announce=announced.append,
+            read_paste=lambda prompt: "unused",
+        )
+    assert announced == []
+
+
+def test_denied_grant_fails_without_calling_the_exchange(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
+    _stub_unified(monkeypatch, seen)
     announced: list[str] = []
-    announce = _announce_driving(announced, "?error=access_denied&state=STATE")
-    redirect = f"http://127.0.0.1:{_free_port()}/callback/"
+
+    def read_paste(prompt: str) -> str:
+        return f"{REDIRECT_URI}?error=access_denied&state={_state_of(announced[0])}"
+
     with pytest.raises(ValueError, match="you denied the request"):
         SIGNIN.authorize(
-            CLIENT_ID, CLIENT_SECRET, redirect, announce=announce, read_paste=_no_paste
+            CLIENT_ID,
+            CLIENT_SECRET,
+            REDIRECT_URI,
+            CONFIG_ID,
+            announce=announced.append,
+            read_paste=read_paste,
         )
     assert seen == {}
 
 
 def test_paste_path_strips_the_hash_suffix(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
+    _stub_unified(monkeypatch, seen)
     announced: list[str] = []
 
     def read_paste(prompt: str) -> str:
         assert "paste" in prompt
-        return f"https://example.com/cb?code=PASTE-CODE-1&state={_state_of(announced[0])}#_"
+        return f"{REDIRECT_URI}?code=PASTE-CODE-1&state={_state_of(announced[0])}#_"
 
     result = SIGNIN.authorize(
         CLIENT_ID,
         CLIENT_SECRET,
-        "https://example.com/cb",
+        REDIRECT_URI,
+        CONFIG_ID,
         announce=announced.append,
         read_paste=read_paste,
     )
-    assert result["access-token"] == LONG_TOKEN
-    assert seen["short"][2] == "PASTE-CODE-1"
+    assert result["access-token"] == SYSTEM_TOKEN
+    assert seen["exchange"][2] == "PASTE-CODE-1"
 
 
 def test_paste_path_with_a_state_mismatch_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
+    _stub_unified(monkeypatch, seen)
     announced: list[str] = []
 
     def read_paste(prompt: str) -> str:
-        return "https://example.com/cb?code=PASTE-CODE-1&state=WRONG-STATE"
+        return f"{REDIRECT_URI}?code=PASTE-CODE-1&state=WRONG-STATE"
 
     with pytest.raises(ValueError, match="state mismatch"):
         SIGNIN.authorize(
             CLIENT_ID,
             CLIENT_SECRET,
-            "https://example.com/cb",
+            REDIRECT_URI,
+            CONFIG_ID,
             announce=announced.append,
             read_paste=read_paste,
         )
     assert seen == {}
 
 
-def test_paste_path_with_access_denied_stores_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
+def test_several_accounts_pick_by_username(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_exchange(client_id: str, secret: str, code: str, redirect: str) -> Any:
+        return CLIENT.UnifiedExchange(SYSTEM_TOKEN, None)
+
+    def fake_accounts(token: str) -> list[dict[str, str]]:
+        return [
+            {"id": "1", "username": "first-shop"},
+            {"id": "2", "username": "second-shop"},
+        ]
+
+    monkeypatch.setattr(CLIENT, "exchange_with_retry", fake_exchange)
+    monkeypatch.setattr(CLIENT, "assigned_accounts", fake_accounts)
     announced: list[str] = []
+    prompts: list[str] = []
+    pasted = ["CALLBACK", "second-shop"]
 
     def read_paste(prompt: str) -> str:
-        return f"https://example.com/cb?error=access_denied&state={_state_of(announced[0])}"
-
-    with pytest.raises(ValueError, match="you denied the request"):
-        SIGNIN.authorize(
-            CLIENT_ID,
-            CLIENT_SECRET,
-            "https://example.com/cb",
-            announce=announced.append,
-            read_paste=read_paste,
-        )
-    assert seen == {}
-
-
-def test_a_port_in_use_falls_back_to_paste(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
-    announced: list[str] = []
-    pasted: list[str] = []
-    with socket.socket() as holder:
-        holder.bind(("127.0.0.1", 0))
-        holder.listen(1)
-        port = int(holder.getsockname()[1])
-
-        def read_paste(prompt: str) -> str:
-            pasted.append(prompt)
-            return f"http://127.0.0.1:{port}/callback/?code=PASTE-CODE-2&state={_state_of(announced[0])}"
-
-        result = SIGNIN.authorize(
-            CLIENT_ID,
-            CLIENT_SECRET,
-            f"http://127.0.0.1:{port}/callback/",
-            announce=announced.append,
-            read_paste=read_paste,
-        )
-    assert result["access-token"] == LONG_TOKEN
-    assert seen["short"][2] == "PASTE-CODE-2"
-    assert len(pasted) == 1
-
-
-def test_a_silent_browser_falls_back_to_paste(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
-    _stub_exchanges(monkeypatch, seen)
-    announced: list[str] = []
-
-    def read_paste(prompt: str) -> str:
-        return f"http://127.0.0.1:8080/callback/?code=PASTE-CODE-3&state={_state_of(announced[0])}"
+        prompts.append(prompt)
+        if pasted[0] == "CALLBACK":
+            pasted[0] = f"{REDIRECT_URI}?code={CODE}&state={_state_of(announced[0])}"
+        return pasted.pop(0)
 
     result = SIGNIN.authorize(
         CLIENT_ID,
         CLIENT_SECRET,
-        "http://127.0.0.1:8080/callback/",
+        REDIRECT_URI,
+        CONFIG_ID,
         announce=announced.append,
         read_paste=read_paste,
-        clock=_StuckClock(),
-        timeout_s=300.0,
+        clock=_FixedClock(),
     )
-    assert result["access-token"] == LONG_TOKEN
-    assert seen["short"][2] == "PASTE-CODE-3"
+    assert result == {"access-token": SYSTEM_TOKEN, "signin-method": "unified"}
+    [callback_prompt, choice_prompt] = prompts
+    assert "paste" in callback_prompt
+    assert "first-shop" in choice_prompt
+    assert "second-shop" in choice_prompt
 
 
 def test_authorize_masks_a_raw_code_exchange_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     announced: list[str] = []
 
-    def fake_short(client_id: str, secret: str, code: str, redirect: str) -> str:
+    def fake_exchange(client_id: str, secret: str, code: str, redirect: str) -> Any:
         raise CLIENT.InstagramError(400, 1, None, f"refused {code} with {secret}")
 
-    monkeypatch.setattr(CLIENT, "short_lived", fake_short)
+    monkeypatch.setattr(CLIENT, "exchange_with_retry", fake_exchange)
 
     def read_paste(prompt: str) -> str:
-        return f"https://example.com/cb?code={CODE}&state={_state_of(announced[0])}"
+        return f"{REDIRECT_URI}?code={CODE}&state={_state_of(announced[0])}"
 
     with pytest.raises(ValueError) as caught:
         SIGNIN.authorize(
             CLIENT_ID,
             CLIENT_SECRET,
-            "https://example.com/cb",
+            REDIRECT_URI,
+            CONFIG_ID,
             announce=announced.append,
             read_paste=read_paste,
         )
@@ -277,29 +267,35 @@ def test_authorize_masks_a_raw_code_exchange_failure(monkeypatch: pytest.MonkeyP
     assert CLIENT_SECRET not in text
 
 
-def test_authorize_masks_a_raw_token_exchange_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_authorize_masks_a_raw_assigned_accounts_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     announced: list[str] = []
-    monkeypatch.setattr(CLIENT, "short_lived", lambda *args: SHORT_TOKEN)
 
-    def fake_long(secret: str, short: str, now: datetime) -> Any:
-        raise CLIENT.InstagramError(400, 1, None, f"refused {short} with {secret}")
+    def fake_exchange(client_id: str, secret: str, code: str, redirect: str) -> Any:
+        return CLIENT.UnifiedExchange(SYSTEM_TOKEN, None)
 
-    monkeypatch.setattr(CLIENT, "long_lived", fake_long)
+    def fake_accounts(token: str) -> list[dict[str, str]]:
+        raise CLIENT.InstagramError(400, 1, None, f"refused {token}")
+
+    monkeypatch.setattr(CLIENT, "exchange_with_retry", fake_exchange)
+    monkeypatch.setattr(CLIENT, "assigned_accounts", fake_accounts)
 
     def read_paste(prompt: str) -> str:
-        return f"https://example.com/cb?code={CODE}&state={_state_of(announced[0])}"
+        return f"{REDIRECT_URI}?code={CODE}&state={_state_of(announced[0])}"
 
     with pytest.raises(ValueError) as caught:
         SIGNIN.authorize(
             CLIENT_ID,
             CLIENT_SECRET,
-            "https://example.com/cb",
+            REDIRECT_URI,
+            CONFIG_ID,
             announce=announced.append,
             read_paste=read_paste,
         )
     text = str(caught.value)
     assert "***" in text
-    assert SHORT_TOKEN not in text
+    assert SYSTEM_TOKEN not in text
     assert CLIENT_SECRET not in text
 
 
