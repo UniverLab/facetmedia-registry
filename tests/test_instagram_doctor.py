@@ -61,9 +61,14 @@ def _stub_sdk() -> types.ModuleType:
         except KeyError:
             raise KeyError(f"secret {name} is not set; run facet secret set") from None
 
+    def announce_url(url: str) -> None:
+        stub.announced.append(url)  # type: ignore[attr-defined]
+
     stub.Request = Request  # type: ignore[attr-defined]
     stub.Runner = Runner  # type: ignore[attr-defined]
     stub.secret = secret  # type: ignore[attr-defined]
+    stub.announce_url = announce_url  # type: ignore[attr-defined]
+    stub.announced = []  # type: ignore[attr-defined]
     return stub
 
 
@@ -88,7 +93,7 @@ Request = sys.modules["facet_runner_sdk"].Request
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """No secret is stored until a test sets one."""
-    for name in ("ACCESS_TOKEN", "TOKEN_EXPIRES_AT", *STORAGE_NAMES):
+    for name in ("ACCESS_TOKEN", "TOKEN_EXPIRES_AT", "CLIENT_ID", "CLIENT_SECRET", *STORAGE_NAMES):
         monkeypatch.delenv(f"FACET_SECRET_{name}", raising=False)
     return monkeypatch
 
@@ -119,11 +124,19 @@ def _checks(depth: str = "quick") -> dict[str, dict[str, Any]]:
 def test_a_stored_pair_with_a_long_expiry_passes_the_quick_doctor(
     env: pytest.MonkeyPatch,
 ) -> None:
-    _store(env, access_token=TOKEN, token_expires_at=_future(30))
+    _store(
+        env,
+        access_token=TOKEN,
+        token_expires_at=_future(30),
+        client_id="APP-ID-1",
+        client_secret="APP-SECRET-1",
+    )
     checks = _checks()
     assert set(checks) == {
         "access-token",
         "token-expires-at",
+        "client-id",
+        "client-secret",
         "token expiry",
         *(name.replace("_", "-") for name in STORAGE_VALUES),
     }
@@ -359,3 +372,33 @@ def test_verify_refuses_a_receipt_that_names_no_post() -> None:
 
 def test_the_runner_declares_the_auth_doctor_and_posting_verbs() -> None:
     assert set(RUNNER.runner.verbs) == {"auth", "doctor", "dry-run", "run", "verify", "preview"}
+
+
+@pytest.mark.parametrize("name", ["client-id", "client-secret"])
+def test_a_stored_client_secret_passes_its_check(env: pytest.MonkeyPatch, name: str) -> None:
+    _store(env, access_token=TOKEN, token_expires_at=_future(30), **{name: "STORED-1"})
+    check = _checks()[name]
+    assert check["ok"] is True
+    assert check["detail"] == f"{name} is stored"
+    assert check["fix"] == ""
+
+
+@pytest.mark.parametrize("name", ["client-id", "client-secret"])
+def test_a_missing_client_secret_is_a_warning_while_a_token_is_stored(
+    env: pytest.MonkeyPatch, name: str
+) -> None:
+    _store(env, access_token=TOKEN, token_expires_at=_future(30))
+    check = _checks()[name]
+    assert check["ok"] is True
+    assert "optional" in check["detail"]
+    assert "renewal does not need it" in check["detail"]
+    assert check["fix"] == ""
+
+
+@pytest.mark.parametrize("name", ["client-id", "client-secret"])
+def test_a_missing_client_secret_fails_without_a_token_and_names_the_sign_in(
+    env: pytest.MonkeyPatch, name: str
+) -> None:
+    check = _checks()[name]
+    assert check["ok"] is False
+    assert check["fix"] == AUTH_FIX

@@ -31,13 +31,14 @@ the conversation, and it never runs `facet secret set` or `facet auth login`
 with a value on a command line. The user connects the account in their own
 terminal, in this order.
 
-1. The user creates a Meta app of type Business in the Meta App Dashboard (developers.facebook.com/apps), adds the Instagram product, and opens **API setup with Instagram login**.
-2. The user adds the lab's account to the app and grants `instagram_business_basic` and `instagram_business_content_publish`; for an account the person owns, Standard Access is enough.
-3. The user generates the token under **Generate access tokens** and stores it with `facet secret set instagram access-token`; the value is typed at a hidden prompt.
-4. The user runs `facet auth login instagram` to renew the token, which stores `token-expires-at`; it runs again before 60 days pass, and the user never types that secret by hand.
-5. The user creates a private Cloudflare R2 bucket and an API token limited to read, write and delete on that one bucket; the docs page has the steps.
-6. The user stores the five storage values, each with its own command: `facet secret set instagram storage-endpoint`, `storage-bucket`, `storage-region` (`auto` for R2), `storage-access-key` and `storage-secret-key`.
-7. The user runs `facet doctor instagram` and reads which secrets are set; `facet doctor instagram --full` also checks that the account is a business or creator account.
+1. The user creates a Meta app of type Business in the Meta App Dashboard (developers.facebook.com/apps), adds the Instagram product, and opens **Instagram** > **API setup with Instagram login** > **3. Set up Instagram business login** > **Business login settings**.
+2. The user copies the **Instagram App ID** and the **Instagram App Secret** from that panel (not the Meta app's own ID and secret) and stores them with `facet secret set instagram client-id` and `facet secret set instagram client-secret`; each value is typed at a hidden prompt.
+3. The user adds the OAuth redirect URI `http://127.0.0.1:8080/callback/` in the same panel, character for character; it is the default `redirect-uri` and needs nothing stored. If the panel refuses the http address, the user registers an https address they own instead, stores it with `facet secret set instagram redirect-uri`, and the sign-in later asks them to paste the address the browser ends on.
+4. The user adds the lab's account to the app (**Instagram** > **API setup with Instagram login** > **Add account**, accepting the invitation from the account) with `instagram_business_basic` and `instagram_business_content_publish`; for an account the person owns, Standard Access is enough. The account must be professional, business or creator.
+5. The user runs `facet auth login instagram`, approves in the browser, and the sign-in stores the long-lived `access-token` and its expiry `token-expires-at`. The same command renews the token before 60 days pass, needing neither `client-id` nor `client-secret`, and the user never types `token-expires-at` by hand. As an alternative, the user generates the token by hand under **Generate access tokens** and stores it with `facet secret set instagram access-token`.
+6. The user creates a private Cloudflare R2 bucket and an API token limited to read, write and delete on that one bucket; the docs page has the steps.
+7. The user stores the five storage values, each with its own command: `facet secret set instagram storage-endpoint`, `storage-bucket`, `storage-region` (`auto` for R2), `storage-access-key` and `storage-secret-key`.
+8. The user runs `facet doctor instagram` and reads which secrets are set; `facet doctor instagram --full` also checks that the account is a business or creator account.
 
 No secret value is printed, logged or recorded.
 

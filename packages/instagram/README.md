@@ -10,9 +10,13 @@ Publishes an image, a reel or a carousel to the lab's Instagram professional acc
 
 ## Setup
 
-Generate the access token in the Meta App Dashboard under Instagram > API setup with Instagram login > Generate access tokens, then store it with `facet secret set instagram access-token`.
+Create a Meta app of type Business, add the Instagram product, and open Instagram > API setup with Instagram login > 3. Set up Instagram business login > Business login settings. Copy the Instagram App ID and the Instagram App Secret (not the Meta app's own ID and secret) and store them with `facet secret set instagram client-id` and `facet secret set instagram client-secret`.
 
-Renew the token before 60 days pass with `facet auth login instagram`, which stores its expiry as `token-expires-at`. `facet doctor instagram` warns 10 days before it expires.
+Add the OAuth redirect URI `http://127.0.0.1:8080/callback/` in the same Business login settings panel, character for character; it is the default `redirect-uri`. If the panel refuses the http address, register an https address you own instead, store it with `facet secret set instagram redirect-uri`, and the sign-in asks you to paste the address the browser ends on.
+
+Add the lab's professional account to the app (Instagram > API setup with Instagram login > Add account, accepting the invitation from the account) with the permissions `instagram_business_basic` and `instagram_business_content_publish`, then run `facet auth login instagram`. It opens the browser, you approve, and it stores the long-lived `access-token` and its expiry `token-expires-at`.
+
+Renew the token before 60 days pass with the same `facet auth login instagram`, which needs neither `client-id` nor `client-secret`. `facet doctor instagram` warns 10 days before it expires. As an alternative, generate the token by hand under Generate access tokens and store it with `facet secret set instagram access-token`.
 
 Store the five `storage-*` secrets with `facet secret set instagram <name>`: `storage-endpoint`, `storage-bucket`, `storage-region`, `storage-access-key` and `storage-secret-key`. The docs page has the Cloudflare R2 walkthrough.
 
