@@ -1,0 +1,11 @@
+{
+  "network": "youtube",
+  "account": "@lab",
+  "posts": [
+    {
+      "id": "abcDEFgh123",
+      "url": "https://www.youtube.com/watch?v=abcDEFgh123"
+    }
+  ],
+  "state": "published"
+}
