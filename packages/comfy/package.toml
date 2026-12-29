@@ -1,5 +1,5 @@
 name = "comfy"
-version = "0.6.0"
+version = "0.6.1"
 requires_facet = ">=0.1.0b8,<0.2"
 protocol = 1
 provider = "ComfyUI project"
