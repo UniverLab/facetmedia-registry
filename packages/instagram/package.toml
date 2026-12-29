@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.3.0"
+version = "0.4.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Instagram Login"
