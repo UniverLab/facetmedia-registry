@@ -487,3 +487,54 @@ def test_the_edit_capability_is_declared_as_an_outward_post() -> None:
     assert edit["preview"] == {"viewer": "post"}
     assert {"video", "playlist-remove", "captions-remove-language"} <= set(edit["inputs"])
     assert edit["i18n"]["es"]["summary"]
+
+
+CORE_POST_FIXTURE = ROOT / "tests" / "fixtures" / "youtube-edit-post.json"
+
+
+def _core_post() -> dict[str, Any]:
+    """The post section the core's receipt writer produced for a youtube edit."""
+    return json.loads(CORE_POST_FIXTURE.read_text(encoding="utf-8"))
+
+
+def test_verify_reads_the_video_from_the_core_post_section(
+    files: Path, net: FakeEdit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[str] = []
+    original = net.video_full
+
+    def spy(*args: Any) -> Any:
+        read.append(args[-1])
+        return original(*args)
+
+    monkeypatch.setattr(RUNNER.youtube_client, "video_full", spy)
+    post = _core_post()
+    assert "id" not in post
+    result = RUNNER.verify(_req("verify", files, post=post))
+    assert read == [post["posts"][0]["id"]]
+    assert result["state"] == post["state"]
+
+
+@pytest.mark.parametrize(
+    "post",
+    [
+        {"state": "published"},
+        {"state": "published", "posts": []},
+        {"state": "published", "posts": [{"url": "https://www.youtube.com/watch?v=x"}]},
+        {"state": "published", "posts": [{"id": ""}]},
+        {"state": "published", "posts": ["abcDEFgh123"]},
+    ],
+)
+def test_verify_refuses_a_receipt_with_no_video_id_in_posts(
+    files: Path, net: FakeEdit, post: dict[str, Any]
+) -> None:
+    with pytest.raises(ValueError, match="the receipt names no video id"):
+        RUNNER.verify(_req("verify", files, post=post))
+
+
+def test_preview_names_the_video_from_the_core_post_section(files: Path, net: FakeEdit) -> None:
+    receipt = files / "receipt.json"
+    receipt.write_text(json.dumps({**_core_post(), "changes": []}))
+    result = RUNNER.preview(_req("preview", files, assets=[receipt]))
+    data = json.loads((files / result["assets"][0]["file"]).read_text())
+    assert VID in data["summary"]
