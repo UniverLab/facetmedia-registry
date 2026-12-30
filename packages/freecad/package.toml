@@ -1,5 +1,5 @@
 name = "freecad"
-version = "0.1.4"
+version = "0.1.5"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "FreeCAD project"
@@ -34,6 +34,8 @@ spdx = "GPL-2.0-or-later"
 
 [capabilities.drawing]
 summary = "Workshop drawing of a 3D part via scripted FreeCAD TechDraw: a paginated PDF plus its SVG sheets"
+task = "drawing"
+when = "Pick it for a workshop drawing of a 3D part through scripted FreeCAD TechDraw; cad.drawing writes a DXF plan from an ezdxf script."
 kind = "document"
 
 [capabilities.drawing.i18n.es]

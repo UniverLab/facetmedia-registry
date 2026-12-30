@@ -1,5 +1,5 @@
 name = "senko"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Senko project (MIT) · facet offline energy and spectral-centroid implementation"
@@ -45,10 +45,12 @@ spdx = "MIT"
 
 [capabilities.diarize]
 summary = "Speaker segments (JSON and RTTM) from audio on CPU, offline; mixed speech is one segment flagged overlap, never split"
+task = "align"
+when = "Pick it for offline CPU speaker segments that keep mixed speech as one flagged segment; pyannote needs a gated model."
 kind = "text"
 
 [capabilities.diarize.i18n.es]
-summary = "Segmentos por hablante (JSON y RTTM) desde audio en CPU, sin conexión; el habla mezclada es un solo segmento marcado como solapado, nunca dividido"
+summary = "Segmentos por hablante (JSON y RTTM) desde audio en CPU, sin conexión; el habla mezclada queda como un solo segmento"
 
 [capabilities.diarize.inputs.audio]
 type = "path"

@@ -1,5 +1,5 @@
 name = "charts"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Matplotlib Development Team"
@@ -35,11 +35,14 @@ subject = "pillow"
 spdx = "MIT-CMU"
 
 [capabilities.render]
-summary = "Render a publication-grade editorial data chart (bar, horizontal bar, line or scatter) from a CSV or JSON table to a verified PNG or SVG"
+summary = "Publication-grade editorial chart (bar, line or scatter) from a CSV or JSON table to a verified PNG or SVG"
+task = "chart"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for an editorial data chart from a CSV or JSON table with built-in verification; typst.plot suits scientific plots compiled by Typst."
 kind = "image"
 
 [capabilities.render.i18n.es]
-summary = "Genera un gráfico editorial de datos de calidad de publicación (barras, barras horizontales, líneas o dispersión) desde una tabla CSV o JSON a un PNG o SVG verificado"
+summary = "Gráfico editorial de calidad de publicación (barras, líneas o dispersión) desde CSV o JSON a PNG o SVG verificado"
 
 [capabilities.render.inputs.data]
 type = "path"

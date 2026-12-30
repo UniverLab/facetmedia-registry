@@ -1,5 +1,5 @@
 name = "d2"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "D2lang"
@@ -42,11 +42,14 @@ bytes = 20652347
 path = "d2/0.12.0/linux-amd64/d2-v0.12.0-linux-amd64.tar.gz"
 
 [capabilities.diagram]
-summary = "Architecture, sequence, class or ER/SQL diagram from a .d2 source compiled with the ELK engine to a verified SVG or PNG, without a browser"
+summary = "Architecture, sequence, class or ER diagram from a .d2 source to a verified SVG or PNG, with no browser"
+task = "diagram"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for architecture, sequence, class or ER diagrams written as D2 source; mermaid.diagram takes Mermaid source instead."
 kind = "image"
 
 [capabilities.diagram.i18n.es]
-summary = "Diagrama de arquitectura, secuencia, clases o ER/SQL desde una fuente .d2 compilado con el motor ELK a un SVG o PNG verificado, sin navegador"
+summary = "Diagrama de arquitectura, secuencia, clases o ER/SQL desde código .d2 a SVG o PNG verificado, sin navegador"
 
 [capabilities.diagram.inputs.source]
 type = "path"

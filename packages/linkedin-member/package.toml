@@ -1,5 +1,5 @@
 name = "linkedin-member"
-version = "0.2.7"
+version = "0.2.8"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "LinkedIn Corporation · Posts API"
@@ -64,6 +64,8 @@ produced_by = "auth"
 
 [capabilities.post]
 summary = "Post text with images or an MP4 video to the owner's personal LinkedIn profile, then read it back when permitted."
+task = "publish"
+when = "Pick it to post to the owner's personal LinkedIn profile; linkedin.post targets the organisation page instead."
 kind = "post"
 outward = true
 
@@ -103,12 +105,14 @@ description = "Optional video attachment title; defaults to the video filename s
 viewer = "post"
 
 [capabilities.reshare]
-summary = "Reshare a LinkedIn post by URN or URL with optional commentary from the owner's personal profile, then read it back when permitted."
+summary = "Reshare a LinkedIn post by URN or URL with optional commentary from the personal profile, then read it back"
+task = "publish"
+when = "Pick it to reshare a LinkedIn post from the owner's personal profile; linkedin.reshare does it from the organisation account."
 kind = "post"
 outward = true
 
 [capabilities.reshare.i18n.es]
-summary = "Republica una publicación de LinkedIn por URN o URL con comentario opcional desde el perfil personal, y la vuelve a leer cuando está permitido."
+summary = "Republica una publicación de LinkedIn por URN o URL con comentario opcional desde el perfil personal"
 
 [capabilities.reshare.inputs.target]
 type = "string"

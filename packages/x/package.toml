@@ -1,5 +1,5 @@
 name = "x"
-version = "0.3.1"
+version = "0.3.2"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "X Corp · X API v2"
@@ -56,12 +56,14 @@ obtain = "Stored by the browser sign-in after you authorize the app with the pos
 produced_by = "auth"
 
 [capabilities.post]
-summary = "Post text with images or video to the lab's X brand account, one post or a thread, then read it back — the cost shown before the send."
+summary = "Post text with images or video to the lab's X brand account, one post or a thread, the cost shown before sending"
+task = "publish"
+when = "Pick it to post to the lab's X account; x.repost reshares an existing post, and both show the cost before sending."
 kind = "post"
 outward = true
 
 [capabilities.post.i18n.es]
-summary = "Publica texto con imágenes o vídeo en la cuenta de X del laboratorio, un post o un hilo, y lo vuelve a leer — con el coste antes del envío."
+summary = "Publica texto con imágenes o vídeo en la cuenta de X del laboratorio, un post o hilo, con el coste antes del envío"
 
 [capabilities.post.inputs.posts]
 type = "array"
@@ -107,6 +109,8 @@ viewer = "post"
 
 [capabilities.repost]
 summary = "Repost a post by id or URL, plain or as a quote with a comment — the cost shown before the send."
+task = "publish"
+when = "Pick it to repost an X post by id or URL, plain or quoted; x.post publishes new content."
 kind = "post"
 outward = true
 

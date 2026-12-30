@@ -1,5 +1,5 @@
 name = "rembg"
-version = "0.4.0"
+version = "0.4.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Daniel Gatis (rembg) · xuebinqin (U-2-Net)"
@@ -99,11 +99,13 @@ requires_acceptance = false
 terms_url = "https://huggingface.co/PramaLLC/BEN3"
 
 [capabilities.cutout]
-summary = "Background removal from a photo with rembg's U2NetP on CPU, writing the alpha PNG and a checkerboard preview for edge review"
+summary = "Background removal from a photo with rembg's U2NetP on CPU, writing an alpha PNG and a checkerboard preview"
+task = "edit-image"
+when = "Pick it to remove the background of a photo to an alpha PNG; rembg.paper keeps the object and replaces the rest with paper."
 kind = "image"
 
 [capabilities.cutout.i18n.es]
-summary = "Eliminación de fondo de una foto con U2NetP de rembg en CPU, con PNG alfa y vista previa de cuadros para revisar bordes"
+summary = "Quita el fondo de una foto con U2NetP de rembg en CPU, con PNG alfa y vista previa en cuadros"
 
 [capabilities.cutout.inputs.photo]
 type = "path"
@@ -121,11 +123,13 @@ description = "Edge refinement: plain (default, U2NetP only), decontaminate for 
 viewer = "image"
 
 [capabilities.paper]
-summary = "Clean paper for a plate: the object keeps its original pixels while everything outside its rembg U2NetP silhouette becomes even paper with grain"
+summary = "Clean paper for a plate: the object keeps its pixels, everything outside its U2NetP silhouette becomes paper"
+task = "edit-image"
+when = "Pick it for a plate on clean paper that keeps the object's original pixels; rembg.cutout only returns the alpha PNG."
 kind = "image"
 
 [capabilities.paper.i18n.es]
-summary = "Papel limpio para una lámina: el objeto conserva sus píxeles originales mientras todo fuera de su silueta U2NetP de rembg se vuelve papel uniforme con grano"
+summary = "Papel limpio para una lámina: el objeto conserva sus píxeles y lo de fuera de su silueta se vuelve papel"
 
 [capabilities.paper.inputs.plate]
 type = "path"
@@ -137,6 +141,8 @@ viewer = "image"
 
 [capabilities.video]
 summary = "Background removal from a video with BEN3 on CPU, writing a transparent .webm with alpha"
+task = "edit-image"
+when = "Pick it to remove the background of a video into a transparent webm; rembg.cutout works on single photos."
 kind = "video"
 
 [capabilities.video.i18n.es]

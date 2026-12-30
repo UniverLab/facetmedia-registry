@@ -1,6 +1,6 @@
 [project]
 name = "facet-upscale"
-version = "0.4.0"
+version = "0.4.1"
 description = "2x and 4x image super-resolution with SeedVR2 3B int8 via ComfyUI; single-step video super-resolution with RelayVSR X2 via ComfyUI."
 readme = "README.md"
 license = "Apache-2.0"

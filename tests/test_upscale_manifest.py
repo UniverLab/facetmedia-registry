@@ -39,7 +39,7 @@ def test_upscale_is_registered_in_index_and_readme() -> None:
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "upscale"
-    assert MANIFEST["version"] == "0.4.0"
+    assert MANIFEST["version"] == "0.4.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"

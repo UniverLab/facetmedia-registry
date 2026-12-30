@@ -1,5 +1,5 @@
 name = "cad"
-version = "0.8.2"
+version = "0.8.3"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -63,6 +63,8 @@ spdx = "ISC"
 
 [capabilities.solid]
 summary = "3D part from a CadQuery script: STEP, STL, a line view and an optional glb"
+task = "model-3d"
+when = "Pick it for a 3D part from a CadQuery script with STEP and STL output; cad.extrude builds a model from DXF wall outlines instead."
 kind = "cad"
 
 [capabilities.solid.i18n.es]
@@ -126,6 +128,9 @@ viewer = "cad"
 
 [capabilities.drawing]
 summary = "2D plan from an ezdxf script: DXF with an audit, SVG and PNG views"
+task = "drawing"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for a 2D plan from an ezdxf script, written as DXF with an audit; cad.sheets lays out printable sheets from an existing DXF."
 kind = "cad"
 
 [capabilities.drawing.i18n.es]
@@ -171,6 +176,8 @@ viewer = "cad"
 
 [capabilities.sheets]
 summary = "Printable architectural plan sheets from one layered DXF: PDF and per-sheet PNGs at scale"
+task = "drawing"
+when = "Pick it to lay printable architectural sheets at scale from one layered DXF; cad.drawing writes the DXF plan from a script."
 kind = "document"
 
 [capabilities.sheets.i18n.es]
@@ -283,6 +290,8 @@ viewer = "document"
 
 [capabilities.extrude]
 summary = "3D model from closed DXF wall polylines: OBJ, MTL, JSON facts and a shaded view"
+task = "model-3d"
+when = "Pick it to extrude closed DXF wall polylines into a 3D OBJ model; cad.solid builds parts from a CadQuery script."
 kind = "cad"
 
 [capabilities.extrude.i18n.es]

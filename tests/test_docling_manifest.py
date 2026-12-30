@@ -31,7 +31,7 @@ SUMMARY_LIMIT = 200
 
 def test_manifest_identity_and_text_facet() -> None:
     assert MANIFEST["name"] == "docling"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.1.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["provider"] == "LF AI & Data (Docling)"

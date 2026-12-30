@@ -174,7 +174,7 @@ def test_the_engine_is_a_cli_runner_on_312() -> None:
     assert MANIFEST["engine"] == {"type": "python-env", "python": "3.12"}
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
     assert MANIFEST["uses"] == ["textnorm"]
-    assert MANIFEST["version"] == "0.2.1"
+    assert MANIFEST["version"] == "0.2.2"
 
 
 def test_the_engine_depends_on_transformers_and_not_on_sherpa() -> None:

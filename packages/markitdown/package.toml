@@ -1,5 +1,5 @@
 name = "markitdown"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Microsoft (MarkItDown)"
@@ -48,6 +48,8 @@ spdx = "BSD-3-Clause"
 
 [capabilities.convert]
 summary = "Convert a docx, xlsx or pptx document to Markdown instantly on CPU, preserving headings, tables and lists."
+task = "convert"
+when = "Pick it to convert docx, xlsx or pptx to Markdown on CPU, keeping headings, tables and lists; docling.extract handles complex PDFs."
 kind = "document"
 
 [capabilities.convert.i18n.es]

@@ -286,7 +286,7 @@ def test_run_plain_repost_writes_repost_record_with_subject(net: FakeNet) -> Non
     req = _request("run", {"inputs": {"target": TARGET_URL}})
     result = RUNNER.runner._verbs["run"](req)
     assert set(result) == {"tool", "post"}
-    assert result["tool"] == {"name": "Bluesky", "version": "0.2.0"}
+    assert result["tool"] == {"name": "Bluesky", "version": "0.2.1"}
     post = result["post"]
     assert set(post) == {"network", "account", "state", "posts", "cost"}
     assert post["network"] == "bluesky"

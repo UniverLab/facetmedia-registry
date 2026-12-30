@@ -328,7 +328,7 @@ def _setup_env(tmp_path: Path) -> tuple[Path, Path]:
 def _facet_home(tmp_path: Path, tag: str) -> tuple[Path, dict[str, str], dict[str, str]]:
     """A fake facet home with the pinned ComfyUI checkout and small weights."""
     home = tmp_path / f"facet-{tag}"
-    checkout = home / "servers" / "upscale" / "0.4.0" / SERVER_REV12
+    checkout = home / "servers" / "upscale" / "0.4.1" / SERVER_REV12
     checkout.mkdir(parents=True, exist_ok=True)
     (checkout / "main.py").write_text("# stub checkout\n", encoding="utf-8")
     weights_dir = tmp_path / f"seedvr2-{tag}"
@@ -446,7 +446,7 @@ def test_run_seedvr_2x_exact_size_backend_and_params(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert done.stderr == ""
     asset = res["assets"][0]
-    assert res["tool"] == {"name": "SeedVR2", "version": "0.4.0"}
+    assert res["tool"] == {"name": "SeedVR2", "version": "0.4.1"}
     assert asset["file"] == "sample-2x.png"
     assert asset["properties"]["width"] == SRC_W * 2
     assert asset["properties"]["height"] == SRC_H * 2
@@ -779,7 +779,7 @@ def _doctor_setup(tmp_path: Path, tag: str) -> tuple[Path, dict[str, str], dict[
     """Fake GPU, exact-size model stubs and checkout for doctor checks."""
     stub_dir, piece_dir = _setup_env(tmp_path)
     home = tmp_path / f"facet-doc-{tag}"
-    checkout = home / "servers" / "upscale" / "0.4.0" / SERVER_REV12
+    checkout = home / "servers" / "upscale" / "0.4.1" / SERVER_REV12
     checkout.mkdir(parents=True, exist_ok=True)
     (checkout / "main.py").write_text("# stub checkout\n", encoding="utf-8")
     manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))

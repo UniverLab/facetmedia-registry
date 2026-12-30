@@ -1,5 +1,5 @@
 name = "svganim"
-version = "0.1.5"
+version = "0.1.6"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "UniverLab (svganim)"
@@ -78,6 +78,8 @@ spdx = "Apache-2.0"
 
 [capabilities.bake]
 summary = "Bake a self-contained animated SVG from a Node script and its data, with every label drawn as a path"
+task = "bake"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
 kind = "image"
 
 [capabilities.bake.i18n.es]

@@ -1,5 +1,5 @@
 name = "pdf-ops"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "pikepdf · pypdfium2"
@@ -44,6 +44,8 @@ spdx = "MIT"
 
 [capabilities.merge]
 summary = "Combine two or more PDFs into one PDF, in the given order"
+task = "pdf"
+when = "Pick it to combine two or more PDFs in order; pdf-ops.split takes pages out of one PDF."
 kind = "document"
 
 [capabilities.merge.i18n.es]
@@ -71,6 +73,8 @@ viewer = "document"
 
 [capabilities.split]
 summary = "Extract a page range or selection from a PDF into a new PDF"
+task = "pdf"
+when = "Pick it to pull a page range out of a PDF into a new file; pdf-ops.merge joins files."
 kind = "document"
 
 [capabilities.split.i18n.es]
@@ -97,6 +101,8 @@ viewer = "document"
 
 [capabilities.compress]
 summary = "Recompress a PDF's streams and linearize it for fast web viewing"
+task = "compress"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
 kind = "document"
 
 [capabilities.compress.i18n.es]
@@ -118,6 +124,8 @@ viewer = "document"
 
 [capabilities.rasterize]
 summary = "Render PDF pages to PNGs for visual inspection"
+task = "convert"
+when = "Pick it to render PDF pages to PNGs for visual inspection; pdf-ops.compress and pdf-ops.split change the PDF file itself."
 kind = "image"
 
 [capabilities.rasterize.i18n.es]
@@ -151,6 +159,8 @@ viewer = "image"
 
 [capabilities.sign]
 summary = "Stamp a signature image onto a PDF page at a given position"
+task = "pdf"
+when = "Pick it to stamp a signature image onto one PDF page at a position; pdf-ops.redact removes content instead."
 kind = "document"
 
 [capabilities.sign.i18n.es]
@@ -198,6 +208,8 @@ viewer = "document"
 
 [capabilities.ocr]
 summary = "Overlay invisible OCR text on scanned PDF pages so they read as searchable documents"
+task = "pdf"
+when = "Pick it to make scanned PDF pages searchable with invisible OCR text; pdf-ops.rasterize only renders pages to PNG."
 kind = "document"
 
 [capabilities.ocr.i18n.es]
@@ -225,6 +237,8 @@ viewer = "document"
 
 [capabilities.redact]
 summary = "Burn text or rectangular regions out of a PDF so the content is no longer recoverable"
+task = "pdf"
+when = "Pick it to permanently remove text or regions from a PDF so they cannot be recovered; pdf-ops.sign only stamps."
 kind = "document"
 
 [capabilities.redact.i18n.es]

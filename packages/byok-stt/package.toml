@@ -1,5 +1,5 @@
 name = "byok-stt"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Deepgram"
@@ -35,6 +35,8 @@ link = "https://console.deepgram.com/api-keys"
 
 [capabilities.transcribe]
 summary = "Transcribe audio with a paid model on your own key, with the cost stated before anything is spent."
+task = "transcribe"
+when = "Pick it for a transcript from a paid model on your own key, with the cost stated first; the local transcribe capabilities need no key."
 kind = "text"
 
 [capabilities.transcribe.i18n.es]

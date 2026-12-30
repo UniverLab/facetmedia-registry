@@ -1,5 +1,5 @@
 name = "pillow"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Jeffrey A. Clark and contributors (Pillow)"
@@ -27,11 +27,13 @@ subject = "pillow"
 spdx = "MIT-CMU"
 
 [capabilities.base]
-summary = "Convert a still between PNG, JPEG and WebP, resize it exact or aspect-preserving, or lay a contact sheet of it, one op per table applied in order"
+summary = "Convert a still between PNG, JPEG and WebP, resize it, or lay a contact sheet; ops run in table order"
+task = "convert"
+when = "Pick it to convert, resize or contact-sheet a still with ordered ops; pillow.retouch applies photo edits such as grading and framing."
 kind = "image"
 
 [capabilities.base.i18n.es]
-summary = "Convierte una imagen fija entre PNG, JPEG y WebP, la redimensiona exacta o con proporción, o arma una hoja de contactos, una op por tabla aplicada en orden"
+summary = "Convierte una imagen entre PNG, JPEG y WebP, la redimensiona o arma una hoja de contactos, en orden"
 
 [capabilities.base.inputs.image]
 type = "path"
@@ -84,11 +86,13 @@ description = "sheet only, required there: number of tile rows."
 viewer = "image"
 
 [capabilities.retouch]
-summary = "Retouch a photo on CPU with deterministic crop, flip, rotate, autocontrast, color grading, sharpening, and editorial border framing"
+summary = "Retouch a photo on CPU with deterministic crop, flip, rotate, autocontrast, grading, sharpening and framing"
+task = "edit-image"
+when = "Pick it for deterministic CPU photo retouching such as crop, grading and editorial framing; pillow.base only converts, resizes or makes contact sheets."
 kind = "image"
 
 [capabilities.retouch.i18n.es]
-summary = "Retoca una foto en CPU con recorte de proporción, volteo, rotación, autocontraste, ajuste de color, enfoque y marco editorial"
+summary = "Retoca una foto en CPU con recorte, volteo, rotación, autocontraste, color, enfoque y marco editorial"
 
 [capabilities.retouch.inputs.image]
 type = "path"

@@ -1,5 +1,5 @@
 name = "tiktok"
-version = "0.1.11"
+version = "0.1.12"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "TikTok Pte. Ltd. · Content Posting API"
@@ -64,11 +64,13 @@ produced_by = "auth"
 
 [capabilities.post]
 summary = "Send one video or a photo set to the lab's TikTok account inbox as a draft, then read its publish status back."
+task = "publish"
+when = "Pick it to send a video or photo set to the lab's TikTok inbox as a draft; the other publish capabilities cover other platforms."
 kind = "post"
 outward = true
 
 [capabilities.post.i18n.es]
-summary = "Envía un vídeo o una serie de fotos a la bandeja de la cuenta de TikTok del laboratorio como borrador, y vuelve a leer su estado."
+summary = "Envía un vídeo o fotos a la bandeja de TikTok del laboratorio como borrador, y vuelve a leer su estado"
 
 [capabilities.post.inputs.caption]
 type = "string"

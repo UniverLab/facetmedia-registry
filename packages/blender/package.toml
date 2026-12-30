@@ -1,5 +1,5 @@
 name = "blender"
-version = "0.1.10"
+version = "0.1.11"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Blender project (Blender Foundation)"
@@ -33,11 +33,16 @@ subject = "Blender (the host application this package drives)"
 spdx = "GPL-2.0-or-later"
 
 [capabilities.scene]
-summary = "A still from the agent's own Blender script, rendered with facet-owned output settings (1920x1080, ~2 s)"
+summary = "A still from the agent's own Blender script, rendered with facet-owned output at 1920x1080"
+task = "model-3d"
+recommended = { gpu-8 = true, gpu-24 = true }
+when = "Pick it for a still rendered from your own Blender script; blender.views gives named camera views of an existing model without a script."
+timing = "about 2 s"
 kind = "image"
 
 [capabilities.scene.i18n.es]
-summary = "Una imagen fija del script Blender del agente, renderizada con ajustes propios de facet (1920x1080, ~2 s)"
+summary = "Una imagen fija del script Blender del agente, con salida propia de facet a 1920x1080"
+timing = "unos 2 s"
 
 [capabilities.scene.inputs.script]
 type = "path"
@@ -93,11 +98,13 @@ description = "Cycles sampling seed; recorded either way."
 viewer = "image"
 
 [capabilities.animation]
-summary = "An animation from the agent's own Blender script, encoded by Blender's own FFmpeg output (120 frames at 1920x1080, 24 fps)"
+summary = "An animation from the agent's own Blender script, encoded by Blender's FFmpeg output (120 frames, 24 fps)"
+task = "animation"
+when = "Pick it when the motion must come from your own Blender script; the generative capabilities here make clips from stills instead."
 kind = "video"
 
 [capabilities.animation.i18n.es]
-summary = "Una animación del script Blender del agente, codificada con la salida FFmpeg propia de Blender (120 fotogramas a 1920x1080, 24 fps)"
+summary = "Animación del script Blender del agente, codificada por la salida FFmpeg de Blender (120 fotogramas, 24 fps)"
 
 [capabilities.animation.inputs.script]
 type = "path"
@@ -167,11 +174,13 @@ description = "Frame rate; facet applies it after the script."
 viewer = "video"
 
 [capabilities.assets]
-summary = "Versioned Poly Haven skies, textures and models fetched once into the shared models dir, with a receipt that verify re-checks."
+summary = "Versioned Poly Haven skies, textures and models, fetched once into the shared models folder with a receipt"
+task = "model-3d"
+when = "Pick it to fetch versioned Poly Haven skies, textures or models for a Blender scene; blender.scene and blender.views then use them."
 kind = "text"
 
 [capabilities.assets.i18n.es]
-summary = "Cielos, texturas y modelos versionados de Poly Haven descargados una vez al directorio compartido de modelos, con un recibo que verify vuelve a comprobar."
+summary = "Cielos, texturas y modelos de Poly Haven versionados, descargados una vez al directorio compartido con recibo"
 
 [capabilities.assets.inputs.name]
 type = "string"
@@ -200,11 +209,13 @@ description = "Pinned resolution; the lab default applies when omitted (2k for s
 viewer = "generic"
 
 [capabilities.views]
-summary = "Named cameras over an OBJ or GLB model, in clay or colour, without writing a Blender script (aerial, pedestrian, axo and camera views)"
+summary = "Named cameras over an OBJ or GLB model, in clay or colour, with no Blender script (aerial, pedestrian, axo)"
+task = "model-3d"
+when = "Pick it for named camera views of an OBJ or GLB model without writing a script; blender.scene needs your own script."
 kind = "image"
 
 [capabilities.views.i18n.es]
-summary = "Cámaras nombradas sobre un modelo OBJ o GLB, en clay o color, sin escribir un script de Blender (vistas aérea, peatonal, axonométrica y de cámara)"
+summary = "Cámaras con nombre sobre un modelo OBJ o GLB, en clay o color, sin script Blender (aérea, peatonal, axo)"
 
 [capabilities.views.inputs.model]
 type = "path"

@@ -1,5 +1,5 @@
 name = "pyannote"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "pyannoteAI (speaker-diarization-community-1) · facet high-accuracy diarization with exclusive Whisper/Cohere cross"
@@ -68,11 +68,13 @@ obtain = "Create a read token in the Hugging Face settings under Access Tokens a
 link = "https://huggingface.co/settings/tokens"
 
 [capabilities.diarize]
-summary = "Speaker segments (JSON and RTTM) from audio on CPU with the gated pyannote model; exclusive mode attributes each Whisper or Cohere word to its speaker"
+summary = "Speaker segments (JSON and RTTM) from audio on CPU with the gated pyannote model; exclusive mode attributes words"
+task = "align"
+when = "Pick it for speaker segments from the gated pyannote model and exclusive word attribution; senko is the offline CPU alternative."
 kind = "text"
 
 [capabilities.diarize.i18n.es]
-summary = "Diarización precisa por hablante en CPU con JSON y RTTM; el modo exclusivo atribuye cada palabra de Whisper o Cohere a su hablante"
+summary = "Segmentos por hablante (JSON y RTTM) desde audio en CPU con el modelo pyannote; modo exclusivo asigna palabras"
 
 [capabilities.diarize.inputs.audio]
 type = "path"

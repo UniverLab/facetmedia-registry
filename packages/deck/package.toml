@@ -1,5 +1,5 @@
 name = "deck"
-version = "0.1.5"
+version = "0.1.6"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "facet"
@@ -53,11 +53,13 @@ subject = "pdfjs-dist"
 spdx = "Apache-2.0"
 
 [capabilities.slides]
-summary = "Author slides as HTML with a CSS @page size and one page break per slide, exported to a paginated PDF plus one PNG per page"
+summary = "Author slides as HTML with CSS @page sizing and one page break per slide, exported to a paginated PDF and PNGs"
+task = "slides"
+when = "Pick it for slides authored in HTML and CSS with a paginated PDF; typst.slides builds slides in Typst and deck.presenter adds speaker notes."
 kind = "document"
 
 [capabilities.slides.i18n.es]
-summary = "Crea diapositivas como HTML con tamaño CSS @page y un salto de página por diapositiva, exportadas a un PDF paginado más un PNG por página"
+summary = "Diapositivas en HTML con tamaño CSS @page y un salto por diapositiva, exportadas a PDF paginado y PNG"
 
 [capabilities.slides.inputs.source]
 type = "path"
@@ -95,11 +97,13 @@ description = "Speaker note shown for that slide in the presenter view."
 viewer = "slides"
 
 [capabilities.page]
-summary = "Lay out a one-page infographic or poster from HTML + CSS + SVG, exported to a one-page PDF plus its page PNG through the pinned Chromium's screen-media measured-height render"
+summary = "One-page infographic or poster from HTML, CSS and SVG, exported to a one-page PDF and its PNG"
+task = "drawing"
+when = "Pick it for a one-page infographic or poster laid out in HTML, CSS and SVG; deck.slides handles multi-page slide decks."
 kind = "document"
 
 [capabilities.page.i18n.es]
-summary = "Maqueta una infografía o póster de una página desde HTML + CSS + SVG, exportada a un PDF de una página más su PNG con el renderizado de altura medida del Chromium fijado"
+summary = "Infografía o póster de una página desde HTML, CSS y SVG, exportada a PDF de una página y PNG"
 
 [capabilities.page.inputs.source]
 type = "path"
@@ -121,11 +125,14 @@ description = "Recorded seed; the one-page export is deterministic, so it labels
 viewer = "document"
 
 [capabilities.presenter]
-summary = "Attach one speaker note per slide and build a self-contained presenter file with speaker view and notes from the same deck"
+summary = "Attach one speaker note per slide and build a self-contained presenter file with speaker view and notes"
+task = "slides"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it to add speaker notes to a deck and build a self-contained presenter file; deck.slides makes the deck itself."
 kind = "document"
 
 [capabilities.presenter.i18n.es]
-summary = "Agrega una nota de orador por diapositiva y genera un archivo de presentación autocontenido con vista de orador y notas desde el mismo deck"
+summary = "Añade una nota de orador por diapositiva y crea un archivo de presentación autocontenido con vista de orador"
 
 [capabilities.presenter.inputs.source]
 type = "path"

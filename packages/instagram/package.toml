@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.6.0"
+version = "0.6.1"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Unified Login"
@@ -108,12 +108,14 @@ required = false
 obtain = "Shown once with the access key in the Cloudflare R2 token dialog, with read, write and delete permission on that one bucket only; run facet secret set instagram storage-secret-key."
 
 [capabilities.post]
-summary = "Publish one image to the lab's Instagram professional account, with a preview before the OK."
+summary = "Publish an image, reel or carousel to the person's Instagram professional account, with a preview before the OK."
+task = "publish"
+when = "Pick it to publish an image, reel or carousel to Instagram with a preview; the other publish capabilities cover other platforms."
 kind = "post"
 outward = true
 
 [capabilities.post.i18n.es]
-summary = "Publica una imagen, un reel o un carrusel en la cuenta profesional de Instagram de la persona, con vista previa y comprobación posterior."
+summary = "Publica una imagen, reel o carrusel en la cuenta profesional de Instagram, con vista previa antes del OK."
 
 [capabilities.post.preview]
 viewer = "post"

@@ -1,5 +1,5 @@
 name = "whisper-subs"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "UniverLab (whisper-subs)"
@@ -28,6 +28,8 @@ spdx = "MIT"
 
 [capabilities.subtitles]
 summary = "Convert a whisper sidecar's timed segments into a validated SRT or VTT subtitle file"
+task = "subtitles"
+when = "Pick it to turn a whisper sidecar's timed segments into a validated SRT or VTT file; video-ops.burn-subs then burns it in."
 kind = "text"
 
 [capabilities.subtitles.i18n.es]

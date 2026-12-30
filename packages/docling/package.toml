@@ -1,5 +1,5 @@
 name = "docling"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "LF AI & Data (Docling)"
@@ -56,6 +56,8 @@ spdx = "BSD-3-Clause"
 
 [capabilities.extract]
 summary = "Extract a complex PDF (tables and hierarchy) to Markdown and JSON on CPU, with optional GPU acceleration."
+task = "convert"
+when = "Pick it to extract a complex PDF with tables and hierarchy into Markdown and JSON; markitdown.convert is faster for docx, xlsx and pptx files."
 kind = "text"
 
 [capabilities.extract.i18n.es]

@@ -1,5 +1,5 @@
 name = "audiogram"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "UniverLab · NumPy + Pillow + FFmpeg"
@@ -44,10 +44,13 @@ spdx = "MIT-CMU"
 
 [capabilities.render]
 summary = "Render an audio-reactive waveform or frequency-bars MP4 video from an audio clip over an editorial card or cover image"
+task = "animation"
+recommended = { no-gpu = true }
+when = "Pick it for an audio-reactive MP4 over an editorial card or cover image; the comfy and hyperframes capabilities draw from images or HTML instead."
 kind = "video"
 
 [capabilities.render.i18n.es]
-summary = "Genera un video MP4 con forma de onda o barras de frecuencia que reaccionan al audio, sobre una tarjeta editorial o imagen de portada"
+summary = "Genera un MP4 con forma de onda o barras de frecuencia que reaccionan al audio, sobre una tarjeta o portada"
 
 [capabilities.render.inputs.audio]
 type = "path"

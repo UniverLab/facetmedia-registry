@@ -1,5 +1,5 @@
 name = "bluesky"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Bluesky Social PBC · AT Protocol"
@@ -41,6 +41,9 @@ link = "https://bsky.app/settings/app-passwords"
 
 [capabilities.post]
 summary = "Post text with images or video to the lab's Bluesky brand account, one post or a thread, then read it back."
+task = "publish"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it to post text, images or video to the lab's Bluesky account as one post or a thread; bluesky.repost reshares an existing post."
 kind = "post"
 outward = true
 
@@ -107,6 +110,8 @@ viewer = "post"
 
 [capabilities.repost]
 summary = "Repost a Bluesky post by AT-URI or URL, plain or as a quote with a comment, then read it back."
+task = "publish"
+when = "Pick it to repost an existing Bluesky post, plain or quoted; bluesky.post publishes new content."
 kind = "post"
 outward = true
 

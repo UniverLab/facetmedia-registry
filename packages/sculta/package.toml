@@ -1,5 +1,5 @@
 name = "sculta"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "wrong-nebula (Sculta)"
@@ -82,11 +82,13 @@ bytes = 4034554
 path = "sculta/0.4.7/windows-x86_64/sculta.exe"
 
 [capabilities.model]
-summary = "Watertight 3D part from a Sculta-Pipe script: STEP B-rep, GLB, STL, OBJ and an SVG blueprint, checked by lint, volume and bounding box"
+summary = "Watertight 3D part from a Sculta-Pipe script: STEP B-rep, GLB, STL, OBJ and an SVG blueprint, checked"
+task = "model-3d"
+when = "Pick it for a watertight part from a Sculta-Pipe script with STEP, GLB and an SVG blueprint; bob.render is the CPU render of the same kind of script."
 kind = "cad"
 
 [capabilities.model.i18n.es]
-summary = "Pieza 3D estanca a partir de un script Sculta-Pipe: B-rep STEP, GLB, STL, OBJ y un plano SVG, verificada por lint, volumen y caja envolvente"
+summary = "Pieza 3D estanca desde un script Sculta-Pipe: B-rep STEP, GLB, STL, OBJ y plano SVG, verificada"
 
 [capabilities.model.inputs.script]
 type = "path"

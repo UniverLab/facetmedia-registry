@@ -1,5 +1,5 @@
 name = "kokoro"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "hexgrad (model) · thewh1teagle (kokoro-onnx)"
@@ -101,6 +101,9 @@ terms_url = "https://huggingface.co/Systran/faster-whisper-small"
 
 [capabilities.speak]
 summary = "Narration from text on CPU (Spanish and English), checked by transcription"
+task = "narrate"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for narration on CPU with no key, in Spanish or English; qwen3tts.speak and voicestudio.speak need more hardware."
 kind = "audio"
 
 [capabilities.speak.i18n.es]

@@ -130,7 +130,7 @@ RECT_9377_TOL = 0.05
 
 def test_manifest_and_skill_contract() -> None:
     manifest = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.3.2"
+    assert manifest["version"] == "0.3.3"
     assert manifest["facet"] == "cad"
     assert manifest["uses"] == ["archdraw"]
     assert manifest["requirements"]["gpu"] is False

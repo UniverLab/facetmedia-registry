@@ -1,5 +1,5 @@
 name = "stock"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Pexels · Pixabay"
@@ -45,11 +45,13 @@ obtain = "Copy the key from the API section of the Pixabay account settings"
 link = "https://pixabay.com/api/docs/"
 
 [capabilities.search]
-summary = "Search licensed stock video and images across the Pexels and Pixabay catalogues, with provider, URLs, dimensions or duration, and license for each hit."
+summary = "Search licensed stock video and images on Pexels and Pixabay, with provider, URLs and the licence of each hit"
+task = "clip"
+when = "Pick it to find licensed stock video or images on Pexels and Pixabay before fetching one; stock.fetch and stock.proxy download the chosen file."
 kind = "video"
 
 [capabilities.search.i18n.es]
-summary = "Busca vídeo e imágenes de stock con licencia en los catálogos de Pexels y Pixabay, con proveedor, URLs, dimensiones o duración, y licencia por resultado."
+summary = "Busca vídeo e imágenes de stock con licencia en Pexels y Pixabay, con proveedor, URLs y licencia por resultado"
 
 [capabilities.search.inputs.query]
 type = "string"
@@ -81,6 +83,8 @@ viewer = "generic"
 
 [capabilities.fetch]
 summary = "Download one chosen stock file and write its asset record with sha256, provenance and license."
+task = "clip"
+when = "Pick it to download the stock file you chose from stock.search, with its sha256 and licence record; stock.proxy fetches a lighter editing copy."
 kind = "video"
 
 [capabilities.fetch.i18n.es]
@@ -119,11 +123,13 @@ description = "Who accepted the license for this fetch, recorded in the asset re
 viewer = "generic"
 
 [capabilities.proxy]
-summary = "Download a lightweight editing proxy (720p video, sample image) and write its record with sha256, provenance, the heavy file URL and license."
+summary = "Download a light editing proxy (720p video, sample image) and its record with sha256, provenance and licence"
+task = "clip"
+when = "Pick it to download a light 720p editing proxy and its record, with the heavy file's URL, instead of the full stock file."
 kind = "video"
 
 [capabilities.proxy.i18n.es]
-summary = "Descarga un proxy liviano de edición (video 720p, imagen de muestra) y escribe su registro con sha256, procedencia, URL del pesado y licencia."
+summary = "Descarga un proxy liviano de edición (vídeo 720p, imagen de muestra) y su registro con sha256 y licencia"
 
 [capabilities.proxy.inputs.provider]
 type = "string"

@@ -206,7 +206,7 @@ def test_run_writes_a_png_at_the_requested_size(tmp_path: Path) -> None:
     )
     assert done.returncode == 0, done.stderr
     assert result is not None
-    assert result["tool"] == {"name": "Editorial Charts", "version": "0.1.0"}
+    assert result["tool"] == {"name": "Editorial Charts", "version": "0.1.1"}
     assert [asset["file"] for asset in result["assets"]] == ["quarter.png"]
     asset = result["assets"][0]
     assert asset["kind"] == "image"
