@@ -66,8 +66,8 @@ def test_page_names_every_input_key(page: Path) -> None:
     assert missing == []
 
 
-def test_manifest_declares_the_five_input_keys() -> None:
-    assert set(_input_keys()) == {"caption", "media", "path", "alt", "story"}
+def test_manifest_declares_the_seven_input_keys() -> None:
+    assert set(_input_keys()) == {"caption", "media", "path", "alt", "story", "cover", "cover-at"}
 
 
 @pytest.mark.parametrize("page", PAGES[:2], ids=lambda page: page.relative_to(REPO).as_posix())

@@ -13,7 +13,7 @@ INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 
 def test_the_package_is_experimental_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "instagram"
-    assert MANIFEST["version"] == "0.6.1"
+    assert MANIFEST["version"] == "0.7.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["facet"] == "publish"
     assert MANIFEST["experimental"] is True
@@ -88,7 +88,7 @@ def test_the_storage_secrets_name_r2_and_bucket_only_keys() -> None:
         "storage-access-key",
         "storage-secret-key",
     ):
-        assert "images and old-method" in secrets[name]["description"]
+        assert "images, covers and old-method" in secrets[name]["description"]
     assert secrets["storage-endpoint"]["obtain"].startswith("Cloudflare R2")
     assert "https://s3.<region>.amazonaws.com" in secrets["storage-endpoint"]["obtain"]
     assert "Any S3-compatible storage works" in secrets["storage-endpoint"]["obtain"]
@@ -127,3 +127,14 @@ def test_the_story_input_is_an_optional_boolean_that_needs_unified_login() -> No
     assert story["type"] == "boolean"
     assert story["required"] is False
     assert "Unified Login" in story["description"]
+
+
+def test_the_cover_inputs_are_an_optional_string_and_an_optional_number() -> None:
+    inputs = MANIFEST["capabilities"]["post"]["inputs"]
+    assert inputs["cover"]["type"] == "string"
+    assert inputs["cover"]["required"] is False
+    assert "reel only" in inputs["cover"]["description"]
+    assert inputs["cover-at"]["type"] == "number"
+    assert inputs["cover-at"]["required"] is False
+    assert inputs["cover-at"]["min"] == 0
+    assert "reel only" in inputs["cover-at"]["description"]

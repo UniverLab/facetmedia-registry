@@ -395,9 +395,14 @@ def doctor(req: Request) -> dict[str, Any]:
         return {
             "checks": [_doctor_check(False, f"letria {MIN_LETRIA_TEXT}+ not found on PATH", hint)]
         }
+    # Probe from the run's own out dir, never the caller's cwd: the probe must
+    # not depend on (or scan) whatever tree the core invoked us from.
+    probe_dir = req.out_dir
+    probe_dir.mkdir(parents=True, exist_ok=True)
     try:
         done = subprocess.run(
             [exe, "--version"],
+            cwd=str(probe_dir),
             capture_output=True,
             text=True,
             check=False,

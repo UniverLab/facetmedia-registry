@@ -99,11 +99,17 @@ def _encode(image: Image.Image) -> bytes:
     )
 
 
-def prepare_image(path: Path, out_dir: Path) -> PreparedImage:
+def is_nine_by_sixteen(width: int, height: int) -> bool:
+    """Whether the pixel size is exactly 9:16, the reel cover Meta crops to."""
+    return width * 16 == height * 9
+
+
+def _convert(path: Path, out_dir: Path, check_ratio: bool) -> PreparedImage:
     """Convert one image to a JPEG in ``out_dir``, named after the input's stem."""
     with Image.open(path) as opened:
         width, height = opened.size
-        _check_ratio(width, height)
+        if check_ratio:
+            _check_ratio(width, height)
         icc = opened.info.get("icc_profile")
         image = _to_srgb(_flatten(opened), icc)
     new_width, new_height = _target_size(width, height)
@@ -114,6 +120,16 @@ def prepare_image(path: Path, out_dir: Path) -> PreparedImage:
     out_path = out_dir / f"{path.stem}.jpg"
     out_path.write_bytes(_encode(image))
     return PreparedImage(path=out_path, width=new_width, height=new_height)
+
+
+def prepare_image(path: Path, out_dir: Path) -> PreparedImage:
+    """Convert one image to a JPEG in ``out_dir``, refusing a ratio outside 4:5 to 1.91."""
+    return _convert(path, out_dir, True)
+
+
+def prepare_cover(path: Path, out_dir: Path) -> PreparedImage:
+    """Convert one reel cover to a JPEG in ``out_dir``; the ratio check is skipped."""
+    return _convert(path, out_dir, False)
 
 
 def check_video(path: Path) -> Path:

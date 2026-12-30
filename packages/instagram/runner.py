@@ -109,14 +109,14 @@ def _stored_check(name: str, fix: str) -> dict[str, Any]:
 
 
 def _storage_check(name: str, unified: bool) -> dict[str, Any]:
-    """A storage secret check: a video-only unified connection needs none, so it passes unset."""
+    """A storage secret check: a video-only unified piece with no cover needs none."""
     if _stored(name) is not None:
         return _check(name, True, f"{name} is stored")
     if unified:
         return _check(
             name,
             True,
-            f"{name} is not stored: optional, needed for images and old-method accounts",
+            f"{name} is not stored: optional, needed for images, covers and old-method accounts",
         )
     return _check(name, False, f"{name} is not stored", f"facet secret set instagram {name}")
 
