@@ -397,8 +397,8 @@ def test_the_thirteen_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_6_5() -> None:
-    assert MANIFEST["version"] == "0.6.6"
+def test_the_package_is_at_version_0_6_7() -> None:
+    assert MANIFEST["version"] == "0.6.7"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b8,<0.2"
 

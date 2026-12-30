@@ -288,6 +288,25 @@ def _entry_image(req: Request, entry: dict[str, Any]) -> Path:
     return path if path.is_absolute() else req.piece_dir / path
 
 
+def _piece_path(req: Request, raw: str | Path) -> Path:
+    """A piece file as a path: absolute as given, relative to the piece folder otherwise."""
+    path = Path(raw)
+    return path if path.is_absolute() else req.piece_dir / path
+
+
+def _starting_inputs(req: Request, entry: dict[str, Any], source: Path | None) -> list[str]:
+    """The starting image an asset came from, the way the core's provenance lists it.
+
+    A clip starts from its entry's first frame, an edit from the piece's source
+    image; a still has no starting image and keeps an empty list.
+    """
+    if req.capability == CLIP_CAPABILITY:
+        return [str(_piece_path(req, entry["image"]))]
+    if req.capability == EDIT_CAPABILITY and source is not None:
+        return [str(_piece_path(req, source))]
+    return []
+
+
 def _upload_entry(req: Request, entry: dict[str, Any]) -> str:
     """Upload one clip's first frame; the server's name is what LoadImage wants."""
     source = _entry_image(req, entry)
@@ -662,6 +681,7 @@ def run(req: Request) -> dict[str, Any]:
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
             asset = _asset({**entry_values, **meta}, path, license, video, draft)
+            asset["inputs"] = _starting_inputs(req, entry, source)
             asset["properties"] = {**asset["properties"], **tile_fields}
             if requested_sizes is not None:
                 _record_clip_size(asset, entry_values, requested_sizes[index], path)
