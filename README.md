@@ -31,7 +31,7 @@ the core:
 
 | Facet | Package | What it does |
 |-------|---------|--------------|
-| audio | acestep | Instrumental beds from an English caption with ACE-Step 1.5, 30 s per piece or up to 300 s with `target-duration` chaining one 30 s render, reproducible from a seed with optional tempo, key, metre (one of 2/4, 3/4, 4/4 or 6/8), steps and guidance over the server's defaults, checked by duration, peak and a silence check |
+| audio | acestep | Instrumental beds from an English caption with ACE-Step 1.5, 30 s per piece or up to 300 s with `target-duration` chaining one 30 s render, reproducible from a seed with optional tempo, key, metre (one of 2/4, 3/4, 4/4 or 6/8), steps and guidance over the tier's defaults, rendered on ComfyUI's own ACE-Step 1.5 nodes, retried with the next seed on interior silence, checked by duration, peak and interior silence |
 | audio | ffmpeg | Clean, normalise, mix, convert and add a room reverb (small or medium) or an accent echo marking a quote (whole clip or a time window) to audio clips with FFmpeg, with loudness and duration verified |
 | audio | deepfilter | Studio-grade 48 kHz neural voice noise suppression on CPU with the pinned DeepFilterNet3 static binary, checked by duration, peak and loudness |
 | audio | lavasr | CPU-first vocal restoration and bandwidth super-resolution (8 to 48 kHz with optional denoise) via LavaSR v2, preserving source channels and duration with verified receipt and Apache-2.0 / MIT license record |
