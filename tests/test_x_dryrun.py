@@ -236,7 +236,9 @@ def test_dry_run_warns_about_over_long_text(tmp_path: Path, piece: dict[str, Any
 
 def test_dry_run_warns_about_an_image_over_the_limit(tmp_path: Path, piece: dict[str, Any]) -> None:
     big = tmp_path / "grande.png"
-    big.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * (5 * 1024 * 1024 + 1))
+    big.write_bytes(b"\x89PNG\r\n\x1a\n")
+    with big.open("r+b") as handle:
+        handle.truncate(5 * 1024 * 1024 + 1)
     inputs = _inputs(piece["png"], images=[{"post": 1, "path": str(big), "alt": "Grande."}])
     result = RUNNER.runner._verbs["dry-run"](_request(tmp_path, inputs))
     assert any("5242880" in warning for warning in result["posts"][0]["warnings"])

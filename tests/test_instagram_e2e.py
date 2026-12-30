@@ -44,14 +44,16 @@ REFRESH = "/v27.0/refresh_access_token"
 RENEWAL_LIFETIME_S = 5184000
 
 
-def _scratch(tmp_path: Path, fake_url: str, *, storage: bool = True) -> tuple[dict[str, str], Path]:
+def _scratch(
+    tmp_path: Path, fake_url: str, shared_registry: Path, *, storage: bool = True
+) -> tuple[dict[str, str], Path]:
     """The scratch home and env, with the package pulled from the test's copy.
 
     ``storage=False`` leaves every secret unset, as a dry run with no secrets needs.
     """
     home = tmp_path / LONG_HOME
     home.mkdir(exist_ok=True)
-    registry = make_registry(tmp_path, fake_url)
+    registry = make_registry(tmp_path, fake_url, shared=shared_registry)
     env = facet_env(home, registry)
     pulled = facet(["pull", "--package", PACKAGE, "--yes"], env, tmp_path)
     assert pulled.returncode == EXIT_OK, pulled.stderr
@@ -60,9 +62,11 @@ def _scratch(tmp_path: Path, fake_url: str, *, storage: bool = True) -> tuple[di
     return env, home
 
 
-def test_pull_then_store_the_token_and_the_doctor_reads_it(tmp_path: Path) -> None:
+def test_pull_then_store_the_token_and_the_doctor_reads_it(
+    tmp_path: Path, shared_registry: Path
+) -> None:
     with fake_graph() as graph:
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         stored = facet(
             ["secret", "set", PACKAGE, "access-token"],
             env,
@@ -76,14 +80,16 @@ def test_pull_then_store_the_token_and_the_doctor_reads_it(tmp_path: Path) -> No
         assert_token_absent(doctor.stdout, doctor.stderr)
 
 
-def test_auth_login_renews_the_token_and_stores_its_expiry(tmp_path: Path) -> None:
+def test_auth_login_renews_the_token_and_stores_its_expiry(
+    tmp_path: Path, shared_registry: Path
+) -> None:
     with fake_graph() as graph:
         graph.route(
             "GET",
             REFRESH,
             {"access_token": RENEWED_TOKEN, "expires_in": RENEWAL_LIFETIME_S},
         )
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         stored = facet(
             ["secret", "set", PACKAGE, "access-token"],
             env,
@@ -118,14 +124,14 @@ def test_auth_login_renews_the_token_and_stores_its_expiry(tmp_path: Path) -> No
         assert_token_absent(again.stdout, again.stderr)
 
 
-def test_the_full_doctor_reads_the_account_type(tmp_path: Path) -> None:
+def test_the_full_doctor_reads_the_account_type(tmp_path: Path, shared_registry: Path) -> None:
     with fake_graph() as graph:
         graph.route(
             "GET",
             "/v27.0/me",
             {"user_id": "17", "username": "facetlab", "account_type": "BUSINESS"},
         )
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         stored = facet(
             ["secret", "set", PACKAGE, "access-token"],
             env,
@@ -212,9 +218,11 @@ def _route_publish(graph: FakeGraph, caption: str | None = None, media_type: str
     graph.route("GET", f"/v27.0/{MEDIA}", media)
 
 
-def test_the_dry_run_answers_one_post_with_no_secrets_at_all(tmp_path: Path) -> None:
+def test_the_dry_run_answers_one_post_with_no_secrets_at_all(
+    tmp_path: Path, shared_registry: Path
+) -> None:
     with fake_graph() as graph:
-        env, _ = _scratch(tmp_path, graph.url, storage=False)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry, storage=False)
         piece = _piece(tmp_path)
         dry = facet(["--json", "run", CAPABILITY, str(piece), "--dry-run"], env, tmp_path)
         assert dry.returncode == EXIT_OK, dry.stderr
@@ -225,10 +233,12 @@ def test_the_dry_run_answers_one_post_with_no_secrets_at_all(tmp_path: Path) -> 
         assert_token_absent(dry.stdout, dry.stderr)
 
 
-def test_a_real_run_without_yes_is_refused_and_uploads_nothing(tmp_path: Path) -> None:
+def test_a_real_run_without_yes_is_refused_and_uploads_nothing(
+    tmp_path: Path, shared_registry: Path
+) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
         _route_publish(graph)
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
         refused = facet(["--json", "run", CAPABILITY, str(_piece(tmp_path))], env, tmp_path)
@@ -240,10 +250,11 @@ def test_a_real_run_without_yes_is_refused_and_uploads_nothing(tmp_path: Path) -
 
 def test_a_real_run_with_yes_publishes_and_writes_the_receipt_with_the_permalink(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
         _route_publish(graph)
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
         ran = facet(["--json", "run", CAPABILITY, str(_piece(tmp_path)), "--yes"], env, tmp_path)
@@ -271,10 +282,11 @@ def _example_piece(tmp_path: Path, name: str, media: list[str]) -> Path:
 
 def test_a_real_reel_run_with_yes_publishes_the_video_through_the_reels_container(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
         _route_publish(graph, _example_caption("reel"), "REELS")
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
         reel = _example_piece(tmp_path, "reel", ["reel.mp4"])
@@ -292,9 +304,11 @@ def test_a_real_reel_run_with_yes_publishes_the_video_through_the_reels_containe
         assert_token_absent(ran.stdout, ran.stderr)
 
 
-def test_the_dry_run_of_a_carousel_names_its_shape_and_sends_nothing(tmp_path: Path) -> None:
+def test_the_dry_run_of_a_carousel_names_its_shape_and_sends_nothing(
+    tmp_path: Path, shared_registry: Path
+) -> None:
     with fake_graph() as graph:
-        env, _ = _scratch(tmp_path, graph.url, storage=False)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry, storage=False)
         carousel = _example_piece(tmp_path, "carousel", ["banco.png"])
         dry = facet(["--json", "run", CAPABILITY, str(carousel), "--dry-run"], env, tmp_path)
         assert dry.returncode == EXIT_OK, dry.stderr
@@ -356,13 +370,15 @@ def _media_piece(tmp_path: Path, name: str, media: list[str]) -> Path:
     return piece / f"{name}.toml"
 
 
-def _publish_carousel(tmp_path: Path, name: str, media: list[str]) -> tuple[Any, ...]:
+def _publish_carousel(
+    tmp_path: Path, name: str, media: list[str], shared_registry: Path
+) -> tuple[Any, ...]:
     """Run a carousel with --yes against the fakes; answer the run, the graph and the bucket."""
     with fake_graph() as graph, fake_s3() as bucket:
         _route_publish(graph, CAROUSEL_CAPTION, "CAROUSEL_ALBUM")
         _route_children(graph, len(media))
         _route_carousel(graph)
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
         piece = _media_piece(tmp_path, name, media)
@@ -381,8 +397,11 @@ def _publish_carousel(tmp_path: Path, name: str, media: list[str]) -> tuple[Any,
 
 def test_a_real_carousel_run_with_yes_publishes_three_images_as_one_carousel(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
-    creates, puts, deleted, graph = _publish_carousel(tmp_path, "carousel", ["banco.png"] * 3)
+    creates, puts, deleted, graph = _publish_carousel(
+        tmp_path, "carousel", ["banco.png"] * 3, shared_registry
+    )
     assert len(puts) == THREE and {item["path"] for item in puts} == deleted
     children, carousel = creates[:THREE], creates[THREE]
     assert all(child["is_carousel_item"] == "true" and "image_url" in child for child in children)
@@ -394,8 +413,11 @@ def test_a_real_carousel_run_with_yes_publishes_three_images_as_one_carousel(
 
 def test_a_real_carousel_run_with_yes_stages_an_image_and_a_video_each_as_its_own_file(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
-    creates, puts, deleted, _ = _publish_carousel(tmp_path, "mixed", ["banco.png", "reel.mp4"])
+    creates, puts, deleted, _ = _publish_carousel(
+        tmp_path, "mixed", ["banco.png", "reel.mp4"], shared_registry
+    )
     image_child, video_child, carousel = creates
     assert image_child["image_url"] and "video_url" not in image_child
     assert video_child["media_type"] == "VIDEO" and video_child["video_url"]
@@ -406,8 +428,11 @@ def test_a_real_carousel_run_with_yes_stages_an_image_and_a_video_each_as_its_ow
 
 def test_a_real_carousel_run_with_yes_of_the_same_video_twice_stages_two_objects(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
-    creates, puts, deleted, _ = _publish_carousel(tmp_path, "twice", ["reel.mp4", "reel.mp4"])
+    creates, puts, deleted, _ = _publish_carousel(
+        tmp_path, "twice", ["reel.mp4", "reel.mp4"], shared_registry
+    )
     assert [child["media_type"] for child in creates[:2]] == ["VIDEO", "VIDEO"]
     assert len(puts) == TWO and puts[0]["path"] != puts[1]["path"]
     assert {item["path"] for item in puts} == deleted
@@ -453,10 +478,12 @@ def _check_receipt(env: dict[str, str], tmp_path: Path, piece: Path) -> Any:
     return facet(["--json", "check", str(_receipt_file(piece))], env, tmp_path)
 
 
-def _processing_publish(tmp_path: Path, graph: FakeGraph, bucket: Any) -> tuple[Any, Path]:
+def _processing_publish(
+    tmp_path: Path, graph: FakeGraph, bucket: Any, shared_registry: Path
+) -> tuple[Any, Path]:
     """A publish whose read-back finds Instagram not holding the media yet."""
     _route_publish(graph)
-    env, _ = _scratch(tmp_path, graph.url)
+    env, _ = _scratch(tmp_path, graph.url, shared_registry)
     _store_access(env, tmp_path)
     store_storage_secrets(env, tmp_path, bucket.url)
     piece = _piece(tmp_path)
@@ -470,9 +497,10 @@ def _processing_publish(tmp_path: Path, graph: FakeGraph, bucket: Any) -> tuple[
 
 def test_a_post_read_back_too_early_is_processing_and_a_later_check_settles_it(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
-        env, piece = _processing_publish(tmp_path, graph, bucket)
+        env, piece = _processing_publish(tmp_path, graph, bucket, shared_registry)
         still = _check_receipt(env, tmp_path, piece)
         assert still.returncode == EXIT_OK, still.stderr
         assert "still processing" in still.stdout
@@ -486,11 +514,13 @@ def test_a_post_read_back_too_early_is_processing_and_a_later_check_settles_it(
         assert_token_absent(still.stdout, settled.stdout)
 
 
-def test_a_publish_whose_read_back_shows_another_caption_fails_with_exit_3(tmp_path: Path) -> None:
+def test_a_publish_whose_read_back_shows_another_caption_fails_with_exit_3(
+    tmp_path: Path, shared_registry: Path
+) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
         _route_publish(graph)
         _read_media_route(graph, "Una leyenda que Instagram guarda")
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
         piece = _piece(tmp_path)
@@ -501,6 +531,7 @@ def test_a_publish_whose_read_back_shows_another_caption_fails_with_exit_3(tmp_p
 
 def test_a_lost_publish_answer_leaves_an_unknown_receipt_that_check_keeps_passing(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
     # The client gives up after its 30 s timeout; the fake answers the publish only after that.
     with fake_graph() as graph, fake_s3() as bucket:
@@ -511,7 +542,7 @@ def test_a_lost_publish_answer_leaves_an_unknown_receipt_that_check_keeps_passin
             {"id": MEDIA},
             delay_s=LOST_PUBLISH_DELAY_S,
         )
-        env, _ = _scratch(tmp_path, graph.url)
+        env, _ = _scratch(tmp_path, graph.url, shared_registry)
         _store_access(env, tmp_path)
         store_storage_secrets(env, tmp_path, bucket.url)
         piece = _piece(tmp_path)
@@ -526,9 +557,10 @@ def test_a_lost_publish_answer_leaves_an_unknown_receipt_that_check_keeps_passin
 
 def test_a_processing_receipt_older_than_a_day_fails_the_check_and_ends_unknown(
     tmp_path: Path,
+    shared_registry: Path,
 ) -> None:
     with fake_graph() as graph, fake_s3() as bucket:
-        env, piece = _processing_publish(tmp_path, graph, bucket)
+        env, piece = _processing_publish(tmp_path, graph, bucket, shared_registry)
         sent = datetime.now(UTC) - DAY_AND_A_HOUR
         _edit_receipt(piece, sent_at=sent.strftime("%Y-%m-%dT%H:%M:%SZ"))
         checked = _check_receipt(env, tmp_path, piece)

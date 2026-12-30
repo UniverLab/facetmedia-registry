@@ -92,27 +92,35 @@ def fake_provider(answer: Answer) -> Iterator[str]:
         server.server_close()
 
 
+def link_shared_parts(registry: Path, shared: Path) -> None:
+    """Link each directory part from the session-shared tree; never a written file."""
+    for part in REGISTRY_PARTS:
+        if (ROOT / part).is_dir():
+            (registry / part).symlink_to(shared / part, target_is_directory=True)
+
+
 def make_registry(
     tmp: Path,
     package: str,
     endpoint: str,
     new_endpoint: str,
     edits: tuple[str, str] | None = None,
+    *,
+    shared: Path,
 ) -> Path:
     """A scratch registry whose ENDPOINT points at the fake; edits repoints EDITS_ENDPOINT too."""
     registry = tmp / "registry"
     registry.mkdir()
-    for part in REGISTRY_PARTS:
-        source = ROOT / part
-        if source.is_dir():
-            shutil.copytree(source, registry / part)
-        else:
-            shutil.copy2(source, registry / part)
+    link_shared_parts(registry, shared)
     (registry / "index.toml").write_text(
         f'version = 1\n\n[[packages]]\nname = "{package}"\n', encoding="utf-8"
     )
     copy = registry / "packages" / package
-    shutil.copytree(ROOT / "packages" / package, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(
+        ROOT / "packages" / package,
+        copy,
+        ignore=shutil.ignore_patterns("__pycache__", ".venv"),
+    )
     runner = copy / "runner.py"
     text = runner.read_text(encoding="utf-8")
     old = f'ENDPOINT = "{endpoint}"'

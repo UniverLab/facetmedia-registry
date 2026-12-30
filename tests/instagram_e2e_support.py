@@ -12,7 +12,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from byok_e2e_support import REGISTRY_PARTS, ROOT, facet
+from byok_e2e_support import ROOT, facet, link_shared_parts
 
 #: The fake access token the secrets store holds; it must never reach an output.
 FAKE_TOKEN = "IGQVJ-fake-access-token-0123456789"
@@ -30,22 +30,19 @@ STORAGE_SECRETS = {
 }
 
 
-def make_registry(tmp: Path, fake_url: str) -> Path:
+def make_registry(tmp: Path, fake_url: str, *, shared: Path) -> Path:
     """A scratch registry holding the instagram package whose API_BASE points at the fake."""
     registry = tmp / "registry"
     registry.mkdir()
-    for part in REGISTRY_PARTS:
-        source = ROOT / part
-        if source.is_dir():
-            shutil.copytree(source, registry / part)
-        else:
-            shutil.copy2(source, registry / part)
+    link_shared_parts(registry, shared)
     (registry / "index.toml").write_text(
         'version = 1\n\n[[packages]]\nname = "instagram"\n', encoding="utf-8"
     )
     copy = registry / "packages" / "instagram"
     shutil.copytree(
-        ROOT / "packages" / "instagram", copy, ignore=shutil.ignore_patterns("__pycache__")
+        ROOT / "packages" / "instagram",
+        copy,
+        ignore=shutil.ignore_patterns("__pycache__", ".venv"),
     )
     client = copy / "instagram_client.py"
     text = client.read_text(encoding="utf-8")
