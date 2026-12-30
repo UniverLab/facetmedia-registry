@@ -2,7 +2,7 @@
 
 Torch and spandrel are imported inside functions, so this module loads on machines
 without them. ``available`` reports whether the backend can run and, when it cannot,
-the reason ``doctor`` shows. The ncnn path in ``runner.py`` never imports this module's
+the reason ``doctor`` shows. The seedvr2 path in ``runner.py`` never imports this module's
 torch code, so it keeps working with no Python ML stack.
 
 Architecture names are what spandrel itself reports: RealPLKSR checkpoints load

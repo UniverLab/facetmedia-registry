@@ -1,0 +1,158 @@
+{
+  "about": "SeedVR2 3B int8 (ByteDance-Seed / Comfy-Org, Apache-2.0), one-step diffusion image upscaling for upscale.enhance. Template: ComfyUI utility_seedvr2_3b_int8_upscale_image. No text encoder; uses native SeedVR2Preprocess, SeedVR2Conditioning and SeedVR2PostProcessing. VAE encode and decode run in tiles (1024, overlap 128, temporal 64/8) so large upscales fit in 8 GB VRAM. The runner resizes the source to the exact target size first and pads to a multiple of 64; the flow resizes nothing.",
+  "graph": {
+    "conditioning": {
+      "class_type": "SeedVR2Conditioning",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "vae_conditioning": [
+          "latent",
+          0
+        ]
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecodeTiled",
+      "inputs": {
+        "overlap": 128,
+        "samples": [
+          "sampler",
+          0
+        ],
+        "temporal_overlap": 8,
+        "temporal_size": 64,
+        "tile_size": 1024,
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "latent": {
+      "class_type": "VAEEncodeTiled",
+      "inputs": {
+        "overlap": 128,
+        "pixels": [
+          "preprocess",
+          0
+        ],
+        "temporal_overlap": 8,
+        "temporal_size": 64,
+        "tile_size": 1024,
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    },
+    "postprocess": {
+      "class_type": "SeedVR2PostProcessing",
+      "inputs": {
+        "color_correction_method": "lab",
+        "images": [
+          "decode",
+          0
+        ],
+        "original_resized_images": [
+          "sized",
+          0
+        ]
+      }
+    },
+    "preprocess": {
+      "class_type": "SeedVR2Preprocess",
+      "inputs": {
+        "resized_images": [
+          "sized",
+          0
+        ]
+      }
+    },
+    "sampler": {
+      "class_type": "KSampler",
+      "inputs": {
+        "cfg": "$cfg",
+        "denoise": 1,
+        "latent_image": [
+          "latent",
+          0
+        ],
+        "model": [
+          "unet",
+          0
+        ],
+        "negative": [
+          "conditioning",
+          1
+        ],
+        "positive": [
+          "conditioning",
+          0
+        ],
+        "sampler_name": "$sampler",
+        "scheduler": "$scheduler",
+        "seed": "$seed",
+        "steps": "$steps"
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "filename_prefix": "$name",
+        "images": [
+          "postprocess",
+          0
+        ]
+      }
+    },
+    "sized": {
+      "class_type": "ImageScale",
+      "inputs": {
+        "crop": "disabled",
+        "height": "$height",
+        "image": [
+          "source",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "width": "$width"
+      }
+    },
+    "source": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "$image"
+      }
+    },
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "seedvr2_3b_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "seedvr2_ema_vae_fp16.safetensors"
+      }
+    }
+  },
+  "params": {
+    "cfg": 1,
+    "height": 1152,
+    "image": "",
+    "name": "restore",
+    "sampler": "euler",
+    "scheduler": "simple",
+    "seed": 0,
+    "steps": 1,
+    "width": 2048
+  },
+  "uploads": [
+    "image"
+  ]
+}

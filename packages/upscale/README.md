@@ -1,18 +1,19 @@
 # upscale
 
-Deterministic 2x and 4x image super-resolution using the pinned
-[Real-ESRGAN ncnn Vulkan](https://github.com/xinntao/Real-ESRGAN) Linux
-release (`v0.2.5.0`, MIT / BSD-3-Clause, zero PyTorch) and Pillow. SPAN,
-RealPLKSR and HAT models run through [Spandrel](https://github.com/chaiNNer-org/spandrel)
-on CPU when torch and spandrel are installed. `facet run upscale.enhance`
-upscales one PNG, JPEG, or WebP still to `<name>.<format>`.
+2x and 4x image super-resolution with [SeedVR2](https://github.com/Comfy-Org/SeedVR2)
+3B int8 diffusion restoration through the pinned ComfyUI checkout
+(Apache-2.0). The output keeps the source proportion and its long side
+never exceeds 3072 pixels. SPAN, RealPLKSR and HAT models run through
+[Spandrel](https://github.com/chaiNNer-org/spandrel) on CPU when torch and
+spandrel are installed. `facet run upscale.enhance` upscales one PNG,
+JPEG, or WebP still to `<name>.<format>`.
 Single-step 2x video super-resolution runs through ComfyUI with the pinned
 [RelayVSR X2](https://github.com/Comfy-Org/RelayVSR) INT8 weights
 (Apache-2.0): `facet run upscale.video` upscales one MP4 clip to
 `<name>.mp4` at twice the width and height.
-The package needs a CUDA GPU because `facet run` starts ComfyUI for the
-RelayVSR video model, even though the still upscale runs on the ncnn
-binary; on a host without a GPU, doctor and run refuse it.
+The package needs a GPU (NVIDIA, or AMD under WSL2) because `facet run`
+starts ComfyUI for the SeedVR2 still model and the RelayVSR video model;
+on a host without a GPU, doctor and run refuse it.
 
 ## Capabilities and pieces
 
@@ -23,19 +24,25 @@ binary; on a host without a GPU, doctor and run refuse it.
 | `image` | path | yes | — | PNG, JPEG, or WebP still, resolved relative to the piece |
 | `name` | string | yes | — | `[a-z0-9][a-z0-9-]*`; writes `<name>.<format>` |
 | `scale` | enum | no | `4` | `2` or `4` |
-| `model` | enum | no | `realesrgan-x4plus` | `realesrgan-x4plus`, `realesrgan-x4plus-anime`, `realesr-animevideov3` (ncnn), or `span-x4`, `realplksr-x4`, `hat-x4` (Spandrel, 4x-only) |
+| `model` | enum | no | `seedvr2` | `seedvr2` (SeedVR2 3B int8 via ComfyUI), or `span-x4`, `realplksr-x4`, `hat-x4` (Spandrel, 4x-only) |
 | `format` | enum | no | `png` | `png`, `jpg`, or `webp` |
 
-Both `realesrgan-x4plus` and `realesrgan-x4plus-anime` are 4x-only models.
-When `scale = "2"` is requested with either of those models, the runner
-upscales 4x to a temporary PNG and downscales with Pillow
-`Image.Resampling.LANCZOS` to exact `(width * 2, height * 2)`.
-`realesr-animevideov3` runs natively at both `2` and `4`.
+The output keeps the source proportion with its long side capped at 3072
+pixels: when `scale` times the source would pass it, the factor is reduced
+so the long side is exactly 3072. The source is resized with Pillow
+`Image.Resampling.LANCZOS` to the exact target, reflection-padded to a
+multiple of 64, restored at that size with no further resize, and cropped
+back. When the cap reduced the factor, the run prints
+`scale reduced by the 3072 limit: requested <n>x, applied <f>x` on stderr
+and the asset params record `scale_requested`, `scale_applied` and
+`scale_capped: true` (otherwise the three fields repeat the scale with
+`scale_capped: false`).
 
-The Spandrel models are 4x-only and use the same 4x-then-Lanczos rule for
+The Spandrel models are 4x-only and use a 4x-then-Lanczos rule for
 `scale = "2"`. They fail with the reason when torch or spandrel is missing;
-they are never replaced by a Real-ESRGAN model. Each asset's
-`params.backend` records `ncnn` or `spandrel`.
+they are never replaced by `seedvr2`, and on an AMD card they are rejected
+before the server starts. Each asset's `params.backend` records `seedvr2`
+or `spandrel`.
 
 `upscale.video` — single-step 2x video super-resolution, video kind:
 
@@ -52,9 +59,9 @@ records `relayvsr` and its `license` record is RelayVSR `Apache-2.0`.
 
 ## Verification, preview, and doctor
 
-- `verify` re-opens each output with Pillow and checks exact
-  `(src_width * scale, src_height * scale)` dimensions, valid format
-  matching the suffix, and non-blank pixel extrema.
+- `verify` re-opens each output with Pillow and checks the exact target
+  dimensions (`src * scale`, or the 3072-capped size when the cap reduced
+  the factor), valid format matching the suffix, and non-blank pixel extrema.
 - `preview` writes `<asset>.preview.json` conforming to
   `schemas/preview/image.schema.json` with
   `prompt = "upscale <scale>x (<model>) of <image-stem>"` and `seed = 0`.
@@ -66,13 +73,9 @@ records `relayvsr` and its `license` record is RelayVSR `Apache-2.0`.
   `prompt = "upscale video 2x (relayvsr-x2) of <video-stem>"`.
   Single-step is enforced: `steps != 1` or `cfg != 1` in the inputs or the
   flow fails with `ValueError` instead of running multi-step diffusion.
-- `doctor`: `quick` checks the pinned zip byte size, extracted binary,
-  `models/` directory, Pillow, and the active `path` check: `spandrel (torch X)`
-  when the Spandrel backend is available, or `ncnn (spandrel unavailable: <reason>)`
-  when it is not, plus the RelayVSR weights, the Apache-2.0 license record,
-  the ComfyUI checkout, and the single-step flow; `full` also upscales a
-  synthetic 16x16 PNG to 64x64 in a temporary directory and reports clearly
-  if Vulkan is unavailable.
+- `doctor`: `quick` checks the GPU, the SeedVR2 and RelayVSR models with
+  their declared byte counts, the Apache-2.0 license records, the ComfyUI
+  checkout, and Pillow; `full` also probes the ComfyUI server facet starts.
 
 ## Bundled examples
 
