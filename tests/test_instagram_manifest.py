@@ -13,7 +13,7 @@ INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 
 def test_the_package_is_experimental_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "instagram"
-    assert MANIFEST["version"] == "0.6.0"
+    assert MANIFEST["version"] == "0.6.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["facet"] == "publish"
     assert MANIFEST["experimental"] is True
@@ -36,7 +36,7 @@ def test_the_secrets_are_the_access_token_and_its_expiry() -> None:
         "storage-access-key",
         "storage-secret-key",
     }
-    assert secrets["access-token"].get("produced_by") is None
+    assert secrets["access-token"]["produced_by"] == "auth"
     assert secrets["access-token"]["required"] is False
     assert secrets["token-expires-at"]["produced_by"] == "auth"
     assert secrets["signin-method"]["produced_by"] == "auth"
