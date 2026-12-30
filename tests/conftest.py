@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from byok_e2e_support import REGISTRY_PARTS, ROOT
+from byok_e2e_support import REGISTRY_PARTS, ROOT, build_private_facet
 
 
 @pytest.fixture(scope="session")
@@ -18,3 +18,9 @@ def shared_registry(tmp_path_factory: pytest.TempPathFactory) -> Path:
         if source.is_dir():
             shutil.copytree(source, shared / part)
     return shared
+
+
+@pytest.fixture(scope="session")
+def private_facet_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The private facet, built once per session and reused by every e2e test."""
+    return build_private_facet(tmp_path_factory.mktemp("private-facet"))
