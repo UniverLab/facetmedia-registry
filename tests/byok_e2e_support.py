@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -140,7 +141,12 @@ def make_registry(
 def facet_env(home: Path, registry: Path) -> dict[str, str]:
     """The environment of one facet call: a scratch home and the copied registry only."""
     return {
-        "PATH": "/usr/bin:/bin:" + str(Path.home() / ".local" / "bin"),
+        # FACET_TEST_BIN may name a private facet, so the owner's global tool is not the one tested.
+        "PATH": (
+            os.environ.get("FACET_TEST_BIN", "") + ":" if os.environ.get("FACET_TEST_BIN") else ""
+        )
+        + "/usr/bin:/bin:"
+        + str(Path.home() / ".local" / "bin"),
         "HOME": str(home),
         "FACET_HOME": str(home),
         "FACET_REGISTRY": str(registry),

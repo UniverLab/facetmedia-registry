@@ -1,21 +1,19 @@
 """The acestep package runner: instrumental background beds with ACE-Step 1.5.
 
 Four verbs on the runner SDK (``facet_runner_sdk``, copied into the
-environment at pull). ``run`` refuses a caption that asks for voice, POSTs
-``/release_task`` with an instrumental request, polls ``/query_result`` until
-the server reports the job done, downloads the WAV from ``/v1/audio`` and
-normalises it to -16 LUFS; ``verify`` measures each WAV's duration against
-the piece's ``duration`` and its peak against silence; ``preview`` writes the
-audio preview file; ``doctor`` checks the machine (an NVIDIA GPU, its VRAM
-readable, no other model holding the GPU) plus the package (imports, the
-pinned checkout, its checkpoints) at ``quick`` depth, and the server at
-``full`` depth.
+environment at pull). ``run`` fills the package's ``ace15`` ComfyUI flow and
+submits it to the ComfyUI server facet starts for the verb, downloads the
+rendered WAV, limits its peak to -1 dBFS and retries with the next seed when
+ffmpeg hears an interior silence; ``verify`` measures each WAV's duration and
+peak against the piece's ``duration`` and reports interior silence; ``preview``
+writes the audio preview file; ``doctor`` checks the machine and the pinned
+ComfyUI checkout at ``quick`` depth, and the server at ``full`` depth.
 
-ACE-Step itself is an ``[engine.server]``: facet clones the pinned revision,
-builds its venv and starts ``uvicorn acestep.api_server:app`` for the
-duration of the verb, passing the free port and the base URL through
-``{{port}}`` and ``FACET_SERVER_URL``. The checkpoints are backend-owned: the
-server fetches them into the checkout's ``checkpoints/`` on first start.
+ComfyUI itself is an ``[engine.server]``: facet clones the pinned revision,
+builds its venv and starts ``main.py`` for the duration of the verb, passing
+the free port and the base URL through ``{{port}}`` and ``FACET_SERVER_URL``.
+The four ACE-Step checkpoints are facet-owned model files, linked into the
+checkout's ``models/`` before the run.
 
 Heavy imports go through ``importlib`` inside the functions, so a broken
 environment still lets the doctor report *which* import fails.
@@ -24,19 +22,15 @@ environment still lets the doctor report *which* import fails.
 from __future__ import annotations
 
 import importlib
-import importlib.metadata
 import json
 import math
-import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import tomllib
-import urllib.error
-import urllib.request
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -47,22 +41,34 @@ from facet_runner_sdk import Request, Runner
 
 runner = Runner()
 
+#: This package's directory, so the flow loads from ``flows/`` beside this file.
+PACKAGE_DIR = Path(__file__).parent
 #: The one capability this package serves.
 CAPABILITY = "acestep.bed"
-#: The loudness the bed is normalised to under narration.
-TARGET_LUFS = -16.0
-#: What verify measures with, named for the record.
-VERIFIER = "audiopreview"
+#: The ComfyUI flow this package runs, copied from the lab's ACE-Step graph.
+FLOW_NAME = "ace15"
+#: The fixed structure every piece renders, whatever the caption.
+FIXED_LYRICS = "[Intro]\n\n[Verse]\n\n[Chorus]\n\n[Bridge]\n\n[Chorus]\n\n[Outro]"
+#: A bed whose peak sits at or above this is limited down to it (manifest threshold).
+PEAK_CEILING_DBFS = -1.0
 #: A bed whose peak sits at or below this is silence, not music (manifest threshold).
 PEAK_DBFS_MIN = -40.0
 #: The duration a WAV may miss ``duration`` by (manifest threshold).
 DURATION_TOLERANCE_S = 1.0
-#: The fallback seed, steps and guidance the runner sends when a piece leaves them unset.
+#: The fallback seed the runner sends when a piece leaves it unset.
 DEFAULT_SEED = 0
-DEFAULT_STEPS = 8
-DEFAULT_GUIDANCE = 7.0
-#: Beats per bar the pinned server accepts, keyed by the metre a piece writes.
-TIME_SIGNATURE_BEATS = {"2/4": "2", "3/4": "3", "4/4": "4", "6/8": "6"}
+#: How long one ComfyUI job may run before the runner gives up on it.
+WAIT_S = 900.0
+#: Interior-silence attempts: the first seed, then three retries.
+MAX_ATTEMPTS = 4
+#: Interior silence is a stretch at or below this level...
+INTERIOR_SILENCE_DB = -45
+#: ...lasting at least this long; a stretch ending at the file end is trailing.
+INTERIOR_SILENCE_MIN_S = 2.0
+#: A silence ending this close to the file end counts as trailing, not interior.
+TRAIL_TOLERANCE_S = 0.5
+#: The metres a piece may write; the flow carries the string itself through.
+TIME_SIGNATURES = ("2/4", "3/4", "4/4", "6/8")
 #: The caption words that ask for sung music; the lab discards it forever.
 VOICE_WORDS = re.compile(
     r"\b(voice|vocal|vocalist|sing|singer|singing|sung|choir|lyrics|rap|chant|speech)\b",
@@ -70,22 +76,8 @@ VOICE_WORDS = re.compile(
 )
 #: The fix every failing doctor check names.
 PULL_FIX = "facet pull acestep"
-#: The server facet starts for the verb; the fallback is a port nothing owns.
-DEFAULT_SERVER_URL = "http://127.0.0.1:8189"
-HEALTH_TIMEOUT_S = 2.0
-HEALTHY_STATUS = (200, 300)
-#: Seconds one release/poll request gets, and how long a job may run.
-REQUEST_TIMEOUT_S = 120.0
-RESULT_TIMEOUT_S = 900.0
-RESULT_POLL_S = 2.0
-#: The status integers ``/query_result`` reports: 1 done, 2 failed.
-STATUS_DONE = 1
-STATUS_FAILED = 2
-ERROR_TAIL_CHARS = 2000
+#: Seconds one render request gets.
 FFMPEG_ERR_TAIL_CHARS = 400
-NVIDIA_SMI_TIMEOUT_S = 4.0
-MOMENTARY_STEP_S = 0.1
-MOMENTARY_WINDOW_S = 0.4
 #: Target-duration extension bounds and ffmpeg filter constants.
 RENDER_DURATION_S = 30.0
 TARGET_MIN_S = 30.0
@@ -98,21 +90,19 @@ CROSSFADE_S = 1.0
 LIMITER_LIMIT = 0.88
 FADE_OUT_S = 1.2
 _SILENCE_TOKEN_RE = re.compile(r"silence_(start|end):\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)")
-#: Manifest model id -> the directory under the checkout's ``checkpoints/``.
-CHECKPOINT_DIRS = {
-    "acestep-v15-turbo": "acestep-v15-turbo",
-    "acestep-vae": "vae",
+#: Manifest model id -> the directory of the checkout ComfyUI loads that kind from.
+MODEL_DIRS = {
+    "acestep-turbo-unet": "models/diffusion_models",
+    "acestep-qwen-06b-clip": "models/text_encoders",
+    "acestep-qwen-17b-clip": "models/text_encoders",
+    "acestep-vae": "models/vae",
 }
-#: Imports the doctor proves, with the distribution each comes from.
-DOCTOR_IMPORTS = (
-    ("numpy", "numpy"),
-    ("pyloudnorm", "pyloudnorm"),
-    ("soundfile", "soundfile"),
-)
+#: What verify measures with, named for the record.
+VERIFIER = "audiopreview"
 
 
 def _manifest() -> dict[str, Any]:
-    """The parsed package.toml, for the tool identity and the server pin."""
+    """The parsed package.toml, for the tool identity and the flow defaults."""
     return tomllib.loads((Path(__file__).parent / "package.toml").read_text(encoding="utf-8"))
 
 
@@ -127,20 +117,9 @@ def _audio() -> Any:
     return importlib.import_module("facet_lib.audiopreview")
 
 
-def _server_dir() -> Path:
-    """The checkout ``facet pull`` made, under ``<home>/servers/<name>/<version>``.
-
-    ``FACET_MODELS`` is ``<home>/models/direct``, so two parents reach the
-    facet home; the checkout's own directory is named after the short rev.
-    """
-    home = Path(os.environ.get("FACET_MODELS", "")).parent.parent
-    manifest = _manifest()
-    rev = str(manifest["engine"]["server"]["rev"])
-    return home / "servers" / str(manifest["name"]) / str(manifest["version"]) / rev[:12]
-
-
-def _server_url() -> str:
-    return os.environ.get("FACET_SERVER_URL", DEFAULT_SERVER_URL).rstrip("/")
+def _comfy() -> Any:
+    """The registry's shared ComfyUI client, imported only when needed."""
+    return importlib.import_module("facet_lib.comfyclient")
 
 
 def _require_instrumental(caption: str) -> None:
@@ -153,110 +132,6 @@ def _require_instrumental(caption: str) -> None:
         "describe acoustic instruments and ask for "
         "'No drums, no percussion, no bass beat, no synthesizers'"
     )
-
-
-def _post(path: str, payload: dict[str, Any], timeout: float = REQUEST_TIMEOUT_S) -> Any:
-    """One JSON POST to the server, its decoded answer."""
-    body = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        _server_url() + path,
-        data=body,
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")[:ERROR_TAIL_CHARS]
-        raise RuntimeError(f"ACE-Step answered {error.code} on {path}: {detail}") from None
-
-
-def _data(answer: Any) -> Any:
-    """The payload inside ACE-Step's ``{data, code, error, ...}`` envelope."""
-    return answer.get("data") if isinstance(answer, dict) else None
-
-
-def _submit(
-    caption: str,
-    duration: float,
-    sent: dict[str, Any],
-    tier: str | None = None,
-) -> str:
-    """Queue one instrumental track; the server answers the task id that owns it."""
-    resolved = tiers.tier_of(sent) if tier is None else tiers.tier_of({"tier": tier})
-    body: dict[str, Any] = {
-        "prompt": caption,
-        "lyrics": "[Instrumental]",
-        "audio_duration": duration,
-        "audio_format": "wav",
-        "model": tiers.model_for(resolved),
-        "task_type": "text2music",
-        "thinking": False,
-        "seed": sent["seed"],
-        "use_random_seed": False,
-        "inference_steps": sent["steps"],
-        "guidance_scale": sent["guidance"],
-    }
-    for flag in tiers.offload_args(resolved):
-        body[flag] = True
-    if "bpm" in sent:
-        body["bpm"] = sent["bpm"]
-    if "key" in sent:
-        body["key_scale"] = sent["key"]
-    if "time-signature" in sent:
-        body["time_signature"] = TIME_SIGNATURE_BEATS[sent["time-signature"]]
-    data = _data(_post("/release_task", body))
-    task_id = data.get("task_id") if isinstance(data, dict) else None
-    if not isinstance(task_id, str) or not task_id:
-        raise RuntimeError("ACE-Step answered no task id")
-    return task_id
-
-
-def _first_file(item: dict[str, Any]) -> str:
-    """The first audio URL of a finished job's result, or a failure naming it."""
-    raw = item.get("result")
-    try:
-        parsed = json.loads(raw) if isinstance(raw, str) else raw
-    except ValueError:
-        parsed = None
-    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
-        file = parsed[0].get("file")
-        if isinstance(file, str) and file:
-            return file
-    raise RuntimeError(f"ACE-Step finished without an audio file: {str(raw)[:ERROR_TAIL_CHARS]}")
-
-
-def _poll(task_id: str) -> str:
-    """Poll ``/query_result`` every two seconds until status 1 (2 means failed)."""
-    deadline = time.monotonic() + RESULT_TIMEOUT_S
-    status: Any = "queued"
-    while time.monotonic() < deadline:
-        data = _data(_post("/query_result", {"task_id_list": [task_id]}))
-        item = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else None
-        if item is not None:
-            status = item.get("status")
-            if status == STATUS_DONE:
-                return _first_file(item)
-            if status == STATUS_FAILED:
-                raise RuntimeError(f"{task_id}: ACE-Step failed: {item.get('result', '')}")
-        time.sleep(RESULT_POLL_S)
-    raise RuntimeError(f"{task_id}: ACE-Step did not finish within {RESULT_TIMEOUT_S:.0f} s")
-
-
-def _download(url: str) -> bytes:
-    """One GET of the served audio; the answer bytes are the WAV."""
-    with urllib.request.urlopen(_server_url() + url, timeout=REQUEST_TIMEOUT_S) as response:
-        return response.read()
-
-
-def _properties(audio: Any, samples: Any, rate: int) -> dict[str, Any]:
-    """The measured level record of one bed."""
-    return {
-        "duration_s": round(audio.duration_s(samples, rate), 3),
-        "sample_rate_hz": int(rate),
-        "lufs": round(audio.integrated_lufs(samples, rate), 2),
-        "peak_dbfs": round(audio.peak_dbfs(samples), 2),
-    }
 
 
 def _parse_target(params: dict[str, Any], duration: float) -> float | None:
@@ -280,6 +155,11 @@ def _parse_target(params: dict[str, Any], duration: float) -> float | None:
             f"duration must be {RENDER_DURATION_S:.0f} when target-duration is set, got {duration}"
         )
     return target
+
+
+def _has_ffmpeg() -> bool:
+    """True when ffmpeg is on PATH; the silence retry needs it, the render does not."""
+    return shutil.which("ffmpeg") is not None
 
 
 def _require_ffmpeg() -> str:
@@ -442,7 +322,7 @@ def _extend_bed(audio: Any, render_path: Path, out_path: Path, target: float) ->
     with tempfile.TemporaryDirectory() as tmp:
         tmp_bed = _build_bed(render_path, start, end, target, Path(tmp))
         bed_samples, bed_rate = audio.read_wav(tmp_bed)
-        bed_samples = audio.normalize(bed_samples, bed_rate, TARGET_LUFS)
+        bed_samples = _limit_peak(audio, bed_samples)
         audio.write_wav(tmp_bed, bed_samples, bed_rate)
         early = _early_silence(tmp_bed, target)
         if early is not None:
@@ -454,21 +334,222 @@ def _extend_bed(audio: Any, render_path: Path, out_path: Path, target: float) ->
     return bed_samples, bed_rate
 
 
-def _asset(
-    path: Path,
+def _build_sent(params: dict[str, Any]) -> dict[str, Any]:
+    """Extract render parameters from ``req.inputs`` with tier defaults applied."""
+    tier = tiers.tier_of(params)
+    tier_steps, tier_cfg = tiers.steps_cfg(tier)
+    sent: dict[str, Any] = {
+        "seed": int(params.get("seed", DEFAULT_SEED)),
+        "steps": int(params["steps"]) if "steps" in params else tier_steps,
+        "guidance": float(params["guidance"]) if "guidance" in params else float(tier_cfg),
+        "tier": tier,
+    }
+    if params.get("bpm") is not None:
+        sent["bpm"] = int(params["bpm"])
+    if params.get("key") is not None:
+        sent["key"] = str(params["key"])
+    if params.get("time-signature") is not None:
+        metre = str(params["time-signature"])
+        if metre not in TIME_SIGNATURES:
+            raise ValueError(
+                f"unknown time signature {metre!r}: expected one of {list(TIME_SIGNATURES)}"
+            )
+        sent["time-signature"] = metre
+    return sent
+
+
+def _entry(caption: str, name: str, duration: float, sent: dict[str, Any]) -> dict[str, Any]:
+    """The ace15 flow entry: the caption in tags, the fixed lyrics in the flow."""
+    entry: dict[str, Any] = {
+        "tags": caption,
+        "seed": sent["seed"],
+        "seconds": duration,
+        "steps": sent["steps"],
+        "cfg": sent["guidance"],
+        "name": name,
+    }
+    if "bpm" in sent:
+        entry["bpm"] = sent["bpm"]
+    if "key" in sent:
+        entry["key"] = sent["key"]
+    if "time-signature" in sent:
+        entry["timesig"] = sent["time-signature"]
+    return entry
+
+
+def _audios(history_entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """The output audio files of a completed job; a failed job raises."""
+    comfy = _comfy()
+    status = history_entry.get("status")
+    status = status if isinstance(status, dict) else {}
+    if status.get("status_str") != "success":
+        raise RuntimeError(f"generation failed: {comfy.error_detail(status)}")
+    outputs = history_entry.get("outputs")
+    found = [
+        audio
+        for output in (outputs if isinstance(outputs, dict) else {}).values()
+        for audio in output.get("audio", [])
+        if isinstance(audio, dict)
+    ]
+    if not found:
+        raise RuntimeError("generation finished without an audio file")
+    return found
+
+
+def _check_clips(graph: dict[str, Any], allowed: list[str]) -> None:
+    """Both DualCLIPLoader files are facet models (the shared ``_name`` rule misses them)."""
+    names = sorted(set(allowed))
+    for body in graph.values():
+        if not isinstance(body, dict) or body.get("class_type") != "DualCLIPLoader":
+            continue
+        inputs = body.get("inputs")
+        inputs = inputs if isinstance(inputs, dict) else {}
+        for key in ("clip_name1", "clip_name2"):
+            value = inputs.get(key)
+            if not isinstance(value, str) or value not in names:
+                raise ValueError(f"{key}: {value!r} is not a facet model; allowed: {names}")
+
+
+def _download_asset(caption: str, duration: float, sent: dict[str, Any]) -> bytes:
+    """Fill the ace15 flow, run it on the ComfyUI server and return one WAV's bytes."""
+    comfy = _comfy()
+    manifest = _manifest()
+    flow = comfy.flow(PACKAGE_DIR / "flows", FLOW_NAME)
+    filled = comfy.values(flow, _entry(caption, str(sent.get("name", "bed")), duration, sent))
+    comfy.check_models(flow["graph"], filled, comfy.model_files(manifest))
+    graph = comfy.fill(flow["graph"], filled)
+    _check_clips(graph, comfy.model_files(manifest))
+    history_entry = comfy.history(comfy.submit(graph), timeout_s=WAIT_S)
+    audios = _audios(history_entry)
+    first = audios[0]
+    fields: dict[str, str] = {
+        key: str(first[key]) for key in ("filename", "subfolder", "type") if key in first
+    }
+    return bytes(comfy.get_bytes(f"/view?{urllib.parse.urlencode(fields)}"))
+
+
+def _interior_silence_s(path: Path, duration: float) -> float:
+    """Seconds of interior silence in ``path``; trailing silence does not count."""
+    done = _run_ffmpeg(
+        [
+            "-i",
+            str(path),
+            "-af",
+            f"silencedetect=n={INTERIOR_SILENCE_DB}dB:d={INTERIOR_SILENCE_MIN_S}",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    total = 0.0
+    open_start: float | None = None
+    for match in _SILENCE_TOKEN_RE.finditer(done.stderr or ""):
+        kind, raw_val = match.groups()
+        value = float(raw_val)
+        if kind == "start":
+            if open_start is not None:
+                total += _interior_stretch(open_start, None, duration)
+            open_start = value
+        elif open_start is not None:
+            total += _interior_stretch(open_start, value, duration)
+            open_start = None
+    if open_start is not None:
+        total += _interior_stretch(open_start, None, duration)
+    return total
+
+
+def _interior_stretch(start: float, end: float | None, duration: float) -> float:
+    """The interior seconds of one silence stretch; a stretch ending at the file end is trailing."""
+    stop = duration if end is None else end
+    if stop >= duration - TRAIL_TOLERANCE_S:
+        return 0.0
+    return max(0.0, stop - start)
+
+
+def _limit_peak(audio: Any, samples: Any) -> Any:
+    """Scale ``samples`` down so the peak lands on -1 dBFS; quieter audio is untouched."""
+    peak = float(audio.peak_dbfs(samples))
+    if peak <= PEAK_CEILING_DBFS:
+        return samples
+    return samples * (10.0 ** ((PEAK_CEILING_DBFS - peak) / 20.0))
+
+
+def _render_track(
+    audio: Any,
     caption: str,
     name: str,
     duration: float,
+    sent: dict[str, Any],
+    out_path: Path,
+) -> tuple[Any, int, list[int], float]:
+    """Render attempts with seeds ``s..s+3`` and keep the first without interior silence.
+
+    Without ffmpeg there is no silence measurement, so the single first-seed
+    attempt is kept. Returns the kept samples, rate, tried seeds and interior seconds.
+    """
+    check = _has_ffmpeg()
+    attempts = MAX_ATTEMPTS if check else 1
+    seeds: list[int] = []
+    interior = 0.0
+    with tempfile.TemporaryDirectory() as tmp:
+        kept: Path | None = None
+        for index in range(attempts):
+            seed = int(sent["seed"]) + index
+            seeds.append(seed)
+            attempt = Path(tmp) / f"{name}.attempt{index}.wav"
+            attempt.write_bytes(_download_asset(caption, duration, {**sent, "seed": seed}))
+            samples, rate = audio.read_wav(attempt)
+            audio.write_wav(attempt, _limit_peak(audio, samples), rate)
+            if check:
+                interior = _interior_silence_s(attempt, duration)
+                if interior > 0.0 and index < attempts - 1:
+                    continue
+            kept = attempt
+            break
+        assert kept is not None
+        shutil.move(str(kept), str(out_path))
+    samples, rate = audio.read_wav(out_path)
+    return samples, rate, seeds, interior
+
+
+def _properties(audio: Any, samples: Any, rate: int) -> dict[str, Any]:
+    """The measured level record of one bed."""
+    return {
+        "duration_s": round(audio.duration_s(samples, rate), 3),
+        "sample_rate_hz": int(rate),
+        "lufs": round(audio.integrated_lufs(samples, rate), 2),
+        "peak_dbfs": round(audio.peak_dbfs(samples), 2),
+    }
+
+
+def _link_models(req: Request) -> None:
+    """Link the four facet-owned checkpoints into the pinned ComfyUI checkout.
+
+    The real runner SDK always carries ``model_path``; bare unit-test doubles
+    do not, and for those there is nothing to link because ``_download_asset``
+    is stubbed anyway.
+    """
+    if not hasattr(req, "model_path"):
+        return
+    comfy = _comfy()
+    manifest = _manifest()
+    comfy.link_models(req, comfy.checkout(manifest, PULL_FIX), MODEL_DIRS)
+
+
+def _asset(
+    path: Path,
     properties: dict[str, Any],
     sent: dict[str, Any],
+    seeds: list[int],
     target: float | None = None,
 ) -> dict[str, Any]:
     """One bed's record: the written WAV, its level and its params."""
     params: dict[str, Any] = {
-        "caption": caption,
-        "name": name,
-        "duration": duration,
-        "seed": sent["seed"],
+        "caption": sent["caption"],
+        "name": sent["name"],
+        "duration": sent["duration"],
+        "seed": seeds[-1],
+        "seeds_tried": list(seeds),
         "steps": sent["steps"],
         "guidance": sent["guidance"],
         "tier": sent["tier"],
@@ -480,32 +561,26 @@ def _asset(
             params[key] = sent[key]
     return {
         "file": path.name,
-        "name": name,
+        "name": sent["name"],
         "kind": "audio",
         "mime": "audio/wav",
         "properties": properties,
         "params": params,
-        "seed": sent["seed"],
+        "seed": seeds[-1],
         "inputs": [],
         "license": {"spdx": "MIT", "subject": "ACE-Step 1.5"},
     }
 
 
-def _build_sent(params: dict[str, Any]) -> dict[str, Any]:
-    """Extract server parameters from ``req.inputs`` with defaults applied."""
-    sent: dict[str, Any] = {
-        "seed": int(params.get("seed", DEFAULT_SEED)),
-        "steps": int(params.get("steps", DEFAULT_STEPS)),
-        "guidance": float(params.get("guidance", DEFAULT_GUIDANCE)),
-        "tier": tiers.tier_of(params),
-    }
-    if params.get("bpm") is not None:
-        sent["bpm"] = int(params["bpm"])
-    if params.get("key") is not None:
-        sent["key"] = str(params["key"])
-    if params.get("time-signature") is not None:
-        sent["time-signature"] = str(params["time-signature"])
-    return sent
+def _warn_all_silent(seeds: list[int]) -> None:
+    """Warn that every attempt had interior silence: the kept audio fails verification.
+
+    The run still returns the last attempt's asset, so the record is kept and
+    the existing ``verify`` verb reports it ``failed`` with ``interior_silence_s``;
+    the core then exits 3. Raising here would instead fail the run verb itself,
+    which the core reports as ``runner_failed`` with no record at all.
+    """
+    print(f"every attempt had interior silence (seeds {seeds})", file=sys.stderr, flush=True)
 
 
 @runner.verb("run")
@@ -521,13 +596,18 @@ def run(req: Request) -> dict[str, Any]:
     if target is not None:
         _require_ffmpeg()
     sent = _build_sent(params)
+    sent["caption"] = caption
+    sent["name"] = name
+    sent["duration"] = duration
     audio = _audio()
+    _link_models(req)
     path = req.out_dir / f"{name}.wav"
+    silent = False
     if target is None:
-        path.write_bytes(_download_asset(caption, duration, sent))
-        samples, rate = audio.read_wav(path)
-        samples = audio.normalize(samples, rate, TARGET_LUFS)
-        audio.write_wav(path, samples, rate)
+        samples, rate, seeds, interior = _render_track(audio, caption, name, duration, sent, path)
+        if interior > 0.0:
+            _warn_all_silent(seeds)
+            silent = True
     else:
         render_path = req.out_dir / f"{name}.render.wav"
         try:
@@ -535,27 +615,24 @@ def run(req: Request) -> dict[str, Any]:
             samples, rate = _extend_bed(audio, render_path, path, target)
         finally:
             render_path.unlink(missing_ok=True)
+        seeds = [int(sent["seed"])]
     properties = _properties(audio, samples, rate)
-    print(
-        f"{path.name} ok ({properties['duration_s']:.1f} s; "
-        f"{properties['lufs']:.1f} LUFS, peak {properties['peak_dbfs']:.1f} dBFS)",
-        flush=True,
-    )
+    if not silent:
+        print(
+            f"{path.name} ok ({properties['duration_s']:.1f} s; "
+            f"peak {properties['peak_dbfs']:.1f} dBFS)",
+            flush=True,
+        )
     return {
         "tool": _tool(),
-        "assets": [_asset(path, caption, name, duration, properties, sent, target)],
+        "assets": [_asset(path, properties, sent, seeds, target)],
     }
 
 
-def _download_asset(caption: str, duration: float, sent: dict[str, Any]) -> bytes:
-    """Queue, wait and fetch one track's bytes."""
-    return _download(_poll(_submit(caption, duration, sent, tiers.tier_of(sent))))
-
-
 def _verify_one(
-    audio: Any, path: Path, expected: float, check_silence: bool = False
+    audio: Any, path: Path, expected: float, target: float | None = None
 ) -> dict[str, Any]:
-    """One WAV passes when its duration matches, it is louder than silence, and no early silence."""
+    """One WAV passes on duration and peak, with no interior silence."""
     thresholds = {
         "duration_tolerance_s": DURATION_TOLERANCE_S,
         "peak_dbfs_min": PEAK_DBFS_MIN,
@@ -564,7 +641,8 @@ def _verify_one(
         samples, rate = audio.read_wav(path)
         measured = audio.duration_s(samples, rate)
         peak = audio.peak_dbfs(samples)
-        early = _early_silence(path, expected) if check_silence else None
+        interior = _interior_silence_s(path, expected) if _has_ffmpeg() else 0.0
+        early = _early_silence(path, target) if target is not None else None
     except (OSError, ValueError, RuntimeError) as exc:
         return {
             "file": path.name,
@@ -574,13 +652,20 @@ def _verify_one(
             "verifier": VERIFIER,
         }
     passed = (
-        abs(measured - expected) <= DURATION_TOLERANCE_S and peak > PEAK_DBFS_MIN and early is None
+        abs(measured - expected) <= DURATION_TOLERANCE_S
+        and peak > PEAK_DBFS_MIN
+        and early is None
+        and interior <= 0.0
     )
     metrics: dict[str, Any] = {"duration_s": round(measured, 3), "peak_dbfs": round(peak, 2)}
+    if _has_ffmpeg():
+        metrics["interior_silence_s"] = round(interior, 3)
     if early is not None:
         metrics["reason"] = (
             f"silence starting at {early:.2f} s before target fade-out ({expected:.2f} s)"
         )
+    elif interior > 0.0:
+        metrics["reason"] = f"interior silence of {interior:.2f} s"
     return {
         "file": path.name,
         "passed": passed,
@@ -599,21 +684,16 @@ def verify(req: Request) -> dict[str, Any]:
         _require_ffmpeg()
     audio = _audio()
     expected = target if target is not None else duration
-    return {
-        "assets": [
-            _verify_one(audio, path, expected, check_silence=target is not None)
-            for path in req.assets
-        ]
-    }
+    return {"assets": [_verify_one(audio, path, expected, target) for path in req.assets]}
 
 
 def _preview_data(audio: Any, path: Path) -> dict[str, Any]:
-    """The audio schema's fields, normalised to the bed's target loudness."""
+    """The audio schema's fields, with the peak measured from the WAV."""
     samples, rate = audio.read_wav(path)
     duration = audio.duration_s(samples, rate)
     lufs = audio.integrated_lufs(samples, rate)
     peak = audio.peak_dbfs(samples)
-    summary = f"{path.stem} · {duration:.1f} s · {lufs:.1f} LUFS · peak {peak:.1f} dBFS"
+    summary = f"{path.stem} · {duration:.1f} s · peak {peak:.1f} dBFS"
     return {
         "preview": 1,
         "kind": "audio",
@@ -625,10 +705,10 @@ def _preview_data(audio: Any, path: Path) -> dict[str, Any]:
         "loudness": {
             "integrated_lufs": round(lufs, 2),
             "peak_dbfs": round(peak, 2),
-            "target_lufs": TARGET_LUFS,
+            "target_lufs": None,
             "momentary": {
-                "step_s": MOMENTARY_STEP_S,
-                "window_s": MOMENTARY_WINDOW_S,
+                "step_s": 0.1,
+                "window_s": 0.4,
                 "lufs": audio.momentary(samples, int(rate)),
             },
         },
@@ -651,133 +731,9 @@ def preview(req: Request) -> dict[str, Any]:
     return {"assets": entries}
 
 
-def _check(name: str, ok: bool, detail: str, fix: str = "") -> dict[str, Any]:
-    """One doctor check; every failure names what fixes it."""
-    return {"name": name, "ok": ok, "detail": detail, "fix": "" if ok else fix}
-
-
-def _nvidia_smi(*args: str) -> subprocess.CompletedProcess[str] | None:
-    """One nvidia-smi query, or ``None`` when the command cannot run."""
-    try:
-        return subprocess.run(
-            ["nvidia-smi", *args],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=NVIDIA_SMI_TIMEOUT_S,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-
-
-def _healthy(url: str) -> bool:
-    """True when ``url`` answers 2xx within the short health timeout."""
-    try:
-        with urllib.request.urlopen(url, timeout=HEALTH_TIMEOUT_S) as response:
-            status: int = response.status
-            return HEALTHY_STATUS[0] <= status < HEALTHY_STATUS[1]
-    except (OSError, ValueError):
-        return False
-
-
-def _doctor_gpu() -> dict[str, Any]:
-    """nvidia-smi sees an NVIDIA GPU."""
-    done = _nvidia_smi("-L")
-    if done is None:
-        return _check("gpu", False, "nvidia-smi cannot run", "install the NVIDIA driver")
-    lines = [line for line in done.stdout.splitlines() if line.strip()]
-    ok = done.returncode == 0 and bool(lines)
-    detail = lines[0] if ok else f"nvidia-smi exited {done.returncode} with no GPU"
-    return _check("gpu", ok, detail, "install the NVIDIA driver")
-
-
-def _doctor_vram() -> dict[str, Any]:
-    """The GPU's VRAM is readable; the detail names total and free per GPU."""
-    done = _nvidia_smi("--query-gpu=memory.total,memory.free", "--format=csv,noheader")
-    if done is None or done.returncode != 0:
-        return _check("vram", False, "nvidia-smi cannot read VRAM", "install the NVIDIA driver")
-    rows = [row.strip() for row in done.stdout.splitlines() if row.strip()]
-    if not rows:
-        return _check("vram", False, "nvidia-smi reports no VRAM", "check nvidia-smi")
-    return _check("vram", True, "; ".join(rows))
-
-
-def _doctor_gpu_free() -> dict[str, Any]:
-    """No other process holds GPU memory: one model at a time."""
-    if _healthy(_server_url() + "/health"):
-        return _check("gpu_free", True, "the server facet started owns the GPU")
-    done = _nvidia_smi("--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader")
-    if done is None:
-        return _check("gpu_free", False, "nvidia-smi cannot list compute apps", "check nvidia-smi")
-    users = [line for line in done.stdout.splitlines() if line.strip()]
-    ok = done.returncode == 0 and not users
-    detail = "no other process holds GPU memory" if ok else "; ".join(users[:3])
-    return _check("gpu_free", ok, detail, "stop the other GPU job: one model at a time")
-
-
-def _doctor_imports() -> dict[str, Any]:
-    """The imports the runner leans on, each with its version."""
-    found: list[str] = []
-    broken: list[str] = []
-    for module_name, distribution in DOCTOR_IMPORTS:
-        try:
-            module = importlib.import_module(module_name)
-            found.append(f"{module_name} {getattr(module, '__version__', _version(distribution))}")
-        except Exception as exc:  # catch-all: one broken import must not hide the rest
-            broken.append(f"{module_name}: {exc}")
-    detail = "; ".join(broken) if broken else ", ".join(found)
-    return _check("imports", not broken, detail, PULL_FIX)
-
-
-def _version(distribution: str) -> str:
-    try:
-        return importlib.metadata.version(distribution)
-    except importlib.metadata.PackageNotFoundError:
-        return "unknown"
-
-
-def _doctor_checkout() -> dict[str, Any]:
-    """The pinned checkout exists with its ``acestep/api_server.py``."""
-    checkout = _server_dir()
-    ok = (checkout / "acestep" / "api_server.py").is_file()
-    detail = f"ACE-Step checkout at {checkout}" if ok else f"{checkout}: no acestep/api_server.py"
-    return _check("checkout", ok, detail, PULL_FIX)
-
-
-def _doctor_models() -> dict[str, Any]:
-    """Checkpoints are pending until ACE-Step fetches them on the first run."""
-    root = _server_dir() / "checkpoints"
-    present: list[str] = []
-    pending: list[str] = []
-    for model_id, folder in CHECKPOINT_DIRS.items():
-        if (root / folder).is_dir():
-            present.append(model_id)
-        else:
-            pending.append(model_id)
-    if not pending:
-        return _check("models", True, f"checkpoints for {', '.join(present)}")
-    parts: list[str] = []
-    if present:
-        parts.append(f"checkpoints for {', '.join(present)}")
-    parts.append(f"pending: {', '.join(pending)}")
-    parts.append(
-        "ACE-Step downloads the pending checkpoints into the checkout"
-        " on the first run, about 11 GB; the first run needs network"
-    )
-    return _check("models", True, "; ".join(parts))
-
-
-def _doctor_server() -> dict[str, Any]:
-    """Full depth: the server facet started for the doctor answers /health."""
-    url = _server_url() + "/health"
-    ok = _healthy(url)
-    detail = f"{url} answers" if ok else f"{url} does not answer"
-    return _check("server", ok, detail, "run a piece so facet starts ACE-Step; check its log")
-
-
-def _free_vram_mib() -> int | None:
+def _free_vram_mib(comfy: Any) -> int | None:
     """The most free VRAM of any GPU in MiB, or ``None`` when unreadable."""
-    done = _nvidia_smi("--query-gpu=memory.free", "--format=csv,noheader")
+    done = comfy.nvidia_smi("--query-gpu=memory.free", "--format=csv,noheader")
     if done is None or done.returncode != 0:
         return None
     sizes: list[int] = []
@@ -788,39 +744,40 @@ def _free_vram_mib() -> int | None:
     return max(sizes) if sizes else None
 
 
-def _doctor_tier(inputs: dict[str, Any]) -> dict[str, Any]:
-    """The XL tier's 12 GB VRAM requirement, with offload; 2b always passes."""
+def _doctor_tier(comfy: Any, inputs: dict[str, Any]) -> dict[str, Any]:
+    """The XL tier's 12 GB VRAM requirement; 2b always passes."""
     try:
         tier = tiers.tier_of(inputs)
     except ValueError as exc:
-        return _check("tier", False, str(exc), "set tier to 2b or xl")
+        return comfy.check("tier", False, str(exc), "set tier to 2b or xl")
     if tier != "xl":
-        return _check("tier", True, "tier 2b needs no extra VRAM")
-    free = _free_vram_mib()
+        return comfy.check("tier", True, "tier 2b needs no extra VRAM")
+    free = _free_vram_mib(comfy)
     need = tiers.XL_MIN_VRAM_GB
     if free is not None and tiers.vram_ok(free, tier):
-        return _check("tier", True, f"tier xl with offload: {free} MiB free of {need} GB needed")
+        return comfy.check("tier", True, f"tier xl: {free} MiB free of {need} GB needed")
     detail = (
-        f"XL needs >={need} GB VRAM with offload"
+        f"XL needs >={need} GB VRAM"
         + (f", only {free} MiB free" if free is not None else ", free VRAM unreadable")
         + "; use tier 2b fallback"
     )
-    return _check("tier", False, detail, PULL_FIX)
+    return comfy.check("tier", False, detail, PULL_FIX)
 
 
 @runner.verb("doctor")
 def doctor(req: Request) -> dict[str, Any]:
+    comfy = _comfy()
+    manifest = _manifest()
     checks = [
-        _doctor_gpu(),
-        _doctor_vram(),
-        _doctor_gpu_free(),
-        _doctor_tier(dict(req.inputs)),
-        _doctor_imports(),
-        _doctor_checkout(),
-        _doctor_models(),
+        comfy.doctor_gpu(),
+        comfy.doctor_gpu_free(),
+        comfy.doctor_models(req, manifest, PULL_FIX),
+        comfy.doctor_licenses(manifest),
+        comfy.doctor_checkout(manifest, PULL_FIX),
+        _doctor_tier(comfy, dict(req.inputs)),
     ]
     if req.depth == "full":
-        checks.append(_doctor_server())
+        checks.append(comfy.doctor_server())
     return {"checks": checks}
 
 

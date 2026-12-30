@@ -1,10 +1,9 @@
-"""Every metre a piece may write reaches the body as its beats-per-bar number.
+"""Every metre a piece may write reaches the ace15 flow as its timesig.
 
-The pinned ACE-Step accepts only ``2``, ``3``, ``4`` and ``6`` as
-``time_signature``; the runner maps the human metres ``2/4``, ``3/4``,
-``4/4`` and ``6/8`` onto them. ``_submit`` is driven with each metre the
-manifest declares, its POST stubbed, so every mapping is pinned in the
-request body itself: no server, no GPU and no cycle.
+The flow's encode node takes the human metre itself (``2/4``, ``3/4``,
+``4/4``, ``6/8``); the runner passes the piece value through unchanged.
+``_build_sent`` and ``_entry`` are driven with each metre the manifest
+declares, so every mapping is pinned with no server, no GPU and no cycle.
 """
 
 from __future__ import annotations
@@ -20,8 +19,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER_PATH = ROOT / "packages" / "acestep" / "runner.py"
 
-#: Each declared metre and the beats-per-bar string the pinned server accepts.
-METRES = (("2/4", "2"), ("3/4", "3"), ("4/4", "4"), ("6/8", "6"))
+#: Each declared metre, carried through as the flow's own timesig.
+METRES = ("2/4", "3/4", "4/4", "6/8")
 
 
 def _load_runner() -> Any:
@@ -55,20 +54,18 @@ def _load_runner() -> Any:
     return module
 
 
-def test_the_body_carries_every_metre_as_its_beats_per_bar(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each declared metre maps to its beats-per-bar string in the request body."""
+def test_the_flow_entry_carries_every_metre_through() -> None:
+    """Each declared metre lands in the flow entry as its timesig."""
     runner = _load_runner()
-    bodies: list[dict[str, Any]] = []
+    for metre in METRES:
+        sent = runner._build_sent({"seed": 0, "steps": 8, "guidance": 7.0, "time-signature": metre})
+        assert sent["time-signature"] == metre
+        entry = runner._entry("strings and harpsichord", "bed", 30.0, sent)
+        assert entry["timesig"] == metre
 
-    def fake_post(path: str, payload: dict[str, Any], timeout: float = 0.0) -> dict[str, Any]:
-        bodies.append(payload)
-        return {"data": {"task_id": "stub-task"}}
 
-    monkeypatch.setattr(runner, "_post", fake_post)
-    sent = {"seed": 0, "steps": 8, "guidance": 7.0}
-    for metre, beats in METRES:
-        bodies.clear()
-        runner._submit("strings and harpsichord", 30.0, {**sent, "time-signature": metre})
-        assert bodies[0]["time_signature"] == beats
+def test_an_unknown_metre_is_refused() -> None:
+    """Anything outside the manifest enum never reaches a flow."""
+    runner = _load_runner()
+    with pytest.raises(ValueError, match="unknown time signature"):
+        runner._build_sent({"time-signature": "5/4"})

@@ -1,24 +1,24 @@
 name = "acestep"
-version = "0.3.1"
+version = "0.4.0"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "ace-step (ACE-Step 1.5)"
 tool_name = "ACE-Step 1.5"
-description = "Instrumental beds from an English caption with ACE-Step 1.5, checked by duration and peak, at most 30 s per piece."
+description = "Instrumental beds from an English caption with ACE-Step 1.5 turbo on ComfyUI, retried past interior silence and limited to -1 dBFS, at most 30 s per piece."
 facet = "audio"
-uses = ["audiopreview"]
+uses = ["audiopreview", "comfyclient"]
 
 [engine]
 type = "python-env"
 python = "3.12"
 
 [engine.server]
-repo = "https://github.com/ace-step/ACE-Step-1.5.git"
-rev = "ca1e85fe9430179831e6bc6be790c332190a3866"
-requirements = "uv.lock"
-launch = ["python", "-m", "uvicorn", "acestep.api_server:app", "--host", "127.0.0.1", "--port", "{{port}}", "--workers", "1"]
-health_url = "http://127.0.0.1:{{port}}/health"
-timeout_s = 600
+repo = "https://github.com/comfyanonymous/ComfyUI.git"
+rev = "96489a738aa2b10cf8505d63348543d5d9e0595a"
+requirements = "requirements.txt"
+launch = ["python", "main.py", "--listen", "127.0.0.1", "--port", "{{port}}", "--disable-pinned-memory"]
+wsl_launch_extra = ["--reserve-vram", "2", "--disable-smart-memory"]
+health_url = "http://127.0.0.1:{{port}}/system_stats"
 
 [transport]
 type = "cli"
@@ -26,10 +26,16 @@ entry = "runner.py"
 
 [requirements]
 gpu = true
+gpu_vendors = ["nvidia", "amd"]
 ram_gb = 16
 disk_gb = 24
+vram_gb = 8
 exclusive = true
 platforms = ["linux"]
+
+[engine.server.amd]
+lock = "rocm.lock"
+index_url = "https://download.pytorch.org/whl/rocm7.2"
 
 [[licenses]]
 subject = "ACE-Step 1.5"
@@ -43,43 +49,66 @@ spdx = "BSD-3-Clause"
 subject = "soundfile"
 spdx = "BSD-3-Clause"
 
-[[models]]
-id = "acestep-v15-turbo"
-backend = true
-spdx = "MIT"
-commercial_use = true
-requires_acceptance = false
+[[licenses]]
+subject = "ComfyUI"
+spdx = "GPL-3.0-or-later"
 
 [[models]]
-id = "acestep-xl-dit"
-backend = true
+id = "acestep-turbo-unet"
 spdx = "MIT"
 commercial_use = true
 requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/diffusion_models/acestep_v1.5_turbo.safetensors"
+sha256 = "3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7"
+bytes = 4787825604
+path = "acestep-turbo-unet/acestep_v1.5_turbo.safetensors"
+
+[[models]]
+id = "acestep-qwen-06b-clip"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/text_encoders/qwen_0.6b_ace15.safetensors"
+sha256 = "fd4590c82153b8ddb67e15a2e7aaa8afa8b83a858c8a9b82a4831063156aa7a7"
+bytes = 1191588248
+path = "acestep-qwen-06b-clip/qwen_0.6b_ace15.safetensors"
+
+[[models]]
+id = "acestep-qwen-17b-clip"
+spdx = "MIT"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/text_encoders/qwen_1.7b_ace15.safetensors"
+sha256 = "ed63e9247d1f55f3ace04fa11e95b085fc82d459c82c5626f0b2e37b91ebd710"
+bytes = 3708523360
+path = "acestep-qwen-17b-clip/qwen_1.7b_ace15.safetensors"
 
 [[models]]
 id = "acestep-vae"
-backend = true
 spdx = "MIT"
 commercial_use = true
 requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/vae/ace_1.5_vae.safetensors"
+sha256 = "6de92e3a862acd287e08b024ac90f0783a8635451b728721a33ff03565bcb2bb"
+bytes = 337431732
+path = "acestep-vae/ace_1.5_vae.safetensors"
 
 [capabilities.bed]
-summary = "Instrumental bed from an English caption, at most 30 s."
+summary = "Instrumental bed from an English caption on ComfyUI, at most 30 s, retried past interior silence."
 task = "music"
 recommended = { gpu-8 = true, gpu-24 = true }
 when = "Pick it to generate an instrumental music bed from an English caption; ffmpeg.mix lays voice over a bed you already have."
-timing = "about 50 s per 30 s track"
+timing = "14 to 44 s per 30 s track on the reference GPU"
 kind = "audio"
 
 [capabilities.bed.i18n.es]
-summary = "Base instrumental desde una descripción en inglés, máximo 30 s."
-timing = "unos 50 s por pista de 30 s"
+summary = "Base instrumental desde una descripción en inglés en ComfyUI, máximo 30 s, con reintento ante silencios interiores."
+timing = "14 a 44 s por pista de 30 s en la GPU de referencia"
 
 [capabilities.bed.inputs.caption]
 type = "string"
 required = true
-description = "English style caption; ask for acoustic instruments and end with 'No drums, no percussion, no bass beat, no synthesizers'. A caption asking for voice is refused."
+description = "English style caption; ask for acoustic instruments and end with 'No drums, no percussion, no bass beat, no synthesizers'. A caption asking for voice is refused. The caption goes in the flow tags; the lyrics are always the fixed six-part structure."
 
 [capabilities.bed.inputs.name]
 type = "string"
@@ -104,44 +133,44 @@ description = "Target length in seconds (above 30 and up to 300) to build a bed 
 type = "integer"
 default = 0
 min = 0
-description = "Random seed for the bed; the same seed regenerates the same bed."
+description = "Random seed for the bed; the same seed regenerates the same bed. On interior silence the runner retries with seed+1 up to three times and records every seed tried in seeds_tried."
 
 [capabilities.bed.inputs.steps]
 type = "integer"
 default = 8
 min = 1
-description = "Denoising steps for the bed."
+description = "Denoising steps for the bed; the tier sets the default (2b: 8, xl: 12) and a set value wins."
 
 [capabilities.bed.inputs.guidance]
 type = "number"
 default = 7.0
 min = 0
-description = "Guidance scale for the bed."
+description = "Guidance scale for the bed, sent as the flow cfg; the tier sets the default (2b: 1, xl: 7) and a set value wins."
 
 [capabilities.bed.inputs.bpm]
 type = "integer"
 required = false
 min = 30
 max = 300
-description = "Tempo in beats per minute; omitting it keeps the server default."
+description = "Tempo in beats per minute; omitting it keeps the flow default."
 
 [capabilities.bed.inputs.key]
 type = "string"
 required = false
-description = "Musical key, for example \"C major\"; omitting it keeps the server default."
+description = "Musical key, for example \"C major\"; omitting it keeps the flow default."
 
 [capabilities.bed.inputs.time-signature]
 type = "enum"
 values = ["2/4", "3/4", "4/4", "6/8"]
 required = false
-description = "Metre (2/4, 3/4, 4/4 or 6/8); omitting it keeps the server default."
+description = "Metre (2/4, 3/4, 4/4 or 6/8); omitting it keeps the flow default."
 
 [capabilities.bed.inputs.tier]
 type = "enum"
 values = ["2b", "xl"]
 required = false
 default = "2b"
-description = "Model tier: 2b (default, ACE-Step 1.5 turbo) or xl (4B DiT, needs at least 12 GB VRAM with offload)."
+description = "Model tier: 2b (default, ACE-Step 1.5 turbo, 8 steps, cfg 1) or xl (12 steps, cfg 7, needs at least 12 GB VRAM)."
 
 [capabilities.bed.verify]
 thresholds = { duration_tolerance_s = 1.0, peak_dbfs_min = -40.0 }
