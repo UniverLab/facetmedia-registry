@@ -1,5 +1,5 @@
 name = "comfy-xl"
-version = "0.3.4"
+version = "0.4.0"
 requires_facet = ">=0.1.0b8,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -430,13 +430,14 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.clip]
-summary = "Micro video from a still with the wan22-i2v-14b flow; output size follows source aspect."
+summary = "Micro video from a still with the wan22-i2v-14b flow, always run in two stages; output size follows source aspect."
 task = "animation"
-when = "Pick it for a micro video from a still with the larger wan22-i2v-14b flow; comfy.clip runs the smaller flow on an 8 GB card."
+when = "Pick it for a micro video from a still with the larger wan22-i2v-14b flow in two stages; comfy.clip runs the smaller flow on an 8 GB card."
+timing = "14B clips run in two stages: fast 640x384 in 52.4+70.1=122.5 s, normal 640x384 in 200.1+206.4=406.5 s, fast 1280x704 in 251.7+300.4=552.1 s"
 kind = "video"
 
 [capabilities.clip.i18n.es]
-summary = "Microvideo a partir de una imagen fija con el flujo wan22-i2v-14b; el tamaño de salida sigue la proporción del origen."
+summary = "Microvideo desde una imagen fija con wan22-i2v-14b en dos etapas; el tamaño sigue la proporción del origen."
 
 [capabilities.clip.inputs.image]
 type = "array"

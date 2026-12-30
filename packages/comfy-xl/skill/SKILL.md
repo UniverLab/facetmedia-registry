@@ -37,7 +37,9 @@ below 18 GB VRAM, naming **RelayVSR X2** as the fallback.
 - `comfy-xl.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v-14b` is movement-only: the prompt
   describes what moves inside the frame, never a camera move over a flat
-  image. About 7 minutes per two-second clip. `ltx-2.5` (LTX-2.5 22B,
+  image. The 14B clips run in two stages (high-noise half, then low-noise
+  half): fast 640x384 in 52.4+70.1=122.5 s, normal 640x384 in
+  200.1+206.4=406.5 s, fast 1280x704 in 251.7+300.4=552.1 s. `ltx-2.5` (LTX-2.5 22B,
   synchronized audio in one pass, multishot) is the non-commercial tier:
   the LTX-2.x Community License caps commercial use at US$10M/yr revenue,
   and it needs 24 to 32 GB of VRAM (`doctor` refuses below 24 GB and names
@@ -165,8 +167,8 @@ each graph's placeholders, params and uploads.
 |------|------------|-------------|
 | `z-image` | `still` | photographic realism at full precision, ~1 min |
 | `qwen-image-edit` (2511, Apache-2.0) | `edit` | editing a reference image by instruction |
-| `wan22-i2v-14b` | `clip` | movement inside a still: fog, steam, ~7 min per 2 s |
-| `wan22-i2v-14b-fast` | `clip` | motion drafts in half the time |
+| `wan22-i2v-14b` | `clip` | movement inside a still: fog, steam, two stages, ~7 min per 2 s |
+| `wan22-i2v-14b-fast` | `clip` | motion drafts in two stages, ~2 min at 640x384 |
 | `ltx-2.5` (LTX-2.x Community, non-commercial above US$10M/yr) | `clip` | synchronized audio and video in one pass; 24 to 32 GB VRAM |
 | `seedvr2` (3B int8, Apache-2.0) | `restore` | diffusion restoration of degraded images (>= 18 GB VRAM) |
 | `seedvr2-video` (3B int8, Apache-2.0) | `restore-clip` | diffusion restoration of degraded videos (>= 18 GB VRAM) |

@@ -36,6 +36,7 @@ from facet_runner_sdk import Request, Runner
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 size_helper = importlib.import_module("size_helper")
+split_two_servers = importlib.import_module("split_two_servers")
 
 runner = Runner()
 
@@ -387,7 +388,11 @@ def run(req: Request) -> dict[str, Any]:
         comfyclient.check_models(flow["graph"], entry_values, allowed)
     license_info = _license(manifest, flow)
     source = None if video else _resolve_source(req, flow, inputs)
-    comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
+    custom = inputs.get("flow") is not None
+    workflow_name = "" if custom else _flow_name(req.capability, inputs)
+    split = split_two_servers.is_split_run(req.capability, custom, workflow_name)
+    checkout_dir = comfyclient.checkout(manifest, PULL_FIX)
+    comfyclient.link_models(req, checkout_dir, MODEL_DIRS)
     uploaded = comfyclient.upload(source) if source is not None else ""
     if source is not None:
         print(f"{source.name} uploaded as {uploaded}", flush=True)
@@ -397,8 +402,16 @@ def run(req: Request) -> dict[str, Any]:
             uploaded = _upload_entry(req, entry)
         if source is not None or video:
             entry_values["image"] = uploaded
-        graph = comfyclient.fill(flow["graph"], entry_values)
-        found = comfyclient.images(comfyclient.history(comfyclient.submit(graph)))
+        if split:
+            entry_values["split_in_two_servers"] = True
+            found = split_two_servers.run_split_clip(
+                entry_values,
+                flow,
+                split_two_servers.Context(manifest=manifest, checkout=checkout_dir),
+            )
+        else:
+            graph = comfyclient.fill(flow["graph"], entry_values)
+            found = comfyclient.images(comfyclient.history(comfyclient.submit(graph)))
         for path in _save(found, str(entry["name"]), req.out_dir, draft):
             print(f"{path.name} ok", flush=True)
             assets.append(_asset({**entry_values, **meta}, path, license_info, video, draft))

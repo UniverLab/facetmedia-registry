@@ -97,10 +97,10 @@ def test_a_mismatching_clip_size_fails_with_no_server_running(tmp_path: Path) ->
 
 
 def test_a_matching_clip_size_starts_the_server_as_before(tmp_path: Path) -> None:
-    home, models, _graph, stub_dir, _checkout, out, url, process = cycle._server(tmp_path)
+    home, models, graph_file, stub_dir, _checkout, out, url, process = cycle._server(tmp_path)
     try:
         entry = {**cycle._clip_entry(_source(tmp_path)), "width": 1024, "height": 576}
-        env = cycle._environment(stub_dir, home, url)
+        env = cycle._stage_environment(stub_dir, home, url, graph_file, tmp_path)
         request = cycle._request(
             "run", out, tmp_path, models, inputs={"image": [entry]}, capability="comfy-xl.clip"
         )

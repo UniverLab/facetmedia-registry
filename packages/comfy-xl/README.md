@@ -8,9 +8,11 @@ instruction, and `facet run comfy-xl.clip <piece.toml>` animates a still
 into `<name>.mp4`. All three belong to the **`image`** facet; the first two
 write the **`image`** kind and show through the image viewer, the clip
 writes the **`video`** kind and shows through the video viewer. A GPU with
-24 GB of VRAM is required: about a minute per 1344 × 768 image on z-image,
-and about 7 minutes per two-second clip on wan22-i2v-14b, about half that
-on its `wan22-i2v-14b-fast` draft variant. The `ltx-2.5` clip flow (LTX-2.5
+24 GB of VRAM is required: about a minute per 1344 × 768 image on z-image.
+The 14B clips run in two stages — the high-noise half, then the low-noise
+half — measured at seed 7 with every frame looked at and clean: fast
+640x384 in 52.4+70.1=122.5 s, normal 640x384 in 200.1+206.4=406.5 s, fast
+1280x704 in 251.7+300.4=552.1 s. The `ltx-2.5` clip flow (LTX-2.5
 22B, synchronized audio and multishot in one pass) needs 24 to 32 GB of VRAM
 (32 GB comfortable; `doctor`'s `ltx_vram` refuses below 24 GB and names
 `wan22-i2v-14b`) and is non-commercial above US$10M/yr revenue under the
@@ -172,6 +174,16 @@ Each entry's first frame is uploaded on its own: the runner posts it to
 `/upload/image` (the same multipart protocol as an edit) and fills `$image`
 with the name the server answers, so one piece can animate several different
 stills. The log prints one `<file> uploaded as <name>` line per entry.
+
+The 14B clips always run in two stages on two servers: the first runs the
+high-noise half (`unet_high`, `sampler_high`) and saves the latent, then
+closes; the second loads `unet_low`, reads the latent, finishes `sampler_low`
+and decodes. A flow a person gives through `flow` is not split, and neither
+is any other comfy-xl clip flow. The run prints one `stage 1 of 2 (high
+noise)` / `stage 2 of 2 (low noise)` line per stage start, and the decode
+keeps what the flow has today. Measured at seed 7 with every frame looked at
+and clean, 49 frames: fast 640x384 in 52.4+70.1=122.5 s, normal 640x384 in
+200.1+206.4=406.5 s, fast 1280x704 in 251.7+300.4=552.1 s.
 
 ### Drafts
 

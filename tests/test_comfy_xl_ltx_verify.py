@@ -22,6 +22,8 @@ from test_comfy_xl_cycle import (
     _environment,
     _request,
     _server,
+    _stage_environment,
+    _stage_graphs,
     _stub_sdk,
 )
 
@@ -181,7 +183,7 @@ def test_omitting_workflow_keeps_wan22_default_under_apache(tmp_path: Path) -> N
     PIL.Image.new("RGB", (WIDTH, HEIGHT), (12, 34, 56)).save(source)
     inputs = {"image": [_clip_entry(source)]}
     try:
-        env = _environment(stub_dir, home, url)
+        env = _stage_environment(stub_dir, home, url, graph_file, tmp_path)
         request = _request("run", out, tmp_path, models, inputs=inputs, capability=CLIP_CAPABILITY)
         result, _ = _call(stub_dir, "run", request, tmp_path, env)
         assert result["assets"][0]["license"] == {
@@ -189,8 +191,8 @@ def test_omitting_workflow_keeps_wan22_default_under_apache(tmp_path: Path) -> N
             "spdx": "Apache-2.0",
             "commercial_use": True,
         }
-        graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
-        classes = {node["class_type"] for node in graph.values()}
+        first, second = _stage_graphs(graph_file)
+        classes = {node["class_type"] for node in (*first.values(), *second.values())}
         assert "WanImageToVideo" in classes
         assert not any(name.startswith("LTXV") for name in classes)
     finally:
