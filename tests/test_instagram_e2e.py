@@ -233,7 +233,8 @@ def test_a_real_run_without_yes_is_refused_and_uploads_nothing(tmp_path: Path) -
         store_storage_secrets(env, tmp_path, bucket.url)
         refused = facet(["--json", "run", CAPABILITY, str(_piece(tmp_path))], env, tmp_path)
         assert refused.returncode == EXIT_NEEDS_APPROVAL, refused.stderr
-        assert graph.requests == []
+        # The preview only reads the account and the quota; nothing is created or uploaded.
+        assert {item["method"] for item in graph.requests} <= {"GET"}
         assert bucket.requests == []
         assert_token_absent(refused.stdout, refused.stderr)
 

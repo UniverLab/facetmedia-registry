@@ -739,7 +739,9 @@ def test_the_dry_run_of_a_reel_and_a_carousel_names_the_shape_and_sends_nothing(
     assert "the post is a carousel of 3 items" in carousel["warnings"]
     assert POST.CROP_WARNING in carousel["warnings"]
     assert "3 objects will be staged" in " ".join(carousel["warnings"])
-    assert graph.requests == []
+    assert reel["account"] == "@facetlab"
+    assert {item["method"] for item in graph.requests} == {"GET"}
+    assert {item["path"] for item in graph.requests} <= {ME, LIMIT}
     assert bucket.requests == []
 
 
@@ -748,10 +750,20 @@ def test_a_unified_video_dry_run_stages_nothing_and_asks_for_no_storage(
 ) -> None:
     env.setenv(ENV_NAMES["access-token"], FAKE_TOKEN)
     env.setenv(ENV_NAMES["signin-method"], "unified")
+    graph.route(
+        "GET",
+        "/v27.0/me/assigned_instagram_accounts",
+        {"data": [{"id": ACCOUNT_ID, "username": "facetlab"}]},
+    )
     reel = POST.dry_run_answer(
         Request({"caption": "c", "media": [{"path": _video(tmp_path)}]}, tmp_path)
     )["posts"][0]
     assert POST.REEL_WARNING in reel["warnings"]
     assert not any("staged" in warning for warning in reel["warnings"])
     assert not any("storage" in warning for warning in reel["warnings"])
-    assert graph.requests == []
+    assert reel["account"] == "@facetlab"
+    assert {item["method"] for item in graph.requests} == {"GET"}
+    assert {item["path"] for item in graph.requests} <= {
+        "/v27.0/me/assigned_instagram_accounts",
+        LIMIT,
+    }

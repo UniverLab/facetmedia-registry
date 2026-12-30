@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.6.0"
+version = "0.6.1"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Unified Login"
@@ -67,8 +67,9 @@ produced_by = "auth"
 name = "access-token"
 description = "The system-user access token for the account, stored by facet auth login instagram"
 required = false
-obtain = "Stored by facet auth login instagram after the browser sign-in, never typed by hand. As an alternative, generate the token by hand under Instagram > API setup with Unified login > Generate access tokens, then run facet secret set instagram access-token."
+obtain = "Stored by facet auth login instagram after the browser sign-in. As an alternative, generate the token by hand under Instagram > API setup with Unified login > Generate access tokens, then run facet secret set instagram access-token."
 link = "https://developers.facebook.com/apps"
+produced_by = "auth"
 
 [[secrets]]
 name = "token-expires-at"
