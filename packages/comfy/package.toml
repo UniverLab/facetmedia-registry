@@ -1,5 +1,5 @@
 name = "comfy"
-version = "0.6.4"
+version = "0.6.5"
 requires_facet = ">=0.1.0b8,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -390,13 +390,13 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.clip]
-summary = "Micro video from a still: wan22-i2v 640x384, 25 frames: 5 min 17 s on an RTX 5060 8 GB (measured end to end, comfy 0.5.2, one run); wan22-i2v-fast: not measured yet; output size follows source aspect."
+summary = "Micro video from a still: wan22-i2v 25 frames on an RTX 5060 8 GB (measured end to end): 960x576 in 83 to 109 s, 1280x704 in 241 to 258 s; smaller sizes generate at the 960x576 area and reduce."
 kind = "video"
 flow_input = "workflow"
 own_flow_input = "flow"
 
 [capabilities.clip.i18n.es]
-summary = "Microvideo desde una imagen: wan22-i2v 640x384, 25 fotogramas: 5 min 17 s en RTX 5060 8 GB (medido extremo a extremo, comfy 0.5.2); wan22-i2v-fast: aún no medido; tamaño de salida según origen."
+summary = "Microvideo: wan22-i2v 25 fotogramas en RTX 5060 8 GB (medido extremo a extremo): 960x576 en 83 a 109 s, 1280x704 en 241 a 258 s; los menores se generan en el área de 960x576 y se reducen."
 
 [capabilities.clip.inputs.image]
 type = "array"

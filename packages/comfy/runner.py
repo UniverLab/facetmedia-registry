@@ -26,6 +26,8 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+import math
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -71,6 +73,10 @@ DEFAULT_HEIGHT = 768
 DEFAULT_CLIP_WIDTH = 1280
 DEFAULT_CLIP_HEIGHT = 704
 DEFAULT_CLIP_LENGTH = 49
+#: Small wan22 renders stain (colour casts that move with seed and size), so a
+#: built-in clip below this pixel count generates at the safe size and is
+#: reduced afterwards. 960x576 is exactly the boundary.
+SAFE_CLIP_PIXELS = 552960
 #: Wan 2.2 TI2V renders 24 fps; verify holds the clip to it.
 VIDEO_FPS = 24
 VIDEO_FPS_TOLERANCE = 0.01
@@ -482,8 +488,33 @@ def _tile_graph(
     return tile_decode.tiled_graph(graph), tile_decode.record(True)
 
 
-def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]) -> None:
+def _safe_clip_size(width: int, height: int) -> tuple[int, int]:
+    """The size a built-in wan22 clip generates at.
+
+    Below the safe pixel count the requested size grows by the square root of
+    the ratio, each side up to a multiple of 64; at or above it nothing changes.
+    """
+    if width * height >= SAFE_CLIP_PIXELS:
+        return width, height
+    scale = math.sqrt(SAFE_CLIP_PIXELS / (width * height))
+    return math.ceil(width * scale / 64) * 64, math.ceil(height * scale / 64) * 64
+
+
+def _size_clip(
+    req: Request,
+    flow: dict[str, Any],
+    entries: list[dict[str, Any]],
+    inputs: dict[str, Any],
+) -> list[tuple[int, int]]:
+    """Size every clip entry, returning the requested size per entry in order.
+
+    A built-in wan22 entry generates at the safe size; the returned sizes stay
+    the requested, final ones for the record and the reduce. A person's own
+    flow is never rewritten: requested and generated are the same.
+    """
     fw, fh = flow["params"]["width"], flow["params"]["height"]
+    custom = inputs.get("flow") is not None
+    requested: list[tuple[int, int]] = []
     for entry in entries:
         sw, sh = _size(_entry_image(req, entry))
         try:
@@ -492,22 +523,107 @@ def _size_clip(req: Request, flow: dict[str, Any], entries: list[dict[str, Any]]
             )
         except ValueError as exc:
             raise RuntimeError(f"runner_failed: {exc}") from exc
+        requested.append((w, h))
+        if not custom:
+            w, h = _safe_clip_size(w, h)
         entry["width"], entry["height"] = w, h
+    return requested
 
 
 def _preflight_sizes(
     req: Request, flow: dict[str, Any], entries: list[dict[str, Any]], inputs: dict[str, Any]
-) -> None:
+) -> list[tuple[int, int]] | None:
     """The source-aspect check before any server contact: edit and clip sizes now.
 
     The mismatch error is pure arithmetic on the source image and the given
     size, so it runs here — right after the flow loads, before the checkout,
-    the uploads and every submit — instead of after the server started.
+    the uploads and every submit — instead of after the server started. For a
+    clip the requested, final sizes come back per entry, in order.
     """
     if req.capability == EDIT_CAPABILITY:
         _size_edit(req, flow, entries, inputs)
-    elif req.capability == CLIP_CAPABILITY:
-        _size_clip(req, flow, entries)
+        return None
+    if req.capability == CLIP_CAPABILITY:
+        return _size_clip(req, flow, entries, inputs)
+    return None
+
+
+def _reduce_command(source: Path, target: Path, width: int, height: int) -> list[str]:
+    """The FFmpeg argv reducing a generated clip to the exact requested size.
+
+    Scale-to-cover grows the frame until it covers the size, then a centred
+    crop cuts it: the file ends at exactly the size with no stretch. The codec,
+    pixel format and frame rate stay today's output.
+    """
+    return [
+        comfyclient.ffmpeg_exe(),
+        "-nostdin",
+        "-hide_banner",
+        "-y",
+        "-i",
+        str(source),
+        "-vf",
+        f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(VIDEO_FPS),
+        str(target),
+    ]
+
+
+def _reduce_clip(path: Path, width: int, height: int) -> None:
+    """Reduce a generated clip in place to exactly the requested size.
+
+    A failure leaves the generated file untouched and raises, so no half
+    record ever points at a missing clip.
+    """
+    full = path.with_name(f"{path.stem}-full{path.suffix}")
+    path.rename(full)
+    try:
+        done = subprocess.run(
+            _reduce_command(full, path, width, height),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        full.replace(path)
+        raise RuntimeError(f"runner_failed: ffmpeg could not reduce the clip: {exc}") from exc
+    if done.returncode != 0:
+        full.replace(path)
+        raise RuntimeError(
+            f"runner_failed: ffmpeg could not reduce the clip: {done.stderr.strip()}"
+        )
+    full.unlink()
+
+
+def _record_clip_size(
+    asset: dict[str, Any],
+    entry_values: dict[str, Any],
+    final: tuple[int, int],
+    path: Path,
+) -> None:
+    """Point one clip asset at its requested, final size, reducing when needed.
+
+    The params carry the generated size beside the final one (equal when
+    nothing was reduced); the properties and the file itself are the final
+    size, and a reduction prints one stderr line.
+    """
+    generated = (int(entry_values["width"]), int(entry_values["height"]))
+    asset["params"]["generated_width"] = generated[0]
+    asset["params"]["generated_height"] = generated[1]
+    asset["params"]["width"], asset["params"]["height"] = final
+    asset["properties"]["width"], asset["properties"]["height"] = final
+    if generated != final:
+        _reduce_clip(path, final[0], final[1])
+        print(
+            f"generated at {generated[0]}x{generated[1]} and reduced to {final[0]}x{final[1]}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 @runner.verb("run")
@@ -521,7 +637,7 @@ def run(req: Request) -> dict[str, Any]:
     video = req.capability == CLIP_CAPABILITY
     manifest = comfyclient.manifest(PACKAGE_DIR)
     flow, draft, meta = _load_flow(req, inputs)
-    _preflight_sizes(req, flow, entries, inputs)
+    requested_sizes = _preflight_sizes(req, flow, entries, inputs)
     planned = [comfyclient.values(flow, entry) for entry in entries]
     for entry_values in planned:
         _check_clip_size(req.capability, inputs, entry_values)
@@ -534,7 +650,7 @@ def run(req: Request) -> dict[str, Any]:
     comfyclient.link_models(req, comfyclient.checkout(manifest, PULL_FIX), MODEL_DIRS)
     license = _license(manifest, flow)
     assets: list[dict[str, Any]] = []
-    for entry, entry_values, wait in zip(entries, planned, waits, strict=True):
+    for index, (entry, entry_values, wait) in enumerate(zip(entries, planned, waits, strict=True)):
         if video:
             entry_values["image"] = _upload_entry(req, entry)
         else:
@@ -547,6 +663,8 @@ def run(req: Request) -> dict[str, Any]:
             print(f"{path.name} ok", flush=True)
             asset = _asset({**entry_values, **meta}, path, license, video, draft)
             asset["properties"] = {**asset["properties"], **tile_fields}
+            if requested_sizes is not None:
+                _record_clip_size(asset, entry_values, requested_sizes[index], path)
             assets.append(asset)
     return {"tool": comfyclient.tool(manifest), "assets": assets}
 

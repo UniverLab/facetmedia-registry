@@ -101,6 +101,9 @@ OVERRIDE_SHIFT = 5
 DRAFT_SUFFIX = "-borrador"
 WIDTH = 64
 HEIGHT = 48
+#: The safe size a 64x48 clip generates at before it reduces to 64x48.
+SAFE_WIDTH = 896
+SAFE_HEIGHT = 704
 OK = 200
 ENTRY = {"name": "foto-producto", "prompt": PROMPT, "seed": SEED, "width": WIDTH, "height": HEIGHT}
 
@@ -912,7 +915,9 @@ def test_a_clip_uploads_its_first_frame_and_returns_the_mp4(tmp_path: Path) -> N
             "seed": SEED,
             "decoded_in_tiles": False,
         }
-        assert (out / "bosque-niebla.mp4").read_bytes() == CLIP_FIXTURE.read_bytes()
+        assert asset["params"]["generated_width"] == SAFE_WIDTH
+        assert asset["params"]["generated_height"] == SAFE_HEIGHT
+        assert (asset["params"]["width"], asset["params"]["height"]) == (WIDTH, HEIGHT)
         _assert_links(checkout, models)
         _assert_wan_graph(graph_file, WAN_DEFAULT_NEGATIVE)
         _assert_upload(upload_file, source)
@@ -1004,8 +1009,8 @@ def _assert_wan_graph(graph_file: Path, expected_negative: str) -> None:
     assert graph["sampler"]["inputs"]["scheduler"] == CLIP_SCHEDULER
     assert graph["model"]["inputs"]["shift"] == CLIP_SHIFT
     assert graph["latent"]["inputs"]["length"] == CLIP_LENGTH
-    assert graph["latent"]["inputs"]["width"] == WIDTH
-    assert graph["latent"]["inputs"]["height"] == HEIGHT
+    assert graph["latent"]["inputs"]["width"] == SAFE_WIDTH
+    assert graph["latent"]["inputs"]["height"] == SAFE_HEIGHT
     assert graph["video"]["inputs"]["fps"] == CLIP_FPS
     assert graph["save"]["inputs"]["filename_prefix"] == "bosque-niebla"
     assert graph["negative"]["inputs"]["text"] == expected_negative
@@ -1061,7 +1066,9 @@ def test_a_rapido_clip_is_a_borrador_draft(tmp_path: Path) -> None:
             "draft": True,
             "decoded_in_tiles": False,
         }
-        assert (out / f"bosque-niebla{DRAFT_SUFFIX}.mp4").read_bytes() == CLIP_FIXTURE.read_bytes()
+        assert asset["params"]["generated_width"] == SAFE_WIDTH
+        assert asset["params"]["generated_height"] == SAFE_HEIGHT
+        assert (asset["params"]["width"], asset["params"]["height"]) == (WIDTH, HEIGHT)
         _assert_links(checkout, models)
         _assert_rapido_graph(graph_file)
     finally:

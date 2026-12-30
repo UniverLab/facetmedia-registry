@@ -7,15 +7,18 @@ tests do. Flow parameters are the shipped defaults, so no model is needed.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import PIL.Image
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "comfy"
+FLOW_WAN = json.loads((PACKAGE / "flows" / "wan22-i2v.json").read_text(encoding="utf-8"))
 CLIP = "comfy.clip"
 STILL = "comfy.still"
 EDIT = "comfy.edit"
@@ -96,6 +99,30 @@ def test_a_huge_request_is_refused_above_the_10800_second_limit(
     with pytest.raises(ValueError, match="above the 10800 s limit") as raised:
         runner._wait_seconds(CLIP, FLOW_CLIP, huge)
     assert "ask for fewer frames or steps or a smaller size" in str(raised.value)
+
+
+def test_a_small_clip_wait_covers_the_generated_area(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runner = _load_runner(monkeypatch)
+    PIL.Image.new("RGB", (960, 576), (12, 34, 56)).save(tmp_path / "frame.png")
+    entry: dict[str, Any] = {
+        "name": "c1",
+        "prompt": "fog",
+        "seed": 7,
+        "image": str(tmp_path / "frame.png"),
+        "width": 640,
+        "height": 384,
+    }
+    req = SimpleNamespace(capability=CLIP, piece_dir=tmp_path)
+    requested = runner._size_clip(req, FLOW_WAN, [entry], {})
+    assert requested == [(640, 384)]
+    planned = [runner.comfyclient.values(FLOW_WAN, entry)]
+    assert (planned[0]["width"], planned[0]["height"]) == (960, 576)
+    # 49 frames * 20 steps at 960x576 against the 1280x704 reference unit.
+    assert runner._wait_seconds(CLIP, FLOW_WAN, planned[0]) == BASE_WAIT_S + PER_WORK_S * (
+        49 * 20 * 960 * 576 / (1280 * 704)
+    )
 
 
 def test_missing_or_non_numeric_values_count_as_the_flow_default(

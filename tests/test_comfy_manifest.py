@@ -397,8 +397,8 @@ def test_the_thirteen_models_are_the_lab_files() -> None:
     assert capped == ["flux3-klein-unet", "flux3-klein-vae"]
 
 
-def test_the_package_is_at_version_0_6_4() -> None:
-    assert MANIFEST["version"] == "0.6.4"
+def test_the_package_is_at_version_0_6_5() -> None:
+    assert MANIFEST["version"] == "0.6.5"
     assert MANIFEST["name"] == "comfy"
     assert MANIFEST["requires_facet"] == ">=0.1.0b8,<0.2"
 
@@ -421,7 +421,10 @@ MEASURED_DURATIONS = (
     "3 min 38 s",
     "3 min 26 s",
     "4 min 24 s",
-    "5 min 17 s",
+    "83 to 109 s",
+    "241 to 258 s",
+    "83 a 109 s",
+    "241 a 258 s",
     "900 s",
     "115 s",
     "233 s",
