@@ -8,7 +8,7 @@ Before a post goes out, facet shows it and asks for an explicit OK. After the se
 
 - An Instagram professional account, business or creator. Personal accounts cannot publish through the API.
 - A Meta app of type **Business**, with the **Instagram** product added. In its **API setup with Unified login** (Configuración de la API con inicio de sesión unificado) section, the account must be added to the app.
-- The permissions `instagram_basic` and `instagram_content_publish` on the app.
+- The permissions `instagram_basic` and `instagram_content_publish` on the app; add `instagram_manage_insights` too to read a post's metrics.
 - For an account you own, Standard Access is enough. App Review is not needed.
 - A private S3-compatible bucket for staging images, covers and old-method media (see [Storage](#storage)). A video-only piece with no cover on a Unified Login account needs none.
 
@@ -145,6 +145,14 @@ The receipt states what happened:
 - `unknown`: Instagram's answer to the publish was lost. Look at the account in the Instagram app before you send again. facet does not repeat the publish by itself.
 
 `facet check` reads back the post's state and its media count. The read-back right after the send also compares the caption with yours; a different caption fails the run's verification with exit code 3.
+
+## Reading a post's metrics
+
+`instagram.metrics` reads how a published post did: views, reach, saves, shares, total interactions, comments, likes and, for a reel, the average watch time. It sends nothing to Instagram and writes `<name>.json` in the output directory.
+
+Its inputs are `post`, the post's receipt file (resolved relative to the piece) or the Instagram media id, and `name`, the output base name. Feed posts, reels and stories each read their own metric list: a story reads views, reach and shares only, and a story older than 24 hours is refused by Meta. A metric Meta leaves out is `null`, never `0`. A carousel, or a media with no insights, is refused before any insights call.
+
+The read needs a Unified Login connection and the permission `instagram_manage_insights`. The owner's own account needs no App Review. Add the permission to the configuration and sign in again with `facet auth login instagram`; an old-method token is refused. The answer lists a `notes` entry: insights can be up to 48 hours late, and story insights last 24 hours.
 
 ## Checking setup with `doctor`
 

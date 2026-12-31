@@ -63,6 +63,10 @@ whole milliseconds with no bucket. Give one or the other, never both; a cover
 on anything but a reel is refused. Meta crops a cover image that is not 9:16
 to its middle 9:16.
 
+## Reading metrics
+
+`instagram.metrics` reads a published post's insights and writes `<name>.json`; it sends nothing. Give `post` as the receipt file or the media id and `name` as the output base name. It needs a Unified Login connection with `instagram_manage_insights`: a refused permission names that permission, and the fix is to add it to the configuration and sign in again with `facet auth login instagram`. An old-method token is refused. A carousel or an item with no insights is refused before any insights call. Tell the person the data can be up to 48 hours late, and that story data lasts 24 hours.
+
 ## Judging the result
 
 `facet doctor instagram` passes when the sign-in and storage secrets are stored (on a Unified Login account the storage secrets pass as optional, since a video-only piece with no cover needs none):

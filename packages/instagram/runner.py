@@ -6,7 +6,8 @@ has no refresh and is validated against the assigned accounts instead, and a
 first sign-in connects with Unified Login. ``doctor`` checks the two secrets
 at ``quick`` and, at ``full``, the account type Instagram publishing needs.
 ``dry-run`` validates the caption and the media and sends nothing; ``run``
-publishes the post and answers the receipt's ``post`` object. ``verify``
+publishes the post and answers the receipt's ``post`` object, or, for the
+``metrics`` capability, reads a published post's insights into ``<name>.json``. ``verify``
 reads the post back from Instagram and answers its state and one media entry
 for each file Instagram holds; ``preview`` refuses until its release lands.
 """
@@ -24,6 +25,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import instagram_client
+import instagram_metrics
 import instagram_post
 import instagram_signin
 import instagram_verify
@@ -351,6 +353,9 @@ def dry_run(req: Request) -> dict[str, Any]:
 
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
+    """Publish a post, or read a published post's metrics: facet routes both through run."""
+    if req.capability == instagram_metrics.CAPABILITY:
+        return {"tool": _tool(), **instagram_metrics.metrics_answer(req)}
     return {"tool": _tool(), "post": instagram_post.publish(req)}
 
 
@@ -362,6 +367,8 @@ def verify(req: Request) -> dict[str, Any]:
     Instagram does not hold yet answers ``processing``; facet records it so a
     later check settles it.
     """
+    if getattr(req, "capability", None) == instagram_metrics.CAPABILITY:
+        return instagram_metrics.verify_answer(req)
     return instagram_verify.verify_answer(req)
 
 

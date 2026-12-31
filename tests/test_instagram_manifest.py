@@ -13,7 +13,7 @@ INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 
 def test_the_package_is_experimental_publish_on_the_publish_facet() -> None:
     assert MANIFEST["name"] == "instagram"
-    assert MANIFEST["version"] == "0.7.0"
+    assert MANIFEST["version"] == "0.8.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b5,<0.2"
     assert MANIFEST["facet"] == "publish"
     assert MANIFEST["experimental"] is True
@@ -100,6 +100,18 @@ def test_the_post_capability_is_outward_with_the_post_viewer() -> None:
     assert capability["kind"] == "post"
     assert capability["outward"] is True
     assert MANIFEST["capabilities"]["post"]["preview"]["viewer"] == "post"
+
+
+def test_the_metrics_capability_is_text_with_post_and_name_inputs() -> None:
+    capability = MANIFEST["capabilities"]["metrics"]
+    assert capability["kind"] == "text"
+    assert capability["outward"] is False
+    assert "cost" not in capability
+    assert capability["inputs"]["post"]["type"] == "string"
+    assert capability["inputs"]["post"]["required"] is True
+    assert capability["inputs"]["name"]["type"] == "string"
+    assert capability["inputs"]["name"]["required"] is True
+    assert "instagram_manage_insights" in capability["when"]
 
 
 def test_the_license_is_the_meta_platform_terms() -> None:

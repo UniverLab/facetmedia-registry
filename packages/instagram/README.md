@@ -5,7 +5,7 @@ Publishes an image, a reel, a story or a carousel to the lab's Instagram profess
 ## Requirements
 
 - An Instagram professional account, business or creator.
-- A Meta app of type Business with the Instagram product, API setup with Unified login (Configuración de la API con inicio de sesión unificado), the account added to the app, and the permissions `instagram_basic` and `instagram_content_publish`. For an account you own, Standard Access is enough.
+- A Meta app of type Business with the Instagram product, API setup with Unified login (Configuración de la API con inicio de sesión unificado), the account added to the app, and the permissions `instagram_basic` and `instagram_content_publish` (add `instagram_manage_insights` to read metrics). For an account you own, Standard Access is enough.
 - A private S3-compatible bucket for staging images, covers and old-method media, which Instagram reads from a URL. A video on a Unified Login account is uploaded from disk and needs no bucket unless the reel names a `cover` image.
 
 ## Setup
@@ -21,6 +21,10 @@ Add the lab's professional account to the app (Instagram > API setup with Unifie
 A stored unified token has no refresh: the same `facet auth login instagram` validates it instead. `facet doctor instagram` warns 10 days before an expiry, and says so when the token does not expire. As an alternative, generate the token by hand under Generate access tokens (Generar tokens de acceso) and store it with `facet secret set instagram access-token`.
 
 Store the five `storage-*` secrets with `facet secret set instagram <name>`: `storage-endpoint`, `storage-bucket`, `storage-region`, `storage-access-key` and `storage-secret-key`. Only images, covers and old-method accounts need them; a video-only piece with no cover on a Unified Login account needs none. For Cloudflare R2, `storage-endpoint` is `https://<account-id>.r2.cloudflarestorage.com` and `storage-region` is `auto`. For AWS S3, `storage-endpoint` is `https://s3.<region>.amazonaws.com`, `storage-region` is the bucket's own region (for example `eu-west-1`), and the access key and secret key are those of an IAM user limited to that one bucket; the other three values are the same. Any S3-compatible storage works. The docs page has the walkthrough.
+
+## Metrics
+
+`instagram.metrics` reads a published post's insights (views, reach, saves, shares, interactions, comments, likes and a reel's watch time) into `<name>.json`. It needs a Unified Login connection and the permission `instagram_manage_insights`; the owner's own account needs no App Review. A metric Meta leaves out is `null`.
 
 ## Posting
 

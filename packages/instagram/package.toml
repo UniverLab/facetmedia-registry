@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.7.0"
+version = "0.8.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Unified Login"
@@ -156,3 +156,27 @@ type = "number"
 required = false
 min = 0
 description = "The instant of the reel video used as the cover, in seconds, zero or more; sent as thumb_offset in whole milliseconds. Give cover or cover-at, not both; a cover applies to a reel only."
+
+[capabilities.metrics]
+summary = "Read a published Instagram post's insights: views, reach, saves, shares, likes and watch time."
+task = "publish"
+when = "Pick it to read the insights of a post already published to Instagram; it sends nothing. Needs Unified Login with instagram_manage_insights."
+kind = "text"
+outward = false
+
+[capabilities.metrics.i18n.es]
+summary = "Lee las métricas de una publicación de Instagram: vistas, alcance, guardados y compartidos."
+
+[capabilities.metrics.preview]
+viewer = "generic"
+
+[capabilities.metrics.inputs.post]
+type = "string"
+required = true
+description = "The post's receipt file, resolved relative to the piece, or the Instagram media id."
+
+[capabilities.metrics.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Output base name; writes <name>.json."
