@@ -20,7 +20,7 @@ from instagram_e2e_support import (
     assert_token_absent,
     store_storage_secrets,
 )
-from instagram_fakes import FakeGraph, fake_graph, fake_s3
+from instagram_fakes import FakeGraph, fake_graph, fake_s3, meta_error
 from PIL import Image
 from test_instagram_e2e import (
     CAPABILITY,
@@ -85,6 +85,17 @@ def _cover_image(piece: Path, name: str, size: tuple[int, int]) -> None:
 def _route_unified_reel(graph: FakeGraph) -> None:
     """Answer a unified reel publish: the resumable create, its upload, the polls and the post."""
     _route_publish(graph, CAPTION, "REELS")
+    graph.route(
+        "GET",
+        "/v27.0/me",
+        meta_error("(#100) Tried accessing nonexisting field (user_id)", code=100),
+        status=400,
+    )
+    graph.route(
+        "GET",
+        "/v27.0/me/assigned_instagram_accounts",
+        {"data": [{"id": USER_ID, "username": "facetlab"}]},
+    )
     graph.respond(
         "POST",
         f"/v27.0/{USER_ID}/media",
