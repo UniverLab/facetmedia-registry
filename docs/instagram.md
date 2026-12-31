@@ -1,6 +1,6 @@
 # instagram
 
-The `instagram` package publishes an image, a reel, a story or a carousel to an Instagram professional account through the Instagram API with Unified Login. It is experimental: the commands and the receipt may change before a stable release.
+The `instagram` package publishes an image, a reel, a story or a carousel to an Instagram professional account through the Instagram API with Unified Login, and reads a published post's metrics. It is experimental: the commands and the receipt may change before a stable release.
 
 Before a post goes out, facet shows it and asks for an explicit OK. After the send, facet reads the post back through its permalink.
 
@@ -40,7 +40,7 @@ The first sign-in connects the account with your own Meta app, using Unified Log
 
    The page behind the address does not need to exist, but the browser must not redirect away from it, because a redirect loses the code: the address bar is what is copied.
 
-5. Add the lab's Instagram account to the app (**Instagram** > **API setup with Unified login** > **Add account**) and accept the invitation from the Instagram account **with the Instagram Tester (Evaluador de Instagram) role, not the pre-selected Developer (Desarrollador) role**, which fails with "does not resolve to a valid user ID". The account must be professional, business or creator, with the permissions `instagram_basic` and `instagram_content_publish`. For an account you own, Standard Access is enough and App Review is not needed.
+5. Add the lab's Instagram account to the app (**Instagram** > **API setup with Unified login** > **Add account**) and accept the invitation from the Instagram account **with the Instagram Tester (Evaluador de Instagram) role, not the pre-selected Developer (Desarrollador) role**, which fails with "does not resolve to a valid user ID". The account must be professional, business or creator, with the permissions `instagram_basic` and `instagram_content_publish` (add `instagram_manage_insights` to read metrics). For an account you own, Standard Access is enough and App Review is not needed.
 6. Run the sign-in:
 
    ```sh
@@ -148,11 +148,24 @@ The receipt states what happened:
 
 ## Reading a post's metrics
 
-`instagram.metrics` reads how a published post did: views, reach, saves, shares, total interactions, comments, likes and, for a reel, the average watch time. It sends nothing to Instagram and writes `<name>.json` in the output directory.
+`instagram.metrics` reads how a published post did. It is read-only (it sends nothing to Instagram) and writes `<name>.json` in the output directory.
 
-Its inputs are `post`, the post's receipt file (resolved relative to the piece) or the Instagram media id, and `name`, the output base name. Feed posts, reels and stories each read their own metric list: a story reads views, reach and shares only, and a story older than 24 hours is refused by Meta. A metric Meta leaves out is `null`, never `0`. A carousel, or a media with no insights, is refused before any insights call.
+Its inputs are `post` (the post's receipt file, resolved relative to the piece, or its numeric Instagram media id) and `name` (the output base name: lowercase letters, digits and dashes). It first reads the media's type, product type and permalink, then calls `GET /{media-id}/insights` on the same API host as publishing with the metric list for that product type:
 
-The read needs a Unified Login connection and the permission `instagram_manage_insights`. The owner's own account needs no App Review. Add the permission to the configuration and sign in again with `facet auth login instagram`; an old-method token is refused. The answer lists a `notes` entry: insights can be up to 48 hours late, and story insights last 24 hours.
+| `product_type` | Metrics requested |
+| --- | --- |
+| `reel` | `views`, `reach`, `saved`, `shares`, `total_interactions`, `comments`, `likes`, `ig_reels_avg_watch_time` |
+| `feed` | `views`, `reach`, `saved`, `shares`, `total_interactions`, `comments`, `likes` |
+| `story` | `views`, `reach`, `shares` |
+
+The written `<name>.json` contains `media_id`, `permalink`, `product_type`, `read_at_utc` (UTC ISO-8601 timestamp), `metrics` (one `{"name", "value"}` entry per requested metric; any metric Meta leaves empty or does not support is `null`, never `0`), and `notes`: that insights can be up to 48 hours late, and that story insights last 24 hours. `facet check` confirms that each written `<name>.json` parses with a `metrics` list.
+
+The read needs a Unified Login connection and the permission `instagram_manage_insights`; for an account you own, App Review is not needed.
+
+- An old-method (Instagram Login) token is refused before any call: it needs a Unified Login account with `instagram_manage_insights` (sign in again with `facet auth login instagram` using Unified Login).
+- A carousel (`CAROUSEL_ALBUM`), or a media whose product type has no insights, is refused before any insights call (`insights are not available for it`).
+- An unknown media id or a story older than 24 hours returns Meta's own message, scrubbed of the token.
+- On a permission error, the message names `instagram_manage_insights` and says to add it to the configuration and sign in again with `facet auth login instagram`. The token never appears in any output or record.
 
 ## Checking setup with `doctor`
 
@@ -163,3 +176,5 @@ facet doctor instagram --full
 
 - The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored. On an account connected with Unified Login the five `storage-*` checks pass when they are unset, because a video-only piece with no cover needs none; they say the secrets are needed for images, covers and old-method accounts. A unified token with no expiry passes `token-expires-at` as "the token does not expire". It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
 - The full check also reads the account: through the assigned accounts for a unified connection (passing when at least one account is assigned), and through the account read, passing only for a business or creator account, for an old-method connection.
+
+`doctor` does not require `instagram_manage_insights`.
