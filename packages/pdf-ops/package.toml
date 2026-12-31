@@ -1,5 +1,5 @@
 name = "pdf-ops"
-version = "0.2.1"
+version = "0.2.2"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "pikepdf · pypdfium2"
@@ -238,7 +238,7 @@ viewer = "document"
 [capabilities.redact]
 summary = "Burn text or rectangular regions out of a PDF so the content is no longer recoverable"
 task = "pdf"
-when = "Pick it to permanently remove text or regions from a PDF so they cannot be recovered; pdf-ops.sign only stamps."
+when = "Pick it to permanently remove text or regions from a PDF so they cannot be recovered, instead of stamping a signature."
 kind = "document"
 
 [capabilities.redact.i18n.es]
