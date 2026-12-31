@@ -1,5 +1,5 @@
 name = "ascii"
-version = "0.2.3"
+version = "0.2.4"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "UniverLab"
@@ -66,6 +66,9 @@ path = "figlet-js/fonts.tgz"
 
 [capabilities.image]
 summary = "Image to ASCII art (density, stroke, braille or shape matching), checked by re-rendering."
+task = "convert"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it to turn a photo into ASCII art checked by re-rendering; the vector capabilities make SVG files, not text art."
 kind = "text"
 
 [capabilities.image.i18n.es]
@@ -114,6 +117,9 @@ viewer = "generic"
 
 [capabilities.banner]
 summary = "A text banner in the lab's figlet font (DOS Rebel by default)."
+task = "banner"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for a text banner in the lab's figlet font; ascii.fonts lists and previews the fonts instead of rendering a banner."
 kind = "text"
 
 [capabilities.banner.i18n.es]
@@ -148,6 +154,8 @@ viewer = "generic"
 
 [capabilities.fonts]
 summary = "Every figlet font pyfiglet and figlet.js provide, listed with its source and shown in a contact sheet."
+task = "banner"
+when = "Pick it to see which figlet fonts are available, with their source and a contact sheet; ascii.banner renders the banner itself."
 kind = "text"
 
 [capabilities.fonts.i18n.es]

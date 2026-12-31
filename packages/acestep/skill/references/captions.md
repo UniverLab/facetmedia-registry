@@ -1,9 +1,9 @@
 # Captions and piece shapes for `acestep.bed`
 
 One `.toml` is one track. The caption is the whole style control: it is
-English, and the runner always sends `lyrics = "[Instrumental]"` with
-`task_type = "text2music"`, so there is no separate instrumental switch to
-set in a piece.
+English and goes in the flow tags, and the flow always encodes the fixed
+six-part lyrics (`[Intro]`, `[Verse]`, `[Chorus]`, `[Bridge]`, `[Chorus]`,
+`[Outro]`), so there is no separate instrumental switch to set in a piece.
 
 ## Piece shape
 
@@ -38,7 +38,7 @@ exclusions:
 The exclusions come last and as negatives: `Acoustic instruments only. No
 drums, no percussion, no bass beat, no synthesizers, no electronic sounds.`
 A voice word is not an exclusion here: `no vocals` is refused, and the
-`[Instrumental]` lyric the runner sends is what keeps the bed instrumental.
+fixed six-part lyrics the flow encodes are what keep the bed instrumental.
 
 - **Never contradict a tag.** `ambient, metal` or `lofi, orchestral` pulls
   the model in two directions and it lands on neither; pick one. A fusion

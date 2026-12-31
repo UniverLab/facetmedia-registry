@@ -1,5 +1,5 @@
 name = "instagram"
-version = "0.6.1"
+version = "0.8.0"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "Meta Platforms · Instagram API with Unified Login"
@@ -80,41 +80,43 @@ produced_by = "auth"
 
 [[secrets]]
 name = "storage-endpoint"
-description = "The S3-compatible API address of the bucket that stages images and old-method media for Meta (https only); not needed for a video-only piece on a unified account"
+description = "The S3-compatible API address of the bucket that stages images, covers and old-method media for Meta (https only); not needed for a video-only piece with no cover on a unified account"
 required = false
 obtain = "Cloudflare R2: https://<account-id>.r2.cloudflarestorage.com. AWS S3: https://s3.<region>.amazonaws.com. Any S3-compatible storage works. Run facet secret set instagram storage-endpoint."
 
 [[secrets]]
 name = "storage-bucket"
-description = "The name of the private bucket that holds the staged images and old-method media for the hour Meta fetches it; not needed for a video-only unified piece"
+description = "The name of the private bucket that holds the staged images, covers and old-method media for the hour Meta fetches it; not needed for a video-only unified piece with no cover"
 required = false
 obtain = "Create a private bucket in the Cloudflare R2 dashboard, then run facet secret set instagram storage-bucket. Keep it private: the package never makes objects public."
 
 [[secrets]]
 name = "storage-region"
-description = "The signing region of the bucket's S3 API that stages images and old-method media; not needed for a video-only piece on a unified account"
+description = "The signing region of the bucket's S3 API that stages images, covers and old-method media; not needed for a video-only piece with no cover on a unified account"
 required = false
 obtain = "Cloudflare R2 uses the region auto; AWS S3 uses the bucket's own region. Run facet secret set instagram storage-region."
 
 [[secrets]]
 name = "storage-access-key"
-description = "The access key ID of an S3 API token that can read, write and delete images and old-method media in the one staging bucket; not needed for a video-only piece on a unified account"
+description = "The access key ID of an S3 API token that can read, write and delete images, covers and old-method media in the one staging bucket; not needed for a video-only piece with no cover on a unified account"
 required = false
 obtain = "In Cloudflare R2 create an API token (Manage API tokens) with read, write and delete permission on that one bucket only, then run facet secret set instagram storage-access-key."
 
 [[secrets]]
 name = "storage-secret-key"
-description = "The secret access key paired with the storage access key for images and old-method media; not needed for a video-only piece on a unified account"
+description = "The secret access key paired with the storage access key for images, covers and old-method media; not needed for a video-only piece with no cover on a unified account"
 required = false
 obtain = "Shown once with the access key in the Cloudflare R2 token dialog, with read, write and delete permission on that one bucket only; run facet secret set instagram storage-secret-key."
 
 [capabilities.post]
-summary = "Publish one image to the lab's Instagram professional account, with a preview before the OK."
+summary = "Publish an image, reel or carousel to the person's Instagram professional account, with a preview before the OK."
+task = "publish"
+when = "Pick it to publish an image, reel or carousel to Instagram with a preview; the other publish capabilities cover other platforms."
 kind = "post"
 outward = true
 
 [capabilities.post.i18n.es]
-summary = "Publica una imagen, un reel o un carrusel en la cuenta profesional de Instagram de la persona, con vista previa y comprobación posterior."
+summary = "Publica una imagen, reel o carrusel en la cuenta profesional de Instagram, con vista previa antes del OK."
 
 [capabilities.post.preview]
 viewer = "post"
@@ -144,3 +146,38 @@ description = "Publish the one video as a story instead of a reel. Needs an acco
 [capabilities.post.inputs.media.items.alt]
 type = "string"
 description = "Alt text that describes the image for people who cannot see it, at most 1000 characters; required for an image that is the only item."
+
+[capabilities.post.inputs.cover]
+type = "string"
+required = false
+description = "The reel cover image, resolved relative to the piece (PNG, JPEG or WebP); staged in the bucket and sent as cover_url. Give cover or cover-at, not both; a cover applies to a reel only."
+
+[capabilities.post.inputs.cover-at]
+type = "number"
+required = false
+min = 0
+description = "The instant of the reel video used as the cover, in seconds, zero or more; sent as thumb_offset in whole milliseconds. Give cover or cover-at, not both; a cover applies to a reel only."
+
+[capabilities.metrics]
+summary = "Read a published Instagram post's insights: views, reach, saves, shares, likes and watch time."
+task = "publish"
+when = "Pick it to read the insights of a post already published to Instagram; it sends nothing. Needs Unified Login with instagram_manage_insights."
+kind = "text"
+outward = false
+
+[capabilities.metrics.i18n.es]
+summary = "Lee las métricas de una publicación de Instagram: vistas, alcance, guardados y compartidos."
+
+[capabilities.metrics.preview]
+viewer = "generic"
+
+[capabilities.metrics.inputs.post]
+type = "string"
+required = true
+description = "The post's receipt file, resolved relative to the piece, or the Instagram media id."
+
+[capabilities.metrics.inputs.name]
+type = "string"
+required = true
+pattern = "^[a-z0-9][a-z0-9-]*$"
+description = "Output base name; writes <name>.json."

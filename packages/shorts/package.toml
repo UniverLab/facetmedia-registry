@@ -1,5 +1,5 @@
 name = "shorts"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "UniverLab · NumPy + Pillow + FFmpeg"
@@ -43,11 +43,13 @@ subject = "pillow"
 spdx = "MIT-CMU"
 
 [capabilities.render]
-summary = "Render a narrated vertical short (1080x1920 MP4) from a script and media, with burnt-in word captions, a cover frame and a provenance record"
+summary = "Render a narrated vertical short (1080x1920 MP4) from a script and media, with word captions and a provenance record"
+task = "clip"
+when = "Pick it for a narrated vertical 1080x1920 short from a script with word captions and a provenance record; hyperframes.narrated builds a horizontal piece."
 kind = "video"
 
 [capabilities.render.i18n.es]
-summary = "Genera un short vertical narrado (MP4 1080x1920) desde un guion y medios, con subtítulos palabra por palabra, portada y registro de procedencia"
+summary = "Genera un short vertical narrado (MP4 1080x1920) desde guion y medios, con subtítulos y registro de procedencia"
 
 [capabilities.render.inputs.script]
 type = "string"

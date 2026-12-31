@@ -673,7 +673,15 @@ class CanvasHandler(BaseHTTPRequestHandler):
             self.rfile.read(min(int(length), 1024))
         # Commit first: when the person hears ``Done``, it is done.
         self._session().finish()
-        self._send_json(HTTPStatus.OK, {"done": True})
+        try:
+            self._send_json(HTTPStatus.OK, {"done": True})
+            self.wfile.flush()
+        finally:
+            # The serve loop exits on ``done`` and the runner process may
+            # leave with it, so only now report the answer as delivered:
+            # leaving earlier killed this handler thread before the client
+            # had read the body (an ``IncompleteRead`` on ``/done``).
+            self._session().done_responded.set()
 
     def _finish_save(self) -> None:
         content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip()
@@ -761,6 +769,7 @@ class CanvasServer(ThreadingHTTPServer):
         self.port = int(self.server_address[1])
         self.last_activity = time.monotonic()
         self.done = threading.Event()
+        self.done_responded = threading.Event()
         self.requests: list[dict[str, str]] = []
         self.errors: list[dict[str, Any]] = []
 
@@ -841,6 +850,10 @@ class CanvasServer(ThreadingHTTPServer):
             if self.idle_s() >= IDLE_TIMEOUT_S:
                 self.store.write()
                 return "idle"
+        # The ``/done`` handler signals ``done`` before its answer is on
+        # the wire; wait for the delivery report so the runner cannot leave
+        # (and take this process with it) before the client reads the body.
+        self.done_responded.wait(timeout=10)
         return "done"
 
     def start_background(self) -> threading.Thread:

@@ -289,7 +289,7 @@ def test_run_reshares_the_target_and_answers_a_published_receipt(
     tmp_path: Path, net: FakeReshare
 ) -> None:
     result = _reshare(tmp_path, net, _inputs(commentary="Mira esto"))
-    assert result["tool"] == {"name": "LinkedIn", "version": "0.2.0"}
+    assert result["tool"] == {"name": "LinkedIn", "version": "0.2.1"}
     post = result["post"]
     assert set(post) == {"network", "account", "state", "posts", "cost"}
     assert post["network"] == "linkedin"

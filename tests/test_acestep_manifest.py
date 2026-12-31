@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "acestep"
 MANIFEST = tomllib.loads((PACKAGE / "package.toml").read_text(encoding="utf-8"))
+COMFY = tomllib.loads((ROOT / "packages" / "comfy" / "package.toml").read_text(encoding="utf-8"))
 INDEX = tomllib.loads((ROOT / "index.toml").read_text(encoding="utf-8"))
 BED = MANIFEST["capabilities"]["bed"]
 INPUTS = BED["inputs"]
@@ -29,7 +30,12 @@ MIN_TARGET_DURATION = 30
 MAX_TARGET_DURATION = 300
 DURATION_TOLERANCE_S = 1.0
 PEAK_DBFS_MIN = -40.0
-SERVER_TIMEOUT_S = 600
+VRAM_GB = 8
+#: The pinned byte counts of the four facet-owned checkpoints.
+TURBO_BYTES = 4787825604
+SMALL_CLIP_BYTES = 1191588248
+BIG_CLIP_BYTES = 3708523360
+VAE_BYTES = 337431732
 #: A full git revision, forty lowercase hex digits.
 REV_RE = re.compile(r"[0-9a-f]{40}\Z")
 #: The bed defaults the runner sends when a piece leaves them unset.
@@ -50,54 +56,96 @@ def test_the_package_is_the_audio_facet_with_one_bed() -> None:
     assert MANIFEST["name"] == "acestep"
     assert MANIFEST["facet"] == "audio"
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
-    assert MANIFEST["uses"] == ["audiopreview"]
+    assert MANIFEST["uses"] == ["audiopreview", "comfyclient"]
     assert sorted(MANIFEST["capabilities"]) == ["bed"]
     assert BED["kind"] == "audio"
     assert BED["preview"]["viewer"] == "audio"
 
 
-def test_the_server_is_the_pinned_acestep_api_launched_on_the_free_port() -> None:
+def test_the_server_is_the_pinned_comfyui_launched_on_the_free_port() -> None:
     engine = MANIFEST["engine"]
     assert engine["type"] == "python-env"
     assert engine["python"] == "3.12"
     server = engine["server"]
-    assert server["repo"] == "https://github.com/ace-step/ACE-Step-1.5.git"
+    assert server["repo"] == "https://github.com/comfyanonymous/ComfyUI.git"
+    assert server["rev"] == COMFY["engine"]["server"]["rev"]
     assert REV_RE.fullmatch(server["rev"])
-    assert server["requirements"] == "uv.lock"
-    # The launcher the clone's own run_api_server.sh documents.
-    assert server["launch"][:3] == ["python", "-m", "uvicorn"]
-    assert "acestep.api_server:app" in server["launch"]
-    assert "--workers" in server["launch"]
+    assert server["requirements"] == "requirements.txt"
+    assert server["launch"][:2] == ["python", "main.py"]
+    assert "--disable-pinned-memory" in server["launch"]
     assert any("{{port}}" in token for token in server["launch"])
-    assert server["health_url"] == "http://127.0.0.1:{{port}}/health"
-    assert server["timeout_s"] == SERVER_TIMEOUT_S
+    assert server["health_url"] == "http://127.0.0.1:{{port}}/system_stats"
+    assert "timeout_s" not in server
+    amd = engine["server"]["amd"]
+    assert amd == {"lock": "rocm.lock", "index_url": "https://download.pytorch.org/whl/rocm7.2"}
+    assert (PACKAGE / "rocm.lock").is_file()
 
 
 def test_the_requirements_are_one_gpu_job() -> None:
     requirements = MANIFEST["requirements"]
     assert requirements["gpu"] is True
+    assert requirements["gpu_vendors"] == ["nvidia", "amd"]
+    assert requirements["vram_gb"] == VRAM_GB
     assert requirements["ram_gb"] == RAM_GB
     assert requirements["disk_gb"] == DISK_GB
     assert requirements["exclusive"] is True
     assert requirements["platforms"] == ["linux"]
 
 
-def test_the_package_version_is_above_the_2b_only_release() -> None:
+def test_the_package_version_is_the_comfy_engine_release() -> None:
     parts = tuple(int(piece) for piece in str(MANIFEST["version"]).split("."))
-    assert parts > (0, 2, 0)
+    assert parts == (0, 4, 0)
 
 
-def test_the_three_models_are_backend_owned_and_mit() -> None:
+def test_the_four_models_are_facet_owned_and_mit() -> None:
     models = {model["id"]: model for model in MANIFEST["models"]}
-    assert set(models) == {"acestep-v15-turbo", "acestep-xl-dit", "acestep-vae"}
+    assert set(models) == {
+        "acestep-turbo-unet",
+        "acestep-qwen-06b-clip",
+        "acestep-qwen-17b-clip",
+        "acestep-vae",
+    }
     for model in models.values():
-        assert model["backend"] is True
         assert model["spdx"] == "MIT"
         assert model["commercial_use"] is True
         assert model["requires_acceptance"] is False
-        # Backend-owned: the core rejects any source key on these entries.
-        for key in ("url", "sha256", "path", "hf_repo", "revision", "bytes"):
-            assert key not in model, key
+        assert "backend" not in model
+    turbo = models["acestep-turbo-unet"]
+    assert turbo["url"] == (
+        "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/"
+        "371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/diffusion_models/"
+        "acestep_v1.5_turbo.safetensors"
+    )
+    assert turbo["sha256"] == "3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7"
+    assert turbo["bytes"] == TURBO_BYTES
+    assert turbo["path"] == "acestep-turbo-unet/acestep_v1.5_turbo.safetensors"
+    small = models["acestep-qwen-06b-clip"]
+    assert small["url"] == (
+        "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/"
+        "371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/text_encoders/"
+        "qwen_0.6b_ace15.safetensors"
+    )
+    assert small["sha256"] == "fd4590c82153b8ddb67e15a2e7aaa8afa8b83a858c8a9b82a4831063156aa7a7"
+    assert small["bytes"] == SMALL_CLIP_BYTES
+    assert small["path"] == "acestep-qwen-06b-clip/qwen_0.6b_ace15.safetensors"
+    big = models["acestep-qwen-17b-clip"]
+    assert big["url"] == (
+        "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/"
+        "371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/text_encoders/"
+        "qwen_1.7b_ace15.safetensors"
+    )
+    assert big["sha256"] == "ed63e9247d1f55f3ace04fa11e95b085fc82d459c82c5626f0b2e37b91ebd710"
+    assert big["bytes"] == BIG_CLIP_BYTES
+    assert big["path"] == "acestep-qwen-17b-clip/qwen_1.7b_ace15.safetensors"
+    vae = models["acestep-vae"]
+    assert vae["url"] == (
+        "https://huggingface.co/Comfy-Org/ACE-Step-1.5/resolve/"
+        "371bb1680f8c88d8c1083f6ffb6330d3d55bff76/split_files/vae/"
+        "ace_1.5_vae.safetensors"
+    )
+    assert vae["sha256"] == "6de92e3a862acd287e08b024ac90f0783a8635451b728721a33ff03565bcb2bb"
+    assert vae["bytes"] == VAE_BYTES
+    assert vae["path"] == "acestep-vae/ace_1.5_vae.safetensors"
 
 
 def test_the_bed_inputs_are_caption_name_and_duration() -> None:

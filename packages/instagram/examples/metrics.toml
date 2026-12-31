@@ -1,0 +1,7 @@
+# Read the insights of a published post: its receipt file, beside this piece.
+# Reads only: facet run metrics.toml sends nothing and writes image-metrics.json.
+capability = "instagram.metrics"
+
+[inputs]
+post = "image.post.json"
+name = "image-metrics"

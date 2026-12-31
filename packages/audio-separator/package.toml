@@ -1,5 +1,5 @@
 name = "audio-separator"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Andrew Beveridge (python-audio-separator) · Meta (Demucs v4)"
@@ -137,10 +137,13 @@ requires_acceptance = false
 
 [capabilities.separate]
 summary = "Separate audio into 2, 4, or 6 stems (BS-RoFormer, Mel-Band RoFormer, Demucs v4) using verified pinned models"
+task = "clean-audio"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it to split a mix into 2, 4 or 6 stems with verified pinned models; the other clean-audio capabilities denoise or normalise a voice clip."
 kind = "audio"
 
 [capabilities.separate.i18n.es]
-summary = "Separa audio en 2, 4 o 6 pistas (BS-RoFormer, Mel-Band RoFormer, Demucs v4) con modelos fijados y verificados por SHA-256"
+summary = "Separa audio en 2, 4 o 6 pistas (BS-RoFormer, Mel-Band RoFormer, Demucs v4) con modelos verificados por SHA-256"
 
 [capabilities.separate.inputs.audio]
 type = "path"

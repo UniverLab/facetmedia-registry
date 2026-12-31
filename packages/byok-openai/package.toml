@@ -1,5 +1,5 @@
 name = "byok-openai"
-version = "0.7.0"
+version = "0.7.1"
 requires_facet = ">=0.1.0b5,<0.2"
 protocol = 1
 provider = "OpenAI"
@@ -55,10 +55,12 @@ terms_url = "https://openai.com/policies/services-agreement/"
 [capabilities.generate]
 paid = true
 summary = "Generate still images with a paid OpenAI model on your own key, with the cost stated before anything is spent."
+task = "illustration"
+when = "Pick it for a still from a paid OpenAI model on your own key; the local comfy flows need a GPU and cost nothing per image."
 kind = "image"
 
 [capabilities.generate.i18n.es]
-summary = "Genera imágenes fijas con un modelo de pago de OpenAI usando tu propia clave, con el coste declarado antes de gastar nada."
+summary = "Genera imágenes fijas con un modelo de pago de OpenAI con tu propia clave, con el coste antes de gastar."
 
 [capabilities.generate.inputs.prompt]
 type = "string"

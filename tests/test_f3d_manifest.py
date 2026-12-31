@@ -79,7 +79,7 @@ def test_licenses_record_f3d_bsd3_and_pillow() -> None:
 
 def test_bsd3_clause_flows_into_license_section_and_build_record(tmp_path: Path) -> None:
     pkg = load_registry(ROOT).packages["f3d"]
-    lic = license_section(pkg, ())
+    lic = license_section(pkg, pkg.models, ())
     assert {"subject": "F3D", "spdx": "BSD-3-Clause"} in lic["tools"]
     assert {"subject": "pillow", "spdx": "MIT-CMU"} in lic["tools"]
     model_lic = next(item for item in lic["models"] if item["id"] == MODEL_ID)

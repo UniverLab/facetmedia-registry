@@ -139,11 +139,11 @@ anything; CI validates manifests, locks and licences, not model runs.
 
 ## What CI runs
 
-`ruff format --check` and `ruff check`, `facet registry validate` (from the
+`ruff format --check` and `ruff check`, `facet registry validate . --json --strict` (from the
 core at `FACETMEDIA_REF`), per package `uv lock --check` and `pip-audit` on
 its locked set, and the lab quality gate
 ([UniverLab/workflows](https://github.com/UniverLab/workflows)). A pull
-request must be green before it merges.
+request must be green before it merges. `index.toml` declares `min_facet`, the oldest facet that can read this registry.
 
 ## Checking pinned downloads
 

@@ -27,7 +27,7 @@ INPUTS = CAPABILITY["inputs"]
 
 def test_the_package_is_a_cpu_python_env_with_unlimited_svg() -> None:
     assert MANIFEST["name"] == "unlimited-svg"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.1.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "image"

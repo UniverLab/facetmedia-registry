@@ -1,5 +1,5 @@
 name = "qwen3tts"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Alibaba (Qwen3-TTS model) · QwenLM (qwen-tts)"
@@ -115,6 +115,8 @@ terms_url = "https://huggingface.co/Systran/faster-whisper-small"
 
 [capabilities.speak]
 summary = "Spanish-first narration with Qwen3-TTS (0.6B and 1.7B), zero-shot cloning with consent, checked by transcription"
+task = "narrate"
+when = "Pick it for Spanish-first narration with Qwen3-TTS and zero-shot cloning with consent; kokoro.speak is the lighter CPU voice."
 kind = "audio"
 
 [capabilities.speak.i18n.es]

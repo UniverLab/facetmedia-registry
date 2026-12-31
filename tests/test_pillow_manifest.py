@@ -46,7 +46,7 @@ def test_the_pyproject_pins_pillow_13() -> None:
 
 
 def test_the_capability_is_base_image_with_the_image_viewer() -> None:
-    assert MANIFEST["version"] == "0.2.0"
+    assert MANIFEST["version"] == "0.2.1"
     assert CAPABILITY["kind"] == "image"
     assert CAPABILITY["preview"] == {"viewer": "image"}
     assert MANIFEST["capabilities"].keys() == {"base", "retouch"}

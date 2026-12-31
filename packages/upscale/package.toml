@@ -1,10 +1,10 @@
 name = "upscale"
-version = "0.3.3"
+version = "0.4.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
-provider = "Xintao Wang · Real-ESRGAN ncnn Vulkan"
-tool_name = "Real-ESRGAN"
-description = "Deterministic 2x and 4x image super-resolution using the pinned realesrgan-ncnn-vulkan Linux release and Pillow, plus SPAN, RealPLKSR and HAT through Spandrel when torch is installed; single-step video super-resolution with RelayVSR X2 via ComfyUI"
+provider = "ByteDance-Seed SeedVR2 via ComfyUI"
+tool_name = "SeedVR2"
+description = "2x and 4x image super-resolution with SeedVR2 3B int8 through ComfyUI (long side capped at 3072), plus SPAN, RealPLKSR and HAT through Spandrel when torch is installed; single-step video super-resolution with RelayVSR X2 via ComfyUI"
 facet = "image"
 uses = ["comfyclient"]
 
@@ -25,18 +25,20 @@ entry = "runner.py"
 
 [requirements]
 gpu = true
+gpu_vendors = ["nvidia", "amd"]
+vram_gb = 8
 ram_gb = 4
 disk_gb = 6
 exclusive = true
 platforms = ["linux"]
 
-[[licenses]]
-subject = "realesrgan-ncnn-vulkan"
-spdx = "MIT"
+[engine.server.amd]
+lock = "rocm.lock"
+index_url = "https://download.pytorch.org/whl/rocm7.2"
 
 [[licenses]]
-subject = "Real-ESRGAN weights"
-spdx = "BSD-3-Clause"
+subject = "SeedVR2"
+spdx = "Apache-2.0"
 
 [[licenses]]
 subject = "pillow"
@@ -59,14 +61,24 @@ subject = "RelayVSR"
 spdx = "Apache-2.0"
 
 [[models]]
-id = "realesrgan-ncnn-vulkan-20220424-ubuntu"
-url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
-sha256 = "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
-bytes = 46931474
-path = "realesrgan-ncnn-vulkan-20220424-ubuntu/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
-spdx = "BSD-3-Clause"
+id = "upscale-seedvr2-unet"
+spdx = "Apache-2.0"
 commercial_use = true
 requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/diffusion_models/seedvr2_3b_int8_convrot.safetensors"
+sha256 = "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157"
+bytes = 3458259704
+path = "seedvr2-unet/seedvr2_3b_int8_convrot.safetensors"
+
+[[models]]
+id = "upscale-seedvr2-vae"
+spdx = "Apache-2.0"
+commercial_use = true
+requires_acceptance = false
+url = "https://huggingface.co/Comfy-Org/SeedVR2/resolve/a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/vae/seedvr2_ema_vae_fp16.safetensors"
+sha256 = "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1"
+bytes = 501324814
+path = "seedvr2-vae/seedvr2_ema_vae_fp16.safetensors"
 
 [[models]]
 id = "relayvsr-x2-unet"
@@ -89,11 +101,14 @@ commercial_use = true
 requires_acceptance = false
 
 [capabilities.enhance]
-summary = "Upscale a PNG, JPEG, or WebP still 2x or 4x with Real-ESRGAN ncnn Vulkan"
+summary = "Upscale a PNG, JPEG, or WebP still 2x or 4x with SeedVR2 3B int8 via ComfyUI (long side capped at 3072)"
+task = "upscale"
+recommended = { gpu-8 = true, gpu-24 = true }
+when = "Pick it to upscale a still 2x or 4x with SeedVR2 through ComfyUI on a GPU; upscale.video handles video instead."
 kind = "image"
 
 [capabilities.enhance.i18n.es]
-summary = "Escala una imagen PNG, JPEG o WebP al doble (2x) o cuádruple (4x) con Real-ESRGAN ncnn Vulkan"
+summary = "Escala una imagen PNG, JPEG o WebP al doble o cuádruple con SeedVR2 3B int8 vía ComfyUI (lado largo máx. 3072)"
 
 [capabilities.enhance.inputs.image]
 type = "path"
@@ -114,9 +129,9 @@ description = "Upscale factor: 2x or 4x."
 
 [capabilities.enhance.inputs.model]
 type = "enum"
-values = ["realesrgan-x4plus", "realesrgan-x4plus-anime", "realesr-animevideov3", "span-x4", "realplksr-x4", "hat-x4"]
-default = "realesrgan-x4plus"
-description = "Model: realesrgan-x4plus (general photos), realesrgan-x4plus-anime (anime/illustrations), or realesr-animevideov3 (native 2x/4x) run on the ncnn binary; span-x4, realplksr-x4 or hat-x4 run through Spandrel (torch, CPU) and need its weights."
+values = ["seedvr2", "span-x4", "realplksr-x4", "hat-x4"]
+default = "seedvr2"
+description = "Model: seedvr2 (SeedVR2 3B int8 diffusion restoration through ComfyUI, the default); span-x4, realplksr-x4 or hat-x4 run through Spandrel (torch, CPU) and need its weights. On AMD only seedvr2 is available."
 
 [capabilities.enhance.inputs.format]
 type = "enum"
@@ -129,6 +144,8 @@ viewer = "image"
 
 [capabilities.video]
 summary = "Single-step 2x video super-resolution with RelayVSR X2 (INT8) via ComfyUI"
+task = "upscale"
+when = "Pick it for a single-step 2x video super-resolution with RelayVSR through ComfyUI; upscale.enhance upscales stills."
 kind = "video"
 
 [capabilities.video.i18n.es]

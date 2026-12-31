@@ -1,5 +1,5 @@
 name = "cohere-transcribe"
-version = "0.2.1"
+version = "0.2.2"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Cohere (Transcribe 2 models) · Hugging Face transformers · PyTorch"
@@ -72,11 +72,14 @@ requires_acceptance = false
 terms_url = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"
 
 [capabilities.transcribe]
-summary = "Transcript, subtitles and timed words from an audio file on CPU with the Cohere Transcribe 2 models, checked by optional reference text"
+summary = "Transcript, subtitles and timed words from an audio file on CPU with the Cohere Transcribe 2 models"
+task = "transcribe"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for a CPU transcript checked against optional reference text; whisper.transcribe is the Whisper route with confidence checks."
 kind = "text"
 
 [capabilities.transcribe.i18n.es]
-summary = "Transcripción, subtítulos y palabras temporizadas desde un archivo de audio en CPU con los modelos Cohere Transcribe 2, verificados por texto de referencia opcional"
+summary = "Transcripción, subtítulos y palabras temporizadas desde audio en CPU con los modelos Cohere Transcribe 2"
 
 [capabilities.transcribe.inputs.audio]
 type = "path"
@@ -118,11 +121,14 @@ thresholds = { wer_max = 0.10 }
 viewer = "generic"
 
 [capabilities.align]
-summary = "Timed words of a text you already have, aligned to an audio file on CPU with the Cohere Transcribe 2 models, with the words that could not be timed listed"
+summary = "Timed words for a text you already have, aligned to an audio file on CPU with Cohere Transcribe 2"
+task = "align"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it to time the words of a text you already have against audio; the speaker and mouth-cue capabilities answer other questions."
 kind = "text"
 
 [capabilities.align.i18n.es]
-summary = "Palabras temporizadas de un texto que ya tienes, alineadas con un archivo de audio en CPU con los modelos Cohere Transcribe 2, con las palabras que no pudieron temporizarse listadas"
+summary = "Palabras temporizadas de un texto propio, alineadas con audio en CPU con Cohere Transcribe 2"
 
 [capabilities.align.inputs.audio]
 type = "path"

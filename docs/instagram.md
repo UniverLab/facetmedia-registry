@@ -1,6 +1,6 @@
 # instagram
 
-The `instagram` package publishes an image, a reel, a story or a carousel to an Instagram professional account through the Instagram API with Unified Login. It is experimental: the commands and the receipt may change before a stable release.
+The `instagram` package publishes an image, a reel, a story or a carousel to an Instagram professional account through the Instagram API with Unified Login, and reads a published post's metrics. It is experimental: the commands and the receipt may change before a stable release.
 
 Before a post goes out, facet shows it and asks for an explicit OK. After the send, facet reads the post back through its permalink.
 
@@ -8,9 +8,9 @@ Before a post goes out, facet shows it and asks for an explicit OK. After the se
 
 - An Instagram professional account, business or creator. Personal accounts cannot publish through the API.
 - A Meta app of type **Business**, with the **Instagram** product added. In its **API setup with Unified login** (Configuración de la API con inicio de sesión unificado) section, the account must be added to the app.
-- The permissions `instagram_basic` and `instagram_content_publish` on the app.
+- The permissions `instagram_basic` and `instagram_content_publish` on the app; add `instagram_manage_insights` too to read a post's metrics.
 - For an account you own, Standard Access is enough. App Review is not needed.
-- A private S3-compatible bucket for staging images and old-method media (see [Storage](#storage)). A video-only piece on a Unified Login account needs none.
+- A private S3-compatible bucket for staging images, covers and old-method media (see [Storage](#storage)). A video-only piece with no cover on a Unified Login account needs none.
 
 ## Sign-in
 
@@ -40,7 +40,7 @@ The first sign-in connects the account with your own Meta app, using Unified Log
 
    The page behind the address does not need to exist, but the browser must not redirect away from it, because a redirect loses the code: the address bar is what is copied.
 
-5. Add the lab's Instagram account to the app (**Instagram** > **API setup with Unified login** > **Add account**) and accept the invitation from the Instagram account **with the Instagram Tester (Evaluador de Instagram) role, not the pre-selected Developer (Desarrollador) role**, which fails with "does not resolve to a valid user ID". The account must be professional, business or creator, with the permissions `instagram_basic` and `instagram_content_publish`. For an account you own, Standard Access is enough and App Review is not needed.
+5. Add the lab's Instagram account to the app (**Instagram** > **API setup with Unified login** > **Add account**) and accept the invitation from the Instagram account **with the Instagram Tester (Evaluador de Instagram) role, not the pre-selected Developer (Desarrollador) role**, which fails with "does not resolve to a valid user ID". The account must be professional, business or creator, with the permissions `instagram_basic` and `instagram_content_publish` (add `instagram_manage_insights` to read metrics). For an account you own, Standard Access is enough and App Review is not needed.
 6. Run the sign-in:
 
    ```sh
@@ -57,7 +57,7 @@ As an alternative, generate the token by hand under **Instagram** > **API setup 
 
 Instagram does not accept uploaded files for images, and an account connected with the old method has its video read from a URL as well. For those, the media must sit in a bucket that Instagram can reach for a short time. Any S3-compatible storage works. The example below uses Cloudflare R2.
 
-A video on an account connected with Unified Login needs no bucket: facet uploads a reel, a story or a carousel's video straight from disk. So a person who publishes only video needs none of the `storage-*` secrets; they are required for images and for accounts connected with the old method.
+A video on an account connected with Unified Login needs no bucket: facet uploads a reel, a story or a carousel's video straight from disk. So a person who publishes only video with no cover needs none of the `storage-*` secrets; they are required for images, covers and for accounts connected with the old method.
 
 1. Create a **private** bucket. Do not enable public access, and do not add any public rule.
 2. Create an API token limited to read, write and delete on that one bucket. In R2 this is **Manage API tokens**, with the permission set to **Object Read & Write** scoped to the bucket. Copy the access key ID and the secret access key; the secret is shown once.
@@ -81,7 +81,7 @@ If facet cannot delete a staged object, the run's receipt carries a warning that
 
 ## Posting an image, a reel, a story or a carousel
 
-`instagram.post` takes a `caption`, a `media` array and an optional `story` flag. The media decides the shape:
+`instagram.post` takes a `caption`, a `media` array, an optional `story` flag and an optional reel cover (`cover` or `cover-at`). The media decides the shape:
 
 | Shape | Media | Notes |
 | --- | --- | --- |
@@ -91,6 +91,12 @@ If facet cannot delete a staged object, the run's receipt carries a warning that
 | Story | One `.mp4` or `.mov` video, with `story = true` | Needs an account connected with Unified Login. The `caption` is not sent: Instagram shows a story without one. |
 
 The `caption` is at most 2200 characters and at most 30 hashtags. Each `path` in `media` is resolved relative to the piece.
+
+### Cover rules
+
+- A reel takes one optional cover: `cover` is the path of a PNG, JPEG or WebP image, resolved relative to the piece, and `cover-at` is an instant of the video in seconds, zero or more. Give one or the other, never both; a cover on anything but a reel is refused before anything is sent.
+- `cover-at` needs no bucket and no storage secret: the reel container is created with `thumb_offset` set to the instant in whole milliseconds. `cover` is converted to JPEG on your machine, staged in the bucket under the same rules and deleted at the end, and the container is created with `cover_url` set to its address; the storage secrets are required in this case.
+- Meta crops a cover image that is not 9:16 to its middle 9:16. A missing or unreadable image, a negative instant or a value that is not a number is refused with the input's name.
 
 ### Image rules
 
@@ -110,7 +116,7 @@ The `caption` is at most 2200 characters and at most 30 hashtags. Each `path` in
 facet run instagram.post --dry-run
 ```
 
-`--dry-run` validates the `caption` and the `media`, converts the images, and shows the post. It sends nothing and uploads nothing, and it does not call Instagram. Its warnings name the shape, the number of objects that will be staged, and, for a carousel, the cropping Instagram applies. An image or video whose record marks it as generated by a model also gets a warning that the post will be marked as AI-generated.
+`--dry-run` validates the `caption` and the `media`, converts the images, and shows the post. It sends nothing and uploads nothing, and it does not call Instagram. Its warnings name the shape, which cover will be used (the image file, the instant in milliseconds, or Instagram's own choice) and, for an image that is not 9:16, Meta's middle 9:16 crop, the number of objects that will be staged, and, for a carousel, the cropping Instagram applies. An image or video whose record marks it as generated by a model also gets a warning that the post will be marked as AI-generated.
 
 ```sh
 facet run instagram.post
@@ -140,6 +146,27 @@ The receipt states what happened:
 
 `facet check` reads back the post's state and its media count. The read-back right after the send also compares the caption with yours; a different caption fails the run's verification with exit code 3.
 
+## Reading a post's metrics
+
+`instagram.metrics` reads how a published post did. It is read-only (it sends nothing to Instagram) and writes `<name>.json` in the output directory.
+
+Its inputs are `post` (the post's receipt file, resolved relative to the piece, or its numeric Instagram media id) and `name` (the output base name: lowercase letters, digits and dashes). It first reads the media's type, product type and permalink, then calls `GET /{media-id}/insights` on the same API host as publishing with the metric list for that product type:
+
+| `product_type` | Metrics requested |
+| --- | --- |
+| `reel` | `views`, `reach`, `saved`, `shares`, `total_interactions`, `comments`, `likes`, `ig_reels_avg_watch_time` |
+| `feed` | `views`, `reach`, `saved`, `shares`, `total_interactions`, `comments`, `likes` |
+| `story` | `views`, `reach`, `shares` |
+
+The written `<name>.json` contains `media_id`, `permalink`, `product_type`, `read_at_utc` (UTC ISO-8601 timestamp), `metrics` (one `{"name", "value"}` entry per requested metric; any metric Meta leaves empty or does not support is `null`, never `0`), and `notes`: that insights can be up to 48 hours late, and that story insights last 24 hours. `facet check` confirms that each written `<name>.json` parses with a `metrics` list.
+
+The read needs a Unified Login connection and the permission `instagram_manage_insights`; for an account you own, App Review is not needed.
+
+- An old-method (Instagram Login) token is refused before any call: it needs a Unified Login account with `instagram_manage_insights` (sign in again with `facet auth login instagram` using Unified Login).
+- A carousel (`CAROUSEL_ALBUM`), or a media whose product type has no insights, is refused before any insights call (`insights are not available for it`).
+- An unknown media id or a story older than 24 hours returns Meta's own message, scrubbed of the token.
+- On a permission error, the message names `instagram_manage_insights` and says to add it to the configuration and sign in again with `facet auth login instagram`. The token never appears in any output or record.
+
 ## Checking setup with `doctor`
 
 ```sh
@@ -147,5 +174,7 @@ facet doctor instagram
 facet doctor instagram --full
 ```
 
-- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored. On an account connected with Unified Login the five `storage-*` checks pass when they are unset, because a video-only piece needs none; they say the secrets are needed for images and old-method accounts. A unified token with no expiry passes `token-expires-at` as "the token does not expire". It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
+- The quick check confirms that `access-token`, `token-expires-at` and the five `storage-*` secrets are stored. On an account connected with Unified Login the five `storage-*` checks pass when they are unset, because a video-only piece with no cover needs none; they say the secrets are needed for images, covers and old-method accounts. A unified token with no expiry passes `token-expires-at` as "the token does not expire". It also reports `client-id` and `client-secret`: each passes when stored, passes as optional when an `access-token` is stored, and fails with the `facet auth login instagram` fix when no token is stored either. A missing secret otherwise fails with the `facet secret set instagram <name>` command that stores it.
 - The full check also reads the account: through the assigned accounts for a unified connection (passing when at least one account is assigned), and through the account read, passing only for a business or creator account, for an old-method connection.
+
+`doctor` does not require `instagram_manage_insights`.

@@ -59,20 +59,26 @@ def _answer_with_image(width: int = 1024, height: int = 1024) -> bytes:
     return json.dumps(payload).encode("utf-8")
 
 
-def _pulled(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
+def _pulled(
+    tmp_path: Path, url: str, shared_registry: Path, private_facet_bin: Path
+) -> tuple[dict[str, str], Path]:
     """The scratch home and env with the package pulled, pointing at the fake provider."""
     home = tmp_path / LONG_HOME
     home.mkdir(exist_ok=True)
-    registry = make_registry(tmp_path, PACKAGE, ENDPOINT, url + INTERACTIONS_PATH)
-    env = facet_env(home, registry)
+    registry = make_registry(
+        tmp_path, PACKAGE, ENDPOINT, url + INTERACTIONS_PATH, shared=shared_registry
+    )
+    env = facet_env(home, registry, private_facet_bin)
     pulled = facet(["pull", "--package", PACKAGE, "--yes"], env, tmp_path)
     assert pulled.returncode == EXIT_OK, pulled.stderr
     return env, home
 
 
-def _installed(tmp_path: Path, url: str) -> tuple[dict[str, str], Path]:
+def _installed(
+    tmp_path: Path, url: str, shared_registry: Path, private_facet_bin: Path
+) -> tuple[dict[str, str], Path]:
     """The pulled package with the fake key stored in the scratch home."""
-    env, home = _pulled(tmp_path, url)
+    env, home = _pulled(tmp_path, url, shared_registry, private_facet_bin)
     stored = facet(["secret", "set", PACKAGE, SECRET], env, tmp_path, stdin=FAKE_KEY + "\n")
     assert stored.returncode == EXIT_OK, stored.stderr
     return env, home
@@ -85,10 +91,12 @@ def _piece(tmp_path: Path, extra: dict[str, str] | None = None) -> Path:
     return write_piece(folder, CAPABILITY, inputs)
 
 
-def test_run_verify_check_and_preview_through_facet(tmp_path: Path) -> None:
+def test_run_verify_check_and_preview_through_facet(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=_answer_with_image())
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path)
         out = tmp_path / "out"
         ran = facet(
@@ -114,10 +122,12 @@ def test_run_verify_check_and_preview_through_facet(tmp_path: Path) -> None:
         assert_key_absent(ran.stdout, ran.stderr, checked.stdout, previewed.stdout)
 
 
-def test_an_answer_with_no_image_exits_9_and_saves_the_raw_answer(tmp_path: Path) -> None:
+def test_an_answer_with_no_image_exits_9_and_saves_the_raw_answer(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=json.dumps({"steps": [], "usage": {}}).encode("utf-8"))
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path)
         ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
     assert ran.returncode == EXIT_RUNNER_FAILED
@@ -129,10 +139,12 @@ def test_an_answer_with_no_image_exits_9_and_saves_the_raw_answer(tmp_path: Path
     assert_key_absent(ran.stdout, ran.stderr, saved.read_text(encoding="utf-8"))
 
 
-def test_a_second_unreadable_answer_keeps_the_first_raw_answer(tmp_path: Path) -> None:
+def test_a_second_unreadable_answer_keeps_the_first_raw_answer(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=b'{"steps": [], "first": true}')
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path)
         yes = ["--json", "run", CAPABILITY, str(piece), "--yes"]
         facet(yes, env, tmp_path, stdin="")
@@ -148,11 +160,13 @@ def test_a_second_unreadable_answer_keeps_the_first_raw_answer(tmp_path: Path) -
     }
 
 
-def test_an_http_500_exits_9_and_says_it_may_have_been_charged(tmp_path: Path) -> None:
+def test_an_http_500_exits_9_and_says_it_may_have_been_charged(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     body = json.dumps({"error": {"message": "internal failure"}}).encode("utf-8")
     answer = Answer(status=500, body=body)
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path)
         ran = facet(["--json", "run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
     assert ran.returncode == EXIT_RUNNER_FAILED
@@ -162,10 +176,12 @@ def test_an_http_500_exits_9_and_says_it_may_have_been_charged(tmp_path: Path) -
     assert SECRET not in ran.stdout + ran.stderr
 
 
-def test_a_dry_run_quotes_with_no_key_stored_and_writes_no_file(tmp_path: Path) -> None:
+def test_a_dry_run_quotes_with_no_key_stored_and_writes_no_file(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=_answer_with_image())
     with fake_provider(answer) as url:
-        env, _home = _pulled(tmp_path, url)
+        env, _home = _pulled(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path, SELECTED)
         before = sorted(piece.parent.iterdir())
         quoted = facet(["--json", "run", CAPABILITY, str(piece), "--dry-run"], env, tmp_path)
@@ -177,10 +193,12 @@ def test_a_dry_run_quotes_with_no_key_stored_and_writes_no_file(tmp_path: Path) 
     assert_key_absent(quoted.stdout, quoted.stderr)
 
 
-def test_a_real_run_without_yes_off_a_terminal_exits_11_before_the_provider(tmp_path: Path) -> None:
+def test_a_real_run_without_yes_off_a_terminal_exits_11_before_the_provider(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=_answer_with_image())
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path, SELECTED)
         ran = facet(["--json", "run", CAPABILITY, str(piece)], env, tmp_path, stdin="")
     assert ran.returncode == EXIT_NEEDS_CONFIRMATION, ran.stderr
@@ -189,10 +207,12 @@ def test_a_real_run_without_yes_off_a_terminal_exits_11_before_the_provider(tmp_
     assert_key_absent(ran.stdout, ran.stderr)
 
 
-def test_a_run_with_yes_prints_the_quote_and_records_the_selected_model(tmp_path: Path) -> None:
+def test_a_run_with_yes_prints_the_quote_and_records_the_selected_model(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=_answer_with_image())
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path, SELECTED)
         out = tmp_path / "out"
         ran = facet(
@@ -212,10 +232,12 @@ def test_a_run_with_yes_prints_the_quote_and_records_the_selected_model(tmp_path
     assert_key_absent(ran.stdout, ran.stderr, json.dumps(record))
 
 
-def test_a_second_run_into_the_same_folder_is_refused_before_the_provider(tmp_path: Path) -> None:
+def test_a_second_run_into_the_same_folder_is_refused_before_the_provider(
+    tmp_path: Path, shared_registry: Path, private_facet_bin: Path
+) -> None:
     answer = Answer(body=_answer_with_image())
     with fake_provider(answer) as url:
-        env, _home = _installed(tmp_path, url)
+        env, _home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path, SELECTED)
         out = tmp_path / "out"
         args = ["--json", "run", CAPABILITY, str(piece), "--out", str(out), "--yes"]
@@ -292,10 +314,16 @@ _REFUSED = [
 
 @pytest.mark.parametrize(("status", "body", "headers", "sentence"), _REFUSED)
 def test_a_4xx_refusal_exits_9_with_one_refused_line_and_no_receipt(
-    tmp_path: Path, status: int, body: bytes, headers: dict[str, str], sentence: str
+    tmp_path: Path,
+    status: int,
+    body: bytes,
+    headers: dict[str, str],
+    sentence: str,
+    shared_registry: Path,
+    private_facet_bin: Path,
 ) -> None:
     with fake_provider(Answer(status=status, body=body, headers=headers)) as url:
-        env, home = _installed(tmp_path, url)
+        env, home = _installed(tmp_path, url, shared_registry, private_facet_bin)
         piece = _piece(tmp_path)
         ran = facet(["run", CAPABILITY, str(piece), "--yes"], env, tmp_path, stdin="")
     assert ran.returncode == EXIT_RUNNER_FAILED

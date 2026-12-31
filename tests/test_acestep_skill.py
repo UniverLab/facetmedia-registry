@@ -98,7 +98,6 @@ def test_the_skill_states_the_xl_vram_requirement_up_front() -> None:
     """The 8 GB lab limit is the first thing an agent reads, with the default."""
     _, body = _front_matter()
     assert "12 GB" in body
-    assert "offload" in body
     assert "2b" in body
     # Up front means before the first capability mention, still under the
     # first heading: a warning moved below the fold reads as a silent OOM.

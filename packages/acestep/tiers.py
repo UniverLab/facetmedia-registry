@@ -11,8 +11,8 @@ from typing import Any
 
 #: The tier a piece runs on when it names none.
 DEFAULT_TIER = "2b"
-#: Tier name -> the backend model id the server request carries.
-TIER_MODELS = {"2b": "acestep-v15-turbo", "xl": "acestep-xl-dit"}
+#: Tier name -> (KSampler steps, KSampler cfg) the ace15 flow runs with.
+TIER_STEPS_CFG = {"2b": (8, 1), "xl": (12, 7)}
 #: Free VRAM the XL tier needs, in whole gigabytes; the 8 GB lab is below it.
 XL_MIN_VRAM_GB = 12
 MIB_PER_GIB = 1024
@@ -24,14 +24,14 @@ def tier_of(params: Mapping[str, Any]) -> str:
     if raw is None:
         return DEFAULT_TIER
     tier = str(raw)
-    if tier not in TIER_MODELS:
-        raise ValueError(f"unknown tier {tier!r}: expected one of {sorted(TIER_MODELS)}")
+    if tier not in TIER_STEPS_CFG:
+        raise ValueError(f"unknown tier {tier!r}: expected one of {sorted(TIER_STEPS_CFG)}")
     return tier
 
 
-def model_for(tier: str) -> str:
-    """The backend model id the server request carries for ``tier``."""
-    return TIER_MODELS[tier_of({"tier": tier})]
+def steps_cfg(tier: str) -> tuple[int, int]:
+    """The ``(steps, cfg)`` the ace15 flow runs with for ``tier``."""
+    return TIER_STEPS_CFG[tier_of({"tier": tier})]
 
 
 def vram_ok(free_mib: int, tier: str) -> bool:
@@ -40,8 +40,3 @@ def vram_ok(free_mib: int, tier: str) -> bool:
     if tier_of({"tier": tier}) != "xl":
         return True
     return free_mib >= XL_MIN_VRAM_GB * MIB_PER_GIB
-
-
-def offload_args(tier: str) -> list[str]:
-    """Extra boolean server-request flags for ``tier``: CPU offload for XL."""
-    return ["offload"] if tier_of({"tier": tier}) == "xl" else []

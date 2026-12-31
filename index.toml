@@ -1,5 +1,6 @@
 # facetmedia-registry index — read by `facet update` from a pinned commit.
 version = 1
+min_facet = "0.1.0b10"
 
 [[packages]]
 name = "ascii"

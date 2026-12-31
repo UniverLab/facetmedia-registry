@@ -429,7 +429,7 @@ STORAGE_CHECKS = (
     "storage-access-key",
     "storage-secret-key",
 )
-UNIFIED_STORAGE_OPTIONAL = "optional, needed for images and old-method accounts"
+UNIFIED_STORAGE_OPTIONAL = "optional, needed for images, covers and old-method accounts"
 
 
 def _unified_video_only(env: pytest.MonkeyPatch) -> None:

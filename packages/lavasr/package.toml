@@ -1,5 +1,5 @@
 name = "lavasr"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Yatharth Sharma (LavaSR v2)"
@@ -83,6 +83,8 @@ terms_url = "https://huggingface.co/YatharthS/LavaSR"
 
 [capabilities.restore]
 summary = "Restore vocals and upsample 8-48 kHz audio to 48 kHz with optional denoise on CPU via LavaSR v2"
+task = "clean-audio"
+when = "Pick it to restore vocals and upsample 8-48 kHz audio to 48 kHz on CPU; ffmpeg.normalize only sets the loudness."
 kind = "audio"
 models = ["lavasr-v2"]
 

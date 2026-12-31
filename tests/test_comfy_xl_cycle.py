@@ -89,6 +89,8 @@ CLIP_OVERRIDE_CFG = 2
 CLIP_OVERRIDE_SHIFT = 5
 #: The suffix the runner gives every draft output, so none passes for a final.
 DRAFT_SUFFIX = "-borrador"
+#: A split 14B clip posts its two stage graphs in turn.
+SPLIT_STAGES = 2
 WIDTH = 64
 HEIGHT = 48
 OK = 200
@@ -143,7 +145,7 @@ class Runner:
 """
 
 #: A stub ComfyUI: the endpoints the runner uses, one 64x48 PNG.
-STUB_MAIN = """
+STUB_MAIN = r"""
 import argparse
 import json
 import os
@@ -206,7 +208,15 @@ class Handler(BaseHTTPRequestHandler):
             answer = {"name": "source.png", "subfolder": "", "type": "input"}
             self.send_body(json.dumps(answer).encode(), "application/json")
             return
-        GRAPH.write_text(body.decode())
+        # One line per posted graph: a split clip posts its two stages in turn.
+        with GRAPH.open("a", encoding="utf-8") as handle:
+            handle.write(body.decode() + "\n")
+        for node in json.loads(body.decode())["prompt"].values():
+            if isinstance(node, dict) and node.get("class_type") == "SaveLatent":
+                folder = Path("output") / "latents"
+                folder.mkdir(parents=True, exist_ok=True)
+                prefix = node["inputs"]["filename_prefix"]
+                (folder / f"{prefix}_00001_.latent").write_bytes(b"latent")
         self.send_body(b'{"prompt_id": "stub-prompt"}', "application/json")
 
 
@@ -215,7 +225,7 @@ def main():
     parser.add_argument("--listen", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8188)
     parser.add_argument("--disable-pinned-memory", action="store_true")
-    args = parser.parse_args()
+    args, _unknown = parser.parse_known_args()
     ThreadingHTTPServer((args.listen, args.port), Handler).serve_forever()
 
 
@@ -426,6 +436,25 @@ def _environment(stub_dir: Path, home: Path, url: str) -> dict[str, str]:
     }
 
 
+def _stage_environment(
+    stub_dir: Path, home: Path, url: str, graph_file: Path, tmp_path: Path
+) -> dict[str, str]:
+    """The runner env for a split clip: the stage servers it starts are stubs too."""
+    return {
+        **_environment(stub_dir, home, url),
+        "STUB_GRAPH": str(graph_file),
+        "STUB_UPLOAD": str(tmp_path / "upload.bin"),
+        "STUB_CLIP": str(CLIP_FIXTURE),
+    }
+
+
+def _stage_graphs(graph_file: Path) -> tuple[dict[str, object], dict[str, object]]:
+    """The two posted stage graphs: the high-noise half, then the low-noise half."""
+    lines = [line for line in graph_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == SPLIT_STAGES
+    return json.loads(lines[0])["prompt"], json.loads(lines[1])["prompt"]
+
+
 def _server(
     tmp_path: Path, home: Path | None = None, models: dict[str, Path] | None = None
 ) -> tuple[Path, Path, Path, Path, Path, dict[str, str], str, subprocess.Popen[str]]:
@@ -549,7 +578,7 @@ def test_a_rapido_clip_is_a_borrador_draft(tmp_path: Path) -> None:
     PIL.Image.new("RGB", (WIDTH, HEIGHT), (12, 34, 56)).save(source)
     entry = _clip_entry(source)
     try:
-        env = _environment(stub_dir, home, url)
+        env = _stage_environment(stub_dir, home, url, graph_file, tmp_path)
         request = _request(
             "run",
             out,
@@ -574,6 +603,7 @@ def test_a_rapido_clip_is_a_borrador_draft(tmp_path: Path) -> None:
             "spdx": "Apache-2.0",
             "commercial_use": True,
         }
+        assert asset["params"]["split_in_two_servers"] is True
         assert (out / f"bosque-niebla{DRAFT_SUFFIX}.mp4").read_bytes() == CLIP_FIXTURE.read_bytes()
         _assert_links(checkout, models)
         _assert_rapido_graph(graph_file)
@@ -595,7 +625,7 @@ def test_a_wan14b_entry_override_fills_both_ksamplers(tmp_path: Path) -> None:
         "shift": CLIP_OVERRIDE_SHIFT,
     }
     try:
-        env = _environment(stub_dir, home, url)
+        env = _stage_environment(stub_dir, home, url, graph_file, tmp_path)
         request = _request(
             "run",
             out,
@@ -605,14 +635,17 @@ def test_a_wan14b_entry_override_fills_both_ksamplers(tmp_path: Path) -> None:
             capability="comfy-xl.clip",
         )
         result, _ = _call(stub_dir, "run", request, tmp_path, env)
-        graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
-        for name in ("sampler_high", "sampler_low"):
-            assert graph[name]["inputs"]["steps"] == CLIP_OVERRIDE_STEPS
-            assert graph[name]["inputs"]["cfg"] == CLIP_OVERRIDE_CFG
-            assert graph[name]["inputs"]["sampler_name"] == "uni_pc"
-            assert graph[name]["inputs"]["scheduler"] == "euler"
-        assert graph["model_high"]["inputs"]["shift"] == CLIP_OVERRIDE_SHIFT
-        assert graph["model_low"]["inputs"]["shift"] == CLIP_OVERRIDE_SHIFT
+        first, second = _stage_graphs(graph_file)
+        assert first["sampler_high"]["inputs"]["steps"] == CLIP_OVERRIDE_STEPS
+        assert first["sampler_high"]["inputs"]["cfg"] == CLIP_OVERRIDE_CFG
+        assert first["sampler_high"]["inputs"]["sampler_name"] == "uni_pc"
+        assert first["sampler_high"]["inputs"]["scheduler"] == "euler"
+        assert second["sampler_low"]["inputs"]["steps"] == CLIP_OVERRIDE_STEPS
+        assert second["sampler_low"]["inputs"]["cfg"] == CLIP_OVERRIDE_CFG
+        assert second["sampler_low"]["inputs"]["sampler_name"] == "uni_pc"
+        assert second["sampler_low"]["inputs"]["scheduler"] == "euler"
+        assert first["model_high"]["inputs"]["shift"] == CLIP_OVERRIDE_SHIFT
+        assert second["model_low"]["inputs"]["shift"] == CLIP_OVERRIDE_SHIFT
         params = result["assets"][0]["params"]
         assert (params["steps"], params["cfg"], params["sampler"]) == (12, 2, "uni_pc")
         assert (params["scheduler"], params["shift"]) == ("euler", 5)
@@ -782,33 +815,46 @@ def _assert_edit_graph(graph_file: Path) -> None:
 
 
 def _assert_rapido_graph(graph_file: Path) -> None:
-    graph = json.loads(graph_file.read_text(encoding="utf-8"))["prompt"]
-    assert graph["start"]["class_type"] == "LoadImage"
-    assert graph["start"]["inputs"]["image"] == "source.png"
-    assert graph["positive"]["inputs"]["text"] == CLIP_PROMPT
-    assert graph["i2v"]["class_type"] == "WanImageToVideo"
-    assert graph["i2v"]["inputs"]["width"] == WIDTH
-    assert graph["i2v"]["inputs"]["height"] == HEIGHT
-    assert graph["video"]["inputs"]["fps"] == CLIP_FPS
-    assert graph["save"]["inputs"]["filename_prefix"] == "bosque-niebla"
-    assert graph["negative"]["inputs"]["text"] == WAN_DEFAULT_NEGATIVE
+    first, second = _stage_graphs(graph_file)
+    assert first["start"]["class_type"] == "LoadImage"
+    assert first["start"]["inputs"]["image"] == "source.png"
+    assert first["positive"]["inputs"]["text"] == CLIP_PROMPT
+    assert first["i2v"]["class_type"] == "WanImageToVideo"
+    assert first["i2v"]["inputs"]["width"] == WIDTH
+    assert first["i2v"]["inputs"]["height"] == HEIGHT
+    assert first["negative"]["inputs"]["text"] == WAN_DEFAULT_NEGATIVE
+    assert "sampler_low" not in first
+    assert "decode" not in first
+    assert "video" not in first
+    assert "save" not in first
+    assert first["save_latent"]["class_type"] == "SaveLatent"
+    assert first["save_latent"]["inputs"]["samples"] == ["sampler_high", 0]
     assert (
-        graph["lora_high"]["inputs"]["lora_name"] == Path(MODEL_PATHS["wan14b-lightx2v-high"]).name
+        first["lora_high"]["inputs"]["lora_name"] == Path(MODEL_PATHS["wan14b-lightx2v-high"]).name
     )
-    assert graph["lora_low"]["inputs"]["lora_name"] == Path(MODEL_PATHS["wan14b-lightx2v-low"]).name
-    assert graph["lora_high"]["inputs"]["strength_model"] == RAPIDO_STRENGTH
-    assert graph["model_high"]["inputs"]["model"] == ["lora_high", 0]
-    assert graph["model_low"]["inputs"]["model"] == ["lora_low", 0]
-    assert graph["sampler_high"]["inputs"]["steps"] == RAPIDO_STEPS
-    assert graph["sampler_low"]["inputs"]["cfg"] == RAPIDO_CFG
-    for name in ("sampler_high", "sampler_low"):
-        assert graph[name]["inputs"]["sampler_name"] == CLIP_SAMPLER
-        assert graph[name]["inputs"]["scheduler"] == SCHEDULER
-    assert graph["model_high"]["inputs"]["shift"] == CLIP_SHIFT
-    assert graph["model_low"]["inputs"]["shift"] == CLIP_SHIFT
-    assert graph["unet_high"]["inputs"]["unet_name"] == Path(MODEL_PATHS["wan14b-high-unet"]).name
-    assert graph["unet_low"]["inputs"]["unet_name"] == Path(MODEL_PATHS["wan14b-low-unet"]).name
-    assert "$" not in json.dumps(graph)
+    assert first["lora_high"]["inputs"]["strength_model"] == RAPIDO_STRENGTH
+    assert first["model_high"]["inputs"]["model"] == ["lora_high", 0]
+    assert first["sampler_high"]["inputs"]["steps"] == RAPIDO_STEPS
+    assert first["sampler_high"]["inputs"]["sampler_name"] == CLIP_SAMPLER
+    assert first["sampler_high"]["inputs"]["scheduler"] == SCHEDULER
+    assert first["model_high"]["inputs"]["shift"] == CLIP_SHIFT
+    assert first["unet_high"]["inputs"]["unet_name"] == Path(MODEL_PATHS["wan14b-high-unet"]).name
+    assert "sampler_high" not in second
+    assert second["load_latent"]["class_type"] == "LoadLatent"
+    assert second["sampler_low"]["inputs"]["latent_image"] == ["load_latent", 0]
+    assert second["sampler_low"]["inputs"]["cfg"] == RAPIDO_CFG
+    assert second["sampler_low"]["inputs"]["sampler_name"] == CLIP_SAMPLER
+    assert second["sampler_low"]["inputs"]["scheduler"] == SCHEDULER
+    assert second["video"]["inputs"]["fps"] == CLIP_FPS
+    assert second["save"]["inputs"]["filename_prefix"] == "bosque-niebla"
+    assert (
+        second["lora_low"]["inputs"]["lora_name"] == Path(MODEL_PATHS["wan14b-lightx2v-low"]).name
+    )
+    assert second["model_low"]["inputs"]["model"] == ["lora_low", 0]
+    assert second["model_low"]["inputs"]["shift"] == CLIP_SHIFT
+    assert second["unet_low"]["inputs"]["unet_name"] == Path(MODEL_PATHS["wan14b-low-unet"]).name
+    assert "$" not in json.dumps(first)
+    assert "$" not in json.dumps(second)
 
 
 def _assert_refreshed(

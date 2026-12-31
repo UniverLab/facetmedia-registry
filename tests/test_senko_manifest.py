@@ -20,7 +20,7 @@ SUMMARY_ES_MAX = 200
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "senko"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.1.1"
     assert MANIFEST["facet"] == "voice"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"

@@ -2,10 +2,11 @@
 
 Above 1280x1280 pixels (width*height > 1638400) with the marker
 ``HSA_ENABLE_DXG_DETECTION=1`` set, the package's image flows decode in
-tiles (VAEDecodeTiled, 1024/128/64/8); a built clip tiles above 832x480
-or 49 frames (256/64/64-or-128/8) and is refused above 1280x704 or 121
+tiles (VAEDecodeTiled, 1024/128/64/8); a built clip below 552960 pixels
+generates at the safe size first, so on AMD every built-in clip decodes
+in tiles (256/64/64-or-128/8), and is refused above 1280x704 or 121
 frames. At or below the limits, on NVIDIA, off WSL2, and for a person's
-own flow, the built flow is byte-identical to today's. Nothing here
+own flow, no tiling rewrite applies. Nothing here
 needs a GPU or a server.
 """
 
@@ -24,6 +25,7 @@ from facet_registry import ROOT
 
 PACKAGE = ROOT / "packages" / "comfy"
 FLOWS = PACKAGE / "flows"
+CLIP_FIXTURE = ROOT / "tests" / "fixtures" / "clip.mp4"
 MARKER = "HSA_ENABLE_DXG_DETECTION"
 TILE_VALUES = {
     "tile_size": 1024,
@@ -150,9 +152,9 @@ def _stub_server(monkeypatch: pytest.MonkeyPatch, captured: list[dict[str, Any]]
     monkeypatch.setattr(
         client,
         "images",
-        lambda history: [{"filename": "out.png", "subfolder": "", "type": "output"}],
+        lambda history: [{"filename": "out.mp4", "subfolder": "", "type": "output"}],
     )
-    monkeypatch.setattr(client, "get_bytes", lambda path, timeout=60.0: b"fake-png-bytes")
+    monkeypatch.setattr(client, "get_bytes", lambda path, timeout=60.0: CLIP_FIXTURE.read_bytes())
 
 
 def _still_request(tmp_path: Path, width: int, height: int) -> SimpleNamespace:
@@ -390,10 +392,13 @@ def test_a_clip_tiles_on_amd_with_the_clip_values(
     captured: list[dict[str, Any]] = []
     _stub_server(monkeypatch, captured)
     result = runner.run(_clip_request(tmp_path, width, height, length))
+    generated = runner._safe_clip_size(width, height)
     graph = captured[0]
     tiled = _decode_nodes(graph, "VAEDecodeTiled")
     assert len(tiled) == 1
     assert not _decode_nodes(graph, "VAEDecode")
+    latent = graph["latent"]["inputs"]
+    assert (latent["width"], latent["height"]) == generated
     inputs = tiled[0]["inputs"]
     assert {key: inputs[key] for key in CLIP_VALUES} == CLIP_VALUES
     assert inputs["temporal_size"] == temporal
@@ -402,12 +407,15 @@ def test_a_clip_tiles_on_amd_with_the_clip_values(
     asset = result["assets"][0]
     assert asset["properties"]["decoded_in_tiles"] is True
     assert asset["properties"]["tile_decode"] == {**CLIP_VALUES, "temporal_size": temporal}
-    assert capsys.readouterr().err == (
-        f"decoding in tiles (AMD under WSL2, {width}x{height}, {length} frames)\n"
-    )
+    assert (asset["params"]["generated_width"], asset["params"]["generated_height"]) == (generated)
+    assert (asset["params"]["width"], asset["params"]["height"]) == (width, height)
+    lines = [f"decoding in tiles (AMD under WSL2, {generated[0]}x{generated[1]}, {length} frames)"]
+    if generated != (width, height):
+        lines.append(f"generated at {generated[0]}x{generated[1]} and reduced to {width}x{height}")
+    assert capsys.readouterr().err == "".join(f"{line}\n" for line in lines)
 
 
-def test_a_small_clip_decodes_whole_on_amd(
+def test_a_small_clip_tiles_at_the_safe_size_on_amd(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runner = _load_runner(monkeypatch)
@@ -415,11 +423,19 @@ def test_a_small_clip_decodes_whole_on_amd(
     captured: list[dict[str, Any]] = []
     _stub_server(monkeypatch, captured)
     result = runner.run(_clip_request(tmp_path, 832, 480, 49))
-    assert _decode_nodes(captured[0], "VAEDecode")
-    assert not _decode_nodes(captured[0], "VAEDecodeTiled")
-    assert result["assets"][0]["properties"]["decoded_in_tiles"] is False
-    assert "tile_decode" not in result["assets"][0]["properties"]
-    assert capsys.readouterr().err == ""
+    generated = runner._safe_clip_size(832, 480)
+    assert generated == (1024, 576)
+    latent = captured[0]["latent"]["inputs"]
+    assert (latent["width"], latent["height"]) == generated
+    assert _decode_nodes(captured[0], "VAEDecodeTiled")
+    assert not _decode_nodes(captured[0], "VAEDecode")
+    assert result["assets"][0]["properties"]["decoded_in_tiles"] is True
+    assert capsys.readouterr().err == (
+        "decoding in tiles (AMD under WSL2, 1024x576, 49 frames)\n"
+        "generated at 1024x576 and reduced to 832x480\n"
+    )
+    probe = runner.comfyclient.probe_video(tmp_path / "out" / "c1.mp4")
+    assert (probe["width"], probe["height"]) == (832, 480)
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,6 @@
+# Renders on ComfyUI through the ace15 flow: the caption goes in tags,
+# the lyrics stay the fixed six-part structure, interior silence retries
+# with seed+1, and the peak is limited to -1 dBFS.
 capability = "acestep.bed"
 
 [inputs]

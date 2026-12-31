@@ -1,5 +1,5 @@
 name = "moss"
-version = "0.1.8"
+version = "0.1.9"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "OpenMOSS Team (MOSS-SoundEffect v2)"
@@ -70,11 +70,16 @@ requires_acceptance = false
 terms_url = "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0"
 
 [capabilities.sfx]
-summary = "Sound effect from an English description, about 40 s per effect at 100 steps whatever its length, at most 30 s."
+summary = "Sound effect from an English description, rendered by a model at 100 steps, at most 30 s"
+task = "sound-effect"
+recommended = { gpu-8 = true, gpu-24 = true }
+when = "Pick it for a model-generated effect from an English description; earshot.sfx renders simpler cues with no model and no GPU."
+timing = "about 40 s per effect at 100 steps whatever its length"
 kind = "audio"
 
 [capabilities.sfx.i18n.es]
-summary = "Efecto de sonido desde una descripción en inglés, unos 40 s por efecto a 100 pasos sin importar su duración, máximo 30 s."
+summary = "Efecto de sonido desde una descripción en inglés, generado por un modelo a 100 pasos, máximo 30 s"
+timing = "unos 40 s por efecto a 100 pasos sin importar su duración"
 
 [capabilities.sfx.inputs.description]
 type = "string"

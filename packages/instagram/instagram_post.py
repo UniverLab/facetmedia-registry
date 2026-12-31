@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import instagram_client
+import instagram_cover
 import instagram_media
 import instagram_resumable
 import instagram_signin
@@ -148,12 +149,13 @@ def _base() -> str:
 
 
 class Piece(NamedTuple):
-    """A validated post: its caption, shape, the file of each item and the image's alt text."""
+    """A validated post: its caption, shape, the file of each item, the image's alt text."""
 
     caption: str
     shape: str
     paths: list[Path]
     alt: str
+    cover: instagram_cover.Cover | None = None
 
 
 def _caption(inputs: Mapping[str, Any]) -> str:
@@ -253,7 +255,8 @@ def piece_of(inputs: Mapping[str, Any], piece_dir: Path) -> Piece:
         )
     paths = [_resolve(item, piece_dir) for item in media]
     alt = _alt(media[0]) if shape == SINGLE else ""
-    return Piece(caption=caption, shape=shape, paths=paths, alt=alt)
+    cover = instagram_cover.cover_of(inputs, piece_dir, shape)
+    return Piece(caption=caption, shape=shape, paths=paths, alt=alt, cover=cover)
 
 
 def uses_bucket(piece: Piece, unified: bool) -> list[bool]:
@@ -278,6 +281,18 @@ def _staged_files(paths: list[Path], tmp: Path) -> list[Path]:
         else:
             files.append(_prepare(path, tmp / str(index)).path)
     return files
+
+
+def _stage_cover(piece: Piece, tmp: Path) -> Path | None:
+    """The cover image converted to a JPEG in ``tmp``, or None when the piece names no file."""
+    if not instagram_cover.stages(piece.cover):
+        return None
+    assert piece.cover is not None and piece.cover.path is not None
+    try:
+        return instagram_media.prepare_cover(piece.cover.path, tmp / "cover").path
+    except OSError as exc:
+        name = piece.cover.path.name
+        raise ValueError(f"{name} is not an image Instagram can read for the cover") from exc
 
 
 def _generated(sources: Sequence[Mapping[str, Any]]) -> bool:
@@ -309,6 +324,24 @@ def _staged_warning(count: int) -> str:
     return STAGED_WARNING.format(count=count, noun=noun)
 
 
+def _cover_warnings(piece: Piece, tmp: Path) -> list[str]:
+    """The dry-run warnings naming which cover the reel carries."""
+    if piece.cover is None:
+        return ["Instagram chooses the cover"]
+    if piece.cover.at_ms is not None:
+        return [f"the cover is the frame at {piece.cover.at_ms} ms"]
+    assert piece.cover.path is not None
+    try:
+        prepared = instagram_media.prepare_cover(piece.cover.path, tmp / "cover")
+    except OSError as exc:
+        name = piece.cover.path.name
+        raise ValueError(f"{name} is not an image Instagram can read for the cover") from exc
+    warnings = [f"the cover is the image {piece.cover.path.name}"]
+    if not instagram_media.is_nine_by_sixteen(prepared.width, prepared.height):
+        warnings.append("Meta crops the middle 9:16 of the cover image")
+    return warnings
+
+
 def _dry_run_warnings(piece: Piece, tmp: Path) -> list[str]:
     """The shape and staging warnings; images are converted in ``tmp`` to check them, not
     uploaded. Only the items staged in the bucket are counted."""
@@ -321,7 +354,7 @@ def _dry_run_warnings(piece: Piece, tmp: Path) -> list[str]:
     count = sum(uses_bucket(piece, unified_connection()))
     staged = [_staged_warning(count)] if count else []
     if piece.shape == REEL:
-        return [REEL_WARNING, *staged]
+        return [REEL_WARNING, *_cover_warnings(piece, tmp), *staged]
     head = [CAROUSEL_WARNING.format(count=len(piece.paths)), CROP_WARNING]
     return [*head, *staged]
 
@@ -334,7 +367,7 @@ def dry_run_answer(req: Request) -> dict[str, Any]:
     warnings.append(ACCOUNT_WARNING)
     if _generated(req.sources):
         warnings.append(AI_WARNING)
-    staging = any(uses_bucket(piece, unified_connection()))
+    staging = any(uses_bucket(piece, unified_connection())) or instagram_cover.stages(piece.cover)
     warnings.extend(_unset_warnings(SECRET_NAMES if staging else CONNECTION_SECRETS))
     account = UNREAD_ACCOUNT
     token = stored_value("access-token")
@@ -466,10 +499,13 @@ def _create_container(token: str, user_id: str, query: Mapping[str, str]) -> str
     return container
 
 
-def _media_query(piece: Piece, url: str, generated: bool) -> dict[str, str]:
+def _media_query(
+    piece: Piece, url: str, generated: bool, cover: Mapping[str, str]
+) -> dict[str, str]:
     """The query of the one image or a bucket-staged reel; alt text is sent for an image only."""
     if piece.shape == REEL:
         query = {"media_type": "REELS", "video_url": url, "caption": piece.caption}
+        query.update(cover)
     else:
         query = {"image_url": url, "caption": piece.caption, "alt_text": piece.alt}
     if generated:
@@ -477,12 +513,13 @@ def _media_query(piece: Piece, url: str, generated: bool) -> dict[str, str]:
     return query
 
 
-def _resumable_query(piece: Piece, generated: bool) -> dict[str, str]:
+def _resumable_query(piece: Piece, generated: bool, cover: Mapping[str, str]) -> dict[str, str]:
     """The query of a video the account uploads: a reel with its caption, a story without one."""
     if piece.shape == STORY:
         query = {"media_type": "STORIES"}
     else:
         query = {"media_type": "REELS", "caption": piece.caption}
+        query.update(cover)
     if generated:
         query["is_ai_generated"] = "true"
     return query
@@ -561,7 +598,12 @@ def _create_carousel(
 
 
 def _build_container(
-    token: str, user_id: str, piece: Piece, urls: Sequence[str | None], generated: bool
+    token: str,
+    user_id: str,
+    piece: Piece,
+    urls: Sequence[str | None],
+    generated: bool,
+    cover_url: str | None,
 ) -> str:
     """Create the container of the piece's shape and wait until Meta processed it; answer its id.
 
@@ -569,12 +611,13 @@ def _build_container(
     """
     if piece.shape == CAROUSEL:
         return _create_carousel(token, user_id, piece, urls, generated)
+    cover = instagram_cover.query_part(piece.cover, cover_url or "")
     url = urls[0]
     if url is None:
-        query = _resumable_query(piece, generated)
+        query = _resumable_query(piece, generated, cover)
         container = instagram_resumable.upload(token, user_id, query, piece.paths[0], _base())
     else:
-        container = _create_container(token, user_id, _media_query(piece, url, generated))
+        container = _create_container(token, user_id, _media_query(piece, url, generated, cover))
     _wait_finished(token, container)
     return container
 
@@ -644,11 +687,17 @@ def _create_and_wait(
     with tempfile.TemporaryDirectory() as tmp:
         files = _staged_files(piece.paths, Path(tmp))
         staged_files = [path for path, flag in zip(files, flags, strict=True) if flag]
+        cover_file = _stage_cover(piece, Path(tmp))
+        if cover_file is not None:
+            staged_files.append(cover_file)
         with _staging(staged_files, warnings) as bucket_urls:
             urls = _align(bucket_urls, flags)
+            cover_url = bucket_urls[-1] if cover_file is not None else None
             presigned = [url for url in urls if url is not None]
+            if cover_url is not None:
+                presigned.append(cover_url)
             try:
-                return _build_container(token, user_id, piece, urls, generated)
+                return _build_container(token, user_id, piece, urls, generated, cover_url)
             except instagram_client.InstagramError as exc:
                 masked = _mask_all(str(exc), presigned)
                 raise instagram_client.InstagramError(

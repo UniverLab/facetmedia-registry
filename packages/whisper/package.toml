@@ -1,5 +1,5 @@
 name = "whisper"
-version = "0.3.0"
+version = "0.3.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "SYSTRAN (faster-whisper) · OpenAI (Whisper model)"
@@ -83,10 +83,12 @@ terms_url = "https://huggingface.co/Systran/faster-whisper-large-v3"
 
 [capabilities.transcribe]
 summary = "Transcript, subtitles and timed words from an audio file on CPU, checked by confidence and optional reference text"
+task = "transcribe"
+when = "Pick it for a CPU transcript checked by confidence scores and optional reference text; cohere-transcribe.transcribe is the Cohere route."
 kind = "text"
 
 [capabilities.transcribe.i18n.es]
-summary = "Transcripción, subtítulos y palabras temporizadas desde un archivo de audio en CPU, verificados por confianza y texto de referencia opcional"
+summary = "Transcripción, subtítulos y palabras temporizadas desde audio en CPU, verificados por confianza y texto de referencia"
 
 [capabilities.transcribe.inputs.audio]
 type = "path"

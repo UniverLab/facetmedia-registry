@@ -71,7 +71,7 @@ MAX_FX_SEED = 999999
 
 def test_package_metadata_and_requirements() -> None:
     assert MANIFEST["name"] == "video-ops"
-    assert MANIFEST["version"] == "0.6.0"
+    assert MANIFEST["version"] == "0.6.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "video"

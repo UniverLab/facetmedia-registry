@@ -1,5 +1,5 @@
 name = "byok-tts"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "ElevenLabs"
@@ -35,6 +35,8 @@ link = "https://elevenlabs.io/app/settings/api-keys"
 
 [capabilities.speak]
 summary = "Narrate text with a paid voice on your own key, with the cost stated before anything is spent."
+task = "narrate"
+when = "Pick it for narration with a paid voice on your own key; kokoro.speak runs on CPU and needs no key."
 kind = "audio"
 
 [capabilities.speak.i18n.es]

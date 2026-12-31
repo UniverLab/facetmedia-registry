@@ -1,5 +1,5 @@
 name = "unlimited-svg"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Unlimited-SVG"
@@ -39,11 +39,13 @@ subject = "torch"
 spdx = "BSD-3-Clause"
 
 [capabilities.vectorize]
-summary = "Semantically vectorize a complex image or diagram (PNG, JPEG or WebP) into a clean editable SVG on CPU with Unlimited-SVG (MoE, 0.5B active BF16)"
+summary = "Semantically vectorize a complex image or diagram into a clean editable SVG on CPU with Unlimited-SVG"
+task = "convert"
+when = "Pick it to turn a complex image or diagram into an editable SVG with semantic structure; vtracer is faster for crisp raster images."
 kind = "image"
 
 [capabilities.vectorize.i18n.es]
-summary = "Vectoriza semánticamente una imagen compleja o diagrama (PNG, JPEG o WebP) en un SVG limpio y editable en CPU con Unlimited-SVG (MoE, 0.5B activo BF16)"
+summary = "Vectoriza semánticamente una imagen compleja o diagrama en un SVG limpio y editable en CPU con Unlimited-SVG"
 
 [capabilities.vectorize.inputs.image]
 type = "path"

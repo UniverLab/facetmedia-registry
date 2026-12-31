@@ -17,7 +17,7 @@ ComfyUI and loading the models):
 | `comfy.still` | `flux3-klein` | 1344 × 768 | 3 min 26 s |
 | `comfy.edit` | `flux2-klein-img2img` | 1344 × 768 | 4 min 24 s |
 | `comfy.edit` | `flux3-klein-edit` | reference 1100 × 1100, output 1024 × 1024 | 233 s to 306 s per image (comfy 0.5.4, measured end to end): drawing 51 s to 69 s, the rest is model loading |
-| `comfy.clip` | `wan22-i2v` | 640 × 384, 25 frames | 5 min 17 s |
+| `comfy.clip` | `wan22-i2v` | 960 × 576, 25 frames (smaller sizes generate at the 960 × 576 area and reduce) | 83 s to 109 s; 1280 × 704: 241 s to 258 s |
 | `comfy.still` | `z-image-turbo` | | not measured yet |
 | `comfy.clip` | `wan22-i2v-fast` | | not measured yet |
 
@@ -161,8 +161,10 @@ and reproducible frame by frame. Reach for Wan only when something inside
 the picture has to move: fog advancing, steam rising, water rippling, light
 drifting. Even then the motion guidance is narrow: steam and fog read clearly
 in a two-second clip, while a subtle camera move, even one the prompt names,
-barely registers. Do not spend minutes on a move GSAP draws in one second: the
-measured 25-frame wan22-i2v clip took 5 min 17 s.
+barely registers. Do not spend minutes on a move GSAP draws in one second: a
+measured 25-frame wan22-i2v clip took 83 s to 109 s at 960 × 576 and 241 s to
+258 s at 1280 × 704. Smaller sizes generate at the 960 × 576 area and reduce
+to the size asked, so they stay clean.
 
 The fields below are what `facet describe comfy.clip --json` reports.
 

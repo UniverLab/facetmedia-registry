@@ -1,5 +1,5 @@
 name = "ffmpeg"
-version = "0.6.0"
+version = "0.6.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "FFmpeg project · imageio (imageio-ffmpeg)"
@@ -45,6 +45,8 @@ spdx = "BSD-3-Clause"
 
 [capabilities.normalize]
 summary = "Bring clips to a loudness target (EBU R128, two-pass) without clipping"
+task = "clean-audio"
+when = "Pick it to bring clips to a loudness target without clipping; it does not remove noise or separate stems."
 kind = "audio"
 
 [capabilities.normalize.i18n.es]
@@ -95,6 +97,8 @@ viewer = "audio"
 
 [capabilities.clean]
 summary = "Clean a recorded voice clip: extract one channel when mono-on-one-side, reduce noise, and normalise loudness"
+task = "clean-audio"
+when = "Pick it for a quick cleanup of a recorded voice clip with plain FFmpeg filters and no model; deepfilter.enhance removes noise more thoroughly."
 kind = "audio"
 
 [capabilities.clean.i18n.es]
@@ -163,6 +167,9 @@ viewer = "audio"
 
 [capabilities.mix]
 summary = "Lay voice layers over a music or ambience bed, with the bed ducked under the voice"
+task = "music"
+recommended = { no-gpu = true }
+when = "Pick it to lay voice layers over a music or ambience bed you already have, ducking the bed under speech; acestep.bed generates the bed."
 kind = "audio"
 
 [capabilities.mix.i18n.es]
@@ -236,6 +243,8 @@ viewer = "audio"
 
 [capabilities.convert]
 summary = "Convert, resample or cut a clip"
+task = "convert"
+when = "Pick it to convert, resample or cut an audio or video clip with plain FFmpeg; video-ops.transcode also sets H.264 and faststart for the web."
 kind = "audio"
 
 [capabilities.convert.i18n.es]
@@ -301,11 +310,13 @@ description = "Bitrate for the lossy formats (mp3, ogg)."
 viewer = "audio"
 
 [capabilities.fx]
-summary = "Add a room reverb (small or medium, generated impulse response) or an accent echo marking a quote to a whole clip or a time window, verified"
+summary = "Room reverb (small or medium) or an accent echo marking a quote, on a whole clip or a time window, verified"
+task = "sound-effect"
+when = "Pick it for room reverb or an accent echo with plain FFmpeg and no model; earshot.sfx and moss.sfx generate new effects."
 kind = "audio"
 
 [capabilities.fx.i18n.es]
-summary = "Añade reverberación de sala (pequeña o mediana, respuesta impulsiva generada) o un eco de acento que marca una cita a un clip entero o a una ventana de tiempo, verificada"
+summary = "Reverberación de sala o eco de acento que marca una cita, en un clip entero o una ventana de tiempo"
 
 [capabilities.fx.inputs.room]
 type = "enum"

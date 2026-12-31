@@ -1,5 +1,5 @@
 name = "rhubarb"
-version = "0.1.6"
+version = "0.1.7"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "DanielSWolf (Rhubarb Lip Sync)"
@@ -38,6 +38,8 @@ requires_acceptance = false
 
 [capabilities.mouths]
 summary = "Mouth cues X..H for a drawn character, timed to a voice clip, from the voice and the text it says"
+task = "align"
+when = "Pick it to get mouth cues for a drawn character timed to a voice clip; the diarization and alignment capabilities do not produce mouth shapes."
 kind = "text"
 
 [capabilities.mouths.i18n.es]

@@ -36,7 +36,7 @@ def _inputs() -> dict[str, Any]:
 
 def test_the_package_registers_its_name_version_facet_and_protocol() -> None:
     assert MANIFEST["name"] == "deepfilter"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.1.1"
     assert MANIFEST["facet"] == "audio"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"

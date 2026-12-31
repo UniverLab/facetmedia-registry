@@ -1,5 +1,5 @@
 name = "linkedin"
-version = "0.2.0"
+version = "0.2.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "LinkedIn Corporation · Posts API"
@@ -63,6 +63,8 @@ obtain = "The digits of urn:li:organization:{id} for the Company Page the signin
 
 [capabilities.post]
 summary = "Post text with images to the lab's LinkedIn organization account, then read it back."
+task = "publish"
+when = "Pick it to post text and images to the lab's LinkedIn organisation account; linkedin-member.post uses the owner's personal profile."
 kind = "post"
 outward = true
 
@@ -99,6 +101,8 @@ viewer = "post"
 
 [capabilities.reshare]
 summary = "Reshare a LinkedIn post by URN or URL with optional commentary, then read it back."
+task = "publish"
+when = "Pick it to reshare a LinkedIn post from the organisation account; linkedin-member.reshare uses the personal profile."
 kind = "post"
 outward = true
 

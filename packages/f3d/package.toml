@@ -1,5 +1,5 @@
 name = "f3d"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "F3D Developers"
@@ -43,10 +43,12 @@ path = "f3d/4.0.1/linux-x86_64/F3D-4.0.1-Linux-x86_64.tar.xz"
 
 [capabilities.render]
 summary = "Headless 3D render preview from glTF/GLB, STEP, STL, OBJ, FreeCAD (.FCStd), IFC or LAS/LAZ point cloud to a verified PNG"
+task = "model-3d"
+when = "Pick it to look at an existing 3D file as a verified PNG preview; sculta.model and cad.solid build new models."
 kind = "image"
 
 [capabilities.render.i18n.es]
-summary = "Vista previa 3D sin cabecera desde glTF/GLB, STEP, STL, OBJ, FreeCAD (.FCStd), IFC o nube de puntos LAS/LAZ a un PNG verificado"
+summary = "Vista previa 3D sin cabecera de glTF, GLB, STEP, STL, OBJ, FreeCAD, IFC o LAS/LAZ a un PNG verificado"
 
 [capabilities.render.inputs.source]
 type = "path"

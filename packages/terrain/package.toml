@@ -1,5 +1,5 @@
 name = "terrain"
-version = "0.3.2"
+version = "0.3.3"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 uses = ["archdraw"]
@@ -53,6 +53,8 @@ spdx = "BSD-3-Clause"
 
 [capabilities.contours]
 summary = "Contour lines (DXF) and terrain mesh (OBJ) from Copernicus GLO-30 elevation data on the architectural layer standard"
+task = "drawing"
+when = "Pick it for contour lines and a terrain mesh from Copernicus elevation data; terrain.parcel measures a lot boundary from coordinates."
 kind = "cad"
 
 [capabilities.contours.i18n.es]
@@ -140,6 +142,8 @@ viewer = "cad"
 
 [capabilities.parcel]
 summary = "Parcel boundary (DXF) and area/perimeter metrics from lat/lon points, KML or GeoJSON on the architectural layer standard"
+task = "drawing"
+when = "Pick it for a parcel boundary with area and perimeter from coordinates, KML or GeoJSON; terrain.contours derives contour lines from elevation."
 kind = "cad"
 
 [capabilities.parcel.i18n.es]

@@ -63,7 +63,7 @@ jobs:
       - name: Validate registry manifests
         run: |
           if find packages -name package.toml -print -quit | grep -q .; then
-            uvx --from "git+https://github.com/UniverLab/facetmedia@${FACETMEDIA_REF}" facet registry validate . --json
+            uvx --from "git+https://github.com/UniverLab/facetmedia@${FACETMEDIA_REF}" facet registry validate . --json --strict
           else
             echo "registry: no packages yet"
           fi

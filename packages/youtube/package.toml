@@ -1,5 +1,5 @@
 name = "youtube"
-version = "0.1.9"
+version = "0.1.10"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Google LLC · YouTube Data API v3"
@@ -48,12 +48,14 @@ obtain = "Stored by the browser sign-in after you pick the brand channel, never 
 produced_by = "auth"
 
 [capabilities.upload]
-summary = "Upload one video to the lab's YouTube brand channel, private by default, with AI disclosure from provenance and a read-back check."
+summary = "Upload one video to the lab's YouTube channel, private by default, with AI disclosure and a read-back check"
+task = "publish"
+when = "Pick it to upload a new video to the lab's YouTube channel; youtube.edit corrects a video that is already published."
 kind = "post"
 outward = true
 
 [capabilities.upload.i18n.es]
-summary = "Sube un vídeo al canal de YouTube del laboratorio, privado por defecto, con divulgación de IA desde la procedencia y una verificación de lectura."
+summary = "Sube un vídeo al canal de YouTube del laboratorio, privado por defecto, con divulgación de IA y verificación"
 
 [capabilities.upload.inputs.video]
 type = "path"
@@ -142,12 +144,14 @@ description = "The language of the captions file, required with captions."
 viewer = "post"
 
 [capabilities.edit]
-summary = "Correct one video already on the lab's YouTube channel in place: its title, description, tags, thumbnail, playlist membership and captions. The video is not uploaded again and keeps its address."
+summary = "Correct one published YouTube video in place: title, description, tags, thumbnail, playlist and captions"
+task = "publish"
+when = "Pick it to correct a video already on the lab's YouTube channel without uploading it again; youtube.upload adds a new video."
 kind = "post"
 outward = true
 
 [capabilities.edit.i18n.es]
-summary = "Corrige un video ya publicado en el canal de YouTube del laboratorio, sin subirlo de nuevo: título, descripción, etiquetas, miniatura, lista de reproducción y subtítulos."
+summary = "Corrige en su sitio un vídeo ya publicado en YouTube: título, descripción, etiquetas, miniatura, lista y subtítulos"
 
 [capabilities.edit.inputs.video]
 type = "string"

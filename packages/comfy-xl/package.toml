@@ -1,5 +1,5 @@
 name = "comfy-xl"
-version = "0.3.1"
+version = "0.4.0"
 requires_facet = ">=0.1.0b8,<0.2"
 protocol = 1
 provider = "ComfyUI project"
@@ -247,11 +247,16 @@ path = "ltx25-audio-vae/ltx-2.5-audio-vae-bf16.safetensors"
 terms_url = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x"
 
 [capabilities.still]
-summary = "Still illustration with the z-image base flow (~1 min), per 1344x768 image."
+summary = "Still illustration with the z-image base flow, per 1344x768 image"
+task = "illustration"
+recommended = { gpu-24 = true }
+when = "Pick it for a larger z-image still on a 24 GB GPU; comfy.still is the flux Klein flow for 8 GB cards."
+timing = "about 1 min per 1344x768 image"
 kind = "image"
 
 [capabilities.still.i18n.es]
-summary = "Ilustración fija con el flujo base z-image (~1 min), por imagen de 1344x768."
+summary = "Ilustración fija con el flujo base z-image, por imagen de 1344x768"
+timing = "unos 1 min por imagen de 1344x768"
 
 [capabilities.still.inputs.image]
 type = "array"
@@ -338,11 +343,13 @@ viewer = "image"
 
 [capabilities.edit]
 summary = "Reference-guided edit by instruction with the qwen-image-edit flow; output size follows source aspect."
+task = "edit-image"
+when = "Pick it for an instruction-guided edit with the larger qwen-image-edit flow; comfy.edit uses the Klein flow that fits an 8 GB card."
 kind = "image"
 models = ["qwen-edit-unet", "qwen-edit-clip", "qwen-edit-vae"]
 
 [capabilities.edit.i18n.es]
-summary = "Edición guiada por referencia según instrucciones con el flujo qwen-image-edit; el tamaño de salida sigue la proporción del origen."
+summary = "Edición guiada por referencia e instrucción con el flujo qwen-image-edit; tamaño de salida según el origen"
 
 [capabilities.edit.inputs.source]
 type = "path"
@@ -423,11 +430,14 @@ description = "Own flow beside the piece: the package shape (about, params with 
 viewer = "image"
 
 [capabilities.clip]
-summary = "Micro video from a still with the wan22-i2v-14b flow; output size follows source aspect."
+summary = "Micro video from a still with the wan22-i2v-14b flow, always run in two stages; output size follows source aspect."
+task = "animation"
+when = "Pick it for a micro video from a still with the larger wan22-i2v-14b flow in two stages; comfy.clip runs the smaller flow on an 8 GB card."
+timing = "14B clips run in two stages: fast 640x384 in 52.4+70.1=122.5 s, normal 640x384 in 200.1+206.4=406.5 s, fast 1280x704 in 251.7+300.4=552.1 s"
 kind = "video"
 
 [capabilities.clip.i18n.es]
-summary = "Microvideo a partir de una imagen fija con el flujo wan22-i2v-14b; el tamaño de salida sigue la proporción del origen."
+summary = "Microvideo desde una imagen fija con wan22-i2v-14b en dos etapas; el tamaño sigue la proporción del origen."
 
 [capabilities.clip.inputs.image]
 type = "array"
@@ -529,6 +539,8 @@ viewer = "video"
 
 [capabilities.restore]
 summary = "Diffusion-based image restoration with the SeedVR2 3B int8 flow (requires at least 18 GB VRAM; Apache-2.0)."
+task = "upscale"
+when = "Pick it to restore an image by diffusion; it needs at least 18 GB VRAM, while upscale.enhance is the 2x or 4x upscaler."
 kind = "image"
 
 [capabilities.restore.i18n.es]
@@ -610,6 +622,8 @@ viewer = "image"
 
 [capabilities.restore-clip]
 summary = "Diffusion-based video restoration with the SeedVR2 3B int8 flow (requires at least 18 GB VRAM; Apache-2.0)."
+task = "upscale"
+when = "Pick it to restore a video by diffusion; it needs at least 18 GB VRAM, and upscale.video is the single-step 2x option."
 kind = "video"
 
 [capabilities.restore-clip.i18n.es]

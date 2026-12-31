@@ -1,5 +1,5 @@
 name = "letria"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "facet"
@@ -29,6 +29,9 @@ spdx = "Apache-2.0"
 
 [capabilities.document]
 summary = "Long LaTeX document: a verified PDF with per-page PNGs, built by the person-installed letria binary"
+task = "pdf"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it for a long LaTeX document with per-page PNGs, built with the letria binary the person installed; typst.document compiles Typst source instead."
 kind = "document"
 
 [capabilities.document.i18n.es]

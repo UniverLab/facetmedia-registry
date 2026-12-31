@@ -204,7 +204,7 @@ def test_run_writes_a_square_bars_mp4(tmp_path: Path) -> None:
     done, result, out = _run(tmp_path, _inputs(fps=12), "bars-square")
     assert done.returncode == 0, done.stderr
     assert result is not None
-    assert result["tool"] == {"name": "Audiogram", "version": "0.1.0"}
+    assert result["tool"] == {"name": "Audiogram", "version": "0.1.1"}
     assert [asset["file"] for asset in result["assets"]] == ["card.mp4"]
     asset = result["assets"][0]
     assert asset["kind"] == "video"

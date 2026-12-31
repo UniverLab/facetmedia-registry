@@ -1,5 +1,5 @@
 name = "vtracer"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "VisionCortex · VTracer"
@@ -32,6 +32,8 @@ spdx = "MIT-CMU"
 
 [capabilities.trace]
 summary = "Trace a crisp raster image (PNG, JPEG or WebP) into a clean deterministic SVG on CPU with VisionCortex VTracer"
+task = "convert"
+when = "Pick it to trace a crisp raster image into a clean deterministic SVG on CPU; unlimited-svg suits complex images and diagrams."
 kind = "image"
 
 [capabilities.trace.i18n.es]

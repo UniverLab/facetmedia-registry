@@ -1,5 +1,5 @@
 name = "mermaid"
-version = "0.1.5"
+version = "0.1.6"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "mermaid-js (mermaid-cli)"
@@ -1195,11 +1195,13 @@ subject = "mermaid-cli"
 spdx = "MIT"
 
 [capabilities.diagram]
-summary = "Render a .mmd Mermaid diagram to SVG and PNG with the pinned mermaid-cli and the pinned Chromium that `facet pull` installs"
+summary = "Render a .mmd Mermaid diagram to SVG and PNG with the pinned mermaid-cli and Chromium"
+task = "diagram"
+when = "Pick it for a Mermaid source file rendered to static SVG and PNG with pinned tools; d2.diagram takes D2 source without a browser."
 kind = "image"
 
 [capabilities.diagram.i18n.es]
-summary = "Renderiza un diagrama Mermaid .mmd a SVG y PNG con el mermaid-cli fijado y el Chromium fijado que instala `facet pull`"
+summary = "Renderiza un diagrama Mermaid .mmd a SVG y PNG con mermaid-cli y Chromium fijados"
 
 [capabilities.diagram.inputs.diagram]
 type = "path"

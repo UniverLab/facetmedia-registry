@@ -1,5 +1,5 @@
 name = "hyperframes"
-version = "0.1.8"
+version = "0.1.9"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "HeyGen (hyperframes)"
@@ -485,6 +485,8 @@ spdx = "GPL-3.0-or-later"
 
 [capabilities.render]
 summary = "Render a checked HTML+GSAP composition to an MP4 with the pinned HyperFrames CLI"
+task = "animation"
+when = "Pick it for an MP4 from a checked HTML+GSAP composition; hyperframes.loop makes a GIF or alpha MOV from the same source."
 kind = "video"
 
 [capabilities.render.i18n.es]
@@ -526,6 +528,8 @@ viewer = "video"
 
 [capabilities.loop]
 summary = "Render a checked HTML+GSAP composition to a looping GIF or a MOV with alpha, from the same source as the MP4"
+task = "animation"
+when = "Pick it for a looping GIF or a MOV with alpha from a checked HTML+GSAP composition; hyperframes.render makes the MP4 from the same source."
 kind = "video"
 
 [capabilities.loop.i18n.es]
@@ -573,10 +577,12 @@ viewer = "video"
 
 [capabilities.diagram]
 summary = "Render a Mermaid SVG inside a checked HTML+GSAP composition, drawn by a validated GSAP timeline"
+task = "diagram"
+when = "Pick it to draw a Mermaid diagram with a GSAP timeline inside a checked composition; mermaid.diagram gives the static render."
 kind = "video"
 
 [capabilities.diagram.i18n.es]
-summary = "Renderiza un SVG de Mermaid dentro de una composición HTML+GSAP verificada, dibujado por una línea de tiempo GSAP validada"
+summary = "Renderiza un SVG de Mermaid dentro de una composición HTML+GSAP verificada, dibujado con GSAP"
 
 [capabilities.diagram.inputs.composition]
 type = "path"
@@ -635,10 +641,12 @@ viewer = "video"
 
 [capabilities.turntable]
 summary = "Render a checked Three.js composition that turns an embedded CAD model on a camera orbit, without Cycles frame runs"
+task = "model-3d"
+when = "Pick it to turn an embedded CAD model on a camera orbit in a checked Three.js composition; blender.views gives still camera views."
 kind = "video"
 
 [capabilities.turntable.i18n.es]
-summary = "Renderiza una composición Three.js verificada que gira un modelo CAD incrustado en una órbita de cámara, sin pasadas de fotogramas Cycles"
+summary = "Renderiza una composición Three.js verificada que gira un modelo CAD en una órbita de cámara, sin pasadas Cycles"
 
 [capabilities.turntable.inputs.composition]
 type = "path"
@@ -711,6 +719,8 @@ viewer = "video"
 
 [capabilities.character]
 summary = "Speak a drawn SVG character with Rhubarb mouth cues timed to the voice"
+task = "animation"
+when = "Pick it to make a drawn SVG character speak with Rhubarb mouth cues timed to a voice; the other hyperframes entries render compositions without lip-sync."
 kind = "video"
 
 [capabilities.character.i18n.es]
@@ -769,10 +779,13 @@ viewer = "video"
 
 [capabilities.narrated]
 summary = "Assemble a narrated piece: voice clips, a music bed and whisper subtitles on one checked HyperFrames timeline"
+task = "clip"
+recommended = { no-gpu = true, gpu-8 = true, gpu-24 = true }
+when = "Pick it to assemble a narrated piece with voice, a music bed and subtitles on one checked timeline; shorts.render makes a vertical short instead."
 kind = "video"
 
 [capabilities.narrated.i18n.es]
-summary = "Ensambla una pieza narrada: clips de voz, una base musical y subtítulos whisper en una línea de tiempo HyperFrames verificada"
+summary = "Ensambla una pieza narrada: clips de voz, base musical y subtítulos whisper en una línea de tiempo verificada"
 
 [capabilities.narrated.inputs.composition]
 type = "path"

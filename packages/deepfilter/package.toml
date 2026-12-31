@@ -1,5 +1,5 @@
 name = "deepfilter"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Hendrik Schröter (DeepFilterNet3)"
@@ -59,6 +59,8 @@ requires_acceptance = false
 
 [capabilities.enhance]
 summary = "Suppress noise in a voice clip with the DeepFilterNet3 neural denoiser at 48 kHz"
+task = "clean-audio"
+when = "Pick it to remove noise from a voice clip with the neural DeepFilterNet3 denoiser at 48 kHz; ffmpeg.clean is the lighter filter-based option."
 kind = "audio"
 
 [capabilities.enhance.i18n.es]

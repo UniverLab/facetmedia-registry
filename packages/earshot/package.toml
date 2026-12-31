@@ -1,5 +1,5 @@
 name = "earshot"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "Leon Lin (earshot)"
@@ -45,6 +45,9 @@ spdx = "MIT"
 
 [capabilities.sfx]
 summary = "Sound effect or foley cue from an English description, rendered offline in pure Python with no model, at most 30 s."
+task = "sound-effect"
+recommended = { no-gpu = true }
+when = "Pick it for a foley cue rendered offline in pure Python with no model; moss.sfx needs a GPU and a model for generated effects."
 kind = "audio"
 
 [capabilities.sfx.i18n.es]

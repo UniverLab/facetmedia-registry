@@ -1,5 +1,5 @@
 name = "voicecorpus"
-version = "0.1.0"
+version = "0.1.1"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "SpeechBrain (ECAPA-TDNN) · UniverLab (voicecorpus)"
@@ -59,6 +59,9 @@ terms_url = "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb"
 
 [capabilities.extract]
 summary = "Clean single-speaker clips cut from a long recording by voice similarity to a reference clip"
+task = "clone-voice"
+recommended = { no-gpu = true }
+when = "Pick it to cut clean single-speaker clips from a long recording as a dataset; voicestudio.profile saves a reusable local profile instead."
 kind = "audio"
 models = ["ecapa-voxceleb"]
 

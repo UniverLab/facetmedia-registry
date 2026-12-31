@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import shutil
 import subprocess
 import threading
+import tomllib
 import zlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -92,27 +94,35 @@ def fake_provider(answer: Answer) -> Iterator[str]:
         server.server_close()
 
 
+def link_shared_parts(registry: Path, shared: Path) -> None:
+    """Link each directory part from the session-shared tree; never a written file."""
+    for part in REGISTRY_PARTS:
+        if (ROOT / part).is_dir():
+            (registry / part).symlink_to(shared / part, target_is_directory=True)
+
+
 def make_registry(
     tmp: Path,
     package: str,
     endpoint: str,
     new_endpoint: str,
     edits: tuple[str, str] | None = None,
+    *,
+    shared: Path,
 ) -> Path:
     """A scratch registry whose ENDPOINT points at the fake; edits repoints EDITS_ENDPOINT too."""
     registry = tmp / "registry"
     registry.mkdir()
-    for part in REGISTRY_PARTS:
-        source = ROOT / part
-        if source.is_dir():
-            shutil.copytree(source, registry / part)
-        else:
-            shutil.copy2(source, registry / part)
+    link_shared_parts(registry, shared)
     (registry / "index.toml").write_text(
         f'version = 1\n\n[[packages]]\nname = "{package}"\n', encoding="utf-8"
     )
     copy = registry / "packages" / package
-    shutil.copytree(ROOT / "packages" / package, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(
+        ROOT / "packages" / package,
+        copy,
+        ignore=shutil.ignore_patterns("__pycache__", ".venv"),
+    )
     runner = copy / "runner.py"
     text = runner.read_text(encoding="utf-8")
     old = f'ENDPOINT = "{endpoint}"'
@@ -129,10 +139,39 @@ def make_registry(
     return registry
 
 
-def facet_env(home: Path, registry: Path) -> dict[str, str]:
+def _core_rev() -> str:
+    """The core revision pinned in pyproject.toml; never hardcoded here."""
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        data = tomllib.load(handle)
+    return str(data["tool"]["uv"]["sources"]["facetmedia"]["rev"])
+
+
+def build_private_facet(bin_dir: Path) -> Path:
+    """Install the pinned core into ``bin_dir``; the global facet is never touched."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env["UV_TOOL_DIR"] = str(bin_dir / "tools")
+    env["UV_TOOL_BIN_DIR"] = str(bin_dir)
+    result = subprocess.run(
+        ["uv", "tool", "install", f"git+https://github.com/UniverLab/facetmedia@{_core_rev()}"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        tail = (result.stderr or "").strip()[-2000:]
+        pytest.fail(
+            f"could not build the private facet for these tests: {tail}. "
+            "The global facet is untouched."
+        )
+    return bin_dir
+
+
+def facet_env(home: Path, registry: Path, bin_dir: Path) -> dict[str, str]:
     """The environment of one facet call: a scratch home and the copied registry only."""
     return {
-        "PATH": "/usr/bin:/bin:" + str(Path.home() / ".local" / "bin"),
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
         "HOME": str(home),
         "FACET_HOME": str(home),
         "FACET_REGISTRY": str(registry),
@@ -149,10 +188,7 @@ def facet(
 ) -> subprocess.CompletedProcess[str]:
     """One real facet call, with its output captured for the assertions."""
     if shutil.which("facet", path=env["PATH"]) is None:
-        pytest.fail(
-            "facet is not on PATH; install it with: "
-            'uv tool install "git+https://github.com/UniverLab/facetmedia@main"'
-        )
+        pytest.fail("facet is not on the test PATH; the global facet is untouched")
     return subprocess.run(
         ["facet", *args],
         env=dict(env),

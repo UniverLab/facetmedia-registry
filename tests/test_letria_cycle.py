@@ -333,7 +333,7 @@ def test_run_stages_the_sources_and_writes_the_real_project(tmp_path: Path) -> N
     assert (asset["kind"], asset["mime"]) == ("document", "application/pdf")
     assert asset["params"] == {"main": PRINCIPAL, "name": NAME, "author": AUTHOR}
     assert (out / f"{NAME}.pdf").is_file()
-    assert result["tool"] == {"name": "letria", "version": "0.1.0"}
+    assert result["tool"] == {"name": "letria", "version": "0.1.1"}
     assert not any(path.name.startswith("_stage_") for path in out.iterdir())
 
     entries = _read_lines(log)
@@ -556,7 +556,7 @@ def test_texforge_is_the_fallback_when_letria_is_missing(tmp_path: Path) -> None
     env = _environment(stub_dir, bin_dir, {"STUB_LOG": str(log)})
     out, _piece_dir, result = _built(tmp_path, env)
     assert (out / f"{NAME}.pdf").is_file()
-    assert result["tool"] == {"name": "letria", "version": "0.1.0"}
+    assert result["tool"] == {"name": "letria", "version": "0.1.1"}
     build = next(entry for entry in _read_lines(log) if entry["argv"][0] == "build")
     assert Path(build["exe"]).name == "texforge"
 

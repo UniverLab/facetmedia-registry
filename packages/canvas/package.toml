@@ -1,5 +1,5 @@
 name = "canvas"
-version = "0.3.1"
+version = "0.3.2"
 requires_facet = ">=0.1.0b2,<0.2"
 protocol = 1
 provider = "Excalidraw (drawing surface) · UniverLab (review server)"
@@ -36,10 +36,12 @@ spdx = "MIT"
 
 [capabilities.review]
 summary = "Open an image on an Excalidraw canvas so a person can mark it up; saves one review file and one PNG per round."
+task = "edit-image"
+when = "Pick it to send an image to a person for markup on an Excalidraw canvas; canvas.marks reads the marks back after the round."
 kind = "text"
 
 [capabilities.review.i18n.es]
-summary = "Abre una imagen en un lienzo Excalidraw para que una persona la marque; guarda un archivo de revisión y un PNG por ronda."
+summary = "Abre una imagen en un lienzo Excalidraw para que una persona la marque; guarda un archivo y un PNG por ronda."
 
 [capabilities.review.inputs.image]
 type = "path"
@@ -133,10 +135,13 @@ accepts = ["image"]
 
 [capabilities.marks]
 summary = "Read one round of a canvas review back as the person's marks: arrows, lines, text, strokes and shapes in the unit."
+task = "edit-image"
+recommended = { no-gpu = true }
+when = "Pick it to read a finished canvas review back as the person's marks; canvas.review opens the image for marking first."
 kind = "text"
 
 [capabilities.marks.i18n.es]
-summary = "Lee una ronda de una revisión del lienzo como marcas de la persona: flechas, líneas, textos, trazos y formas en la unidad."
+summary = "Lee una ronda de revisión del lienzo como marcas de la persona: flechas, líneas, textos, trazos y formas."
 
 [capabilities.marks.inputs.review]
 type = "path"

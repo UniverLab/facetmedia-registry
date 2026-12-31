@@ -174,7 +174,7 @@ def _inputs(**overrides: Any) -> dict[str, Any]:
 
 def test_the_package_is_a_light_cpu_python_env() -> None:
     assert MANIFEST["name"] == "byok-stt"
-    assert MANIFEST["version"] == "0.1.0"
+    assert MANIFEST["version"] == "0.1.1"
     assert MANIFEST["requires_facet"] == ">=0.1.0b2,<0.2"
     assert MANIFEST["protocol"] == 1
     assert MANIFEST["facet"] == "voice"

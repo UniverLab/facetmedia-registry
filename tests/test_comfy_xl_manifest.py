@@ -1045,7 +1045,7 @@ def test_the_ltx25_flow_loads_only_the_ltx_models_and_names_its_tier() -> None:
 
 
 def test_the_package_version_rose_for_amd() -> None:
-    assert MANIFEST["version"] == "0.3.1"
+    assert MANIFEST["version"] == "0.4.0"
     assert MANIFEST["requires_facet"] == ">=0.1.0b8,<0.2"
 
 
@@ -1110,6 +1110,11 @@ def test_the_seedvr2_flows_use_native_nodes_without_text_encoder() -> None:
         assert graph["vae"]["inputs"]["vae_name"] == Path(LAB_MODELS["seedvr2-vae"][3]).name
         assert "CLIPLoader" not in json.dumps(graph)
         assert set(re.findall(r'"\$([a-z_]+)"', json.dumps(graph))) == expected
+
+
+def test_the_seedvr2_flows_correct_colour_with_lab() -> None:
+    for flow in (FLOW_SEEDVR2, FLOW_SEEDVR2_VIDEO):
+        assert flow["graph"]["postprocess"]["inputs"]["color_correction_method"] == "lab"
 
 
 def test_the_skill_states_the_18gb_seedvr2_requirement_and_fallback() -> None:

@@ -1,5 +1,5 @@
 name = "voicestudio"
-version = "0.4.0"
+version = "0.4.1"
 requires_facet = ">=0.1.0b1,<0.2"
 protocol = 1
 provider = "debpalash (VoiceStudio)"
@@ -87,6 +87,8 @@ terms_url = "https://huggingface.co/eustlb/higgs-audio-v2-tokenizer"
 
 [capabilities.speak]
 summary = "Narration through a facet-managed VoiceStudio backend (engine voxcpm2 or omnivoice), checked by transcription"
+task = "narrate"
+when = "Pick it to narrate through a facet-managed VoiceStudio backend, voxcpm2 or omnivoice; kokoro.speak is the CPU default."
 kind = "audio"
 
 [capabilities.speak.i18n.es]
@@ -170,11 +172,16 @@ thresholds = { wer_max = 0.05, cps_es = 15.5, duration_min_ratio = 0.5, duration
 viewer = "audio"
 
 [capabilities.clone]
-summary = "Cloned voice on cosyvoice (Apache-2.0, ~15 s/clip)"
+summary = "Cloned voice on cosyvoice (Apache-2.0)"
+task = "clone-voice"
+recommended = { gpu-8 = true, gpu-24 = true }
+when = "Pick it to clone a voice with the Apache-2.0 cosyvoice engine; voicestudio.profile saves a reusable local profile from your own samples."
+timing = "about 15 s per clip"
 kind = "audio"
 
 [capabilities.clone.i18n.es]
-summary = "Voz clonada en cosyvoice (Apache-2.0, ~15 s/clip)"
+summary = "Voz clonada en cosyvoice (Apache-2.0)"
+timing = "unos 15 s por clip"
 
 [capabilities.clone.inputs.voice]
 type = "string"
@@ -237,6 +244,8 @@ viewer = "audio"
 
 [capabilities.profile]
 summary = "A local clone profile created from the person's own reference samples; the receipt carries its id"
+task = "clone-voice"
+when = "Pick it to save a local clone profile from the person's own samples and reuse it later; voicestudio.clone makes one voice directly."
 kind = "text"
 models = ["faster-whisper-small-verify"]
 verify_uses_server = true

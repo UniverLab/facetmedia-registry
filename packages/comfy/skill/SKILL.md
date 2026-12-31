@@ -39,16 +39,17 @@ pixel size and by probing the MP4.
   in a later step (the video-ops and imagemagick-style steps of the piece).
 - `comfy.clip` to animate what is inside a still — fog advancing, steam
   rising, water rippling. `wan22-i2v` is movement-only: the prompt describes
-  what moves inside the frame, never a camera move over a flat image. About
-  5 min 17 s for a 640 × 384, 25-frame clip on an RTX 5060 8 GB (measured end
-  to end, comfy 0.5.2, one run). `wan22-i2v-fast` is the draft variant, not
-  measured yet, and it drifts.
+  what moves inside the frame, never a camera move over a flat image. A
+  25-frame clip on an RTX 5060 8 GB (measured end to end) took 83 s to 109 s
+  at 960 × 576 and 241 s to 258 s at 1280 × 704. Smaller sizes generate at
+  the 960 × 576 area and reduce to the size asked, so they stay clean.
+  `wan22-i2v-fast` is the draft variant, not measured yet, and it drifts.
 - A camera move over a still — a zoom, a pan, a slow push — belongs to
   HyperFrames with GSAP first: seconds instead of minutes, reproducible
   frame by frame. Reach for Wan only when something inside the picture has
   to move. Even then a subtle camera move, even one the prompt names, barely
   registers; do not spend minutes on a move GSAP draws in one second (the
-  measured 25-frame wan22-i2v clip above took 5 min 17 s).
+  measured 25-frame wan22-i2v clip above took 83 s to 109 s at 960 × 576).
 - Never for anything a person must read. Text, numbers, labels, charts and
   logos belong in HTML or SVG; a generated image carries image content only.
 
@@ -176,7 +177,7 @@ each graph's placeholders, params and uploads.
 | `flux2-klein-4b` | `still` | uncapped commercial use, 3 min 38 s at 1024 × 576 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
 | `flux3-klein-edit` | `edit` | editing by instruction from up to ten references, 233 s to 306 s at 1024 × 1024 with a 1100 × 1100 reference (RTX 5060 8 GB, comfy 0.5.4, measured end to end) |
 | `flux2-klein-img2img` | `edit` | free edit under Apache-2.0 from one reference, uncapped commercial use, 4 min 24 s at 1344 × 768 (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
-| `wan22-i2v` | `clip` | movement inside a still: fog, steam, 5 min 17 s for 640 × 384, 25 frames (RTX 5060 8 GB, comfy 0.5.2, one run, end to end) |
+| `wan22-i2v` | `clip` | movement inside a still: fog, steam, 83 s to 109 s at 960 × 576 and 241 s to 258 s at 1280 × 704, 25 frames (RTX 5060 8 GB, measured end to end); smaller sizes generate at the 960 × 576 area and reduce |
 | `wan22-i2v-fast` | `clip` | motion drafts, not measured yet |
 
 Each flow's sampling knobs and their defaults. An entry may set any of them
