@@ -1,0 +1,221 @@
+# Forty real requests guarding `facet find`.
+#
+# Each row is a request as a person or an agent would phrase it, with the
+# capability id that must appear among the first three `facet find`
+# options. `no_gpu_fallback` names the CPU capability a machine with no
+# GPU must offer instead when the expected capability needs a GPU; rows
+# without it expect a CPU capability that runs everywhere.
+
+[[requests]]
+lang = "en"
+query = "narrate a text"
+expected = "kokoro.speak"
+
+[[requests]]
+lang = "es"
+query = "narrar un texto"
+expected = "kokoro.speak"
+
+[[requests]]
+lang = "en"
+query = "clone a voice"
+expected = "voicestudio.clone"
+no_gpu_fallback = "voicecorpus.extract"
+
+[[requests]]
+lang = "es"
+query = "clonar una voz"
+expected = "voicestudio.clone"
+no_gpu_fallback = "voicecorpus.extract"
+
+[[requests]]
+lang = "en"
+query = "transcribe a meeting"
+expected = "cohere-transcribe.transcribe"
+
+[[requests]]
+lang = "es"
+query = "transcribir una reunión"
+expected = "cohere-transcribe.transcribe"
+
+[[requests]]
+lang = "en"
+query = "add subtitles to a video"
+expected = "video-ops.burn-subs"
+
+[[requests]]
+lang = "es"
+query = "poner subtítulos a un video"
+expected = "video-ops.burn-subs"
+
+[[requests]]
+lang = "en"
+query = "background music"
+expected = "acestep.bed"
+no_gpu_fallback = "ffmpeg.mix"
+
+[[requests]]
+lang = "es"
+query = "música de fondo"
+expected = "acestep.bed"
+no_gpu_fallback = "ffmpeg.mix"
+
+[[requests]]
+lang = "en"
+query = "make a sound effect"
+expected = "moss.sfx"
+no_gpu_fallback = "earshot.sfx"
+
+[[requests]]
+lang = "es"
+query = "efecto de sonido"
+expected = "moss.sfx"
+no_gpu_fallback = "earshot.sfx"
+
+[[requests]]
+lang = "en"
+query = "clean noisy audio"
+expected = "audio-separator.separate"
+
+[[requests]]
+lang = "es"
+query = "limpiar audio con ruido"
+expected = "audio-separator.separate"
+
+[[requests]]
+lang = "en"
+query = "generate an illustration"
+expected = "comfy-xl.still"
+no_gpu_fallback = "byok-google.generate"
+
+[[requests]]
+lang = "es"
+query = "generar una ilustración"
+expected = "comfy-xl.still"
+no_gpu_fallback = "byok-google.generate"
+
+[[requests]]
+lang = "en"
+query = "edit a photo"
+expected = "comfy.edit"
+no_gpu_fallback = "pillow.retouch"
+
+[[requests]]
+lang = "es"
+query = "editar una foto"
+expected = "comfy.edit"
+no_gpu_fallback = "pillow.retouch"
+
+[[requests]]
+lang = "en"
+query = "upscale this picture"
+expected = "upscale.enhance"
+
+[[requests]]
+lang = "es"
+query = "mejorar la resolución"
+expected = "upscale.enhance"
+
+[[requests]]
+lang = "en"
+query = "make a short video clip from an image"
+expected = "comfy.clip"
+no_gpu_fallback = "audiogram.render"
+
+[[requests]]
+lang = "es"
+query = "clip de video desde una imagen"
+expected = "comfy.clip"
+no_gpu_fallback = "audiogram.render"
+
+[[requests]]
+lang = "en"
+query = "draw a diagram"
+expected = "d2.diagram"
+
+[[requests]]
+lang = "es"
+query = "dibujar un diagrama"
+expected = "d2.diagram"
+
+[[requests]]
+lang = "en"
+query = "make a chart"
+expected = "charts.render"
+
+[[requests]]
+lang = "es"
+query = "hacer un gráfico"
+expected = "charts.render"
+
+[[requests]]
+lang = "en"
+query = "technical drawing"
+expected = "cad.drawing"
+
+[[requests]]
+lang = "es"
+query = "dibujo técnico"
+expected = "cad.drawing"
+
+[[requests]]
+lang = "en"
+query = "make a 3D model"
+expected = "blender.scene"
+no_gpu_fallback = "bob.render"
+
+[[requests]]
+lang = "es"
+query = "modelo 3D"
+expected = "blender.scene"
+no_gpu_fallback = "bob.render"
+
+[[requests]]
+lang = "en"
+query = "create slides"
+expected = "deck.presenter"
+
+[[requests]]
+lang = "es"
+query = "crear diapositivas"
+expected = "deck.presenter"
+
+[[requests]]
+lang = "en"
+query = "compress a PDF"
+expected = "pdf-ops.compress"
+
+[[requests]]
+lang = "es"
+query = "comprimir un PDF"
+expected = "pdf-ops.compress"
+
+[[requests]]
+lang = "en"
+query = "sign a PDF"
+expected = "pdf-ops.sign"
+
+[[requests]]
+lang = "es"
+query = "agregar una firma a un PDF"
+expected = "pdf-ops.sign"
+
+[[requests]]
+lang = "en"
+query = "post to a network"
+expected = "bluesky.post"
+
+[[requests]]
+lang = "es"
+query = "publicar en una red social"
+expected = "bluesky.post"
+
+[[requests]]
+lang = "en"
+query = "join two videos"
+expected = "video-ops.concat"
+
+[[requests]]
+lang = "es"
+query = "unir dos videos"
+expected = "video-ops.concat"
