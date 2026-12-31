@@ -369,9 +369,16 @@ def dry_run_answer(req: Request) -> dict[str, Any]:
         warnings.append(AI_WARNING)
     staging = any(uses_bucket(piece, unified_connection())) or instagram_cover.stages(piece.cover)
     warnings.extend(_unset_warnings(SECRET_NAMES if staging else CONNECTION_SECRETS))
+    account = UNREAD_ACCOUNT
+    token = stored_value("access-token")
+    if token is not None:
+        # Read only: the account and the quota are read and nothing is sent; a failed read fails it.
+        user_id, username = resolve_account(token)
+        _check_quota(token, user_id)
+        account = f"@{username}"
     post = {
         "text": piece.caption,
-        "account": UNREAD_ACCOUNT,
+        "account": account,
         "media": [str(path) for path in piece.paths],
         "warnings": warnings,
         "cost": None,
@@ -385,6 +392,31 @@ def _token() -> str:
         return secret("access-token")
     except KeyError:
         raise ValueError(f"no access token is stored; run {SECRET_FIX}") from None
+
+
+def resolve_account(token: str) -> tuple[str, str]:
+    """The account's user id and username, read the way the stored sign-in method allows.
+
+    A unified token belongs to a system user, which has no ``/me`` account: the
+    account is the one Meta assigns to the login. An old-method token reads
+    ``/me`` and must be a professional account. Publishing, the dry run and the
+    verification all read the account through this one function.
+    """
+    if not unified_connection():
+        return _check_account(instagram_client.me(token, _base()))
+    accounts = instagram_client.assigned_accounts(token)
+    if not accounts:
+        raise ValueError(
+            "Meta reports no Instagram account for this login: add the account to the app "
+            "as an Instagram Tester, then run facet auth login instagram"
+        )
+    if len(accounts) > 1:
+        names = ", @".join(account["username"] for account in accounts)
+        raise ValueError(
+            f"this login reaches several Instagram accounts (@{names}); nothing was sent. "
+            "Connect one account per login with facet auth login instagram"
+        )
+    return accounts[0]["id"], accounts[0]["username"]
 
 
 def _check_account(account: Mapping[str, Any]) -> tuple[str, str]:
@@ -683,7 +715,7 @@ def publish(req: Request) -> dict[str, Any]:
     """
     piece = piece_of(req.inputs, req.piece_dir)
     token = _token()
-    user_id, username = _check_account(instagram_client.me(token, _base()))
+    user_id, username = resolve_account(token)
     _check_quota(token, user_id)
     warnings: list[str] = []
     container = _create_and_wait(token, user_id, piece, _generated(req.sources), warnings)

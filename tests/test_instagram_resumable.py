@@ -29,6 +29,7 @@ ACCOUNT_ID = "17"
 CREATE = f"/v27.0/{ACCOUNT_ID}/media"
 PUBLISH = f"/v27.0/{ACCOUNT_ID}/media_publish"
 ME = "/v27.0/me"
+ASSIGNED = "/v27.0/me/assigned_instagram_accounts"
 LIMIT = f"/v27.0/{ACCOUNT_ID}/content_publishing_limit"
 CAROUSEL_ID = "CAROUSEL-1"
 CAROUSEL_PATH = f"/v27.0/{CAROUSEL_ID}"
@@ -119,6 +120,7 @@ def unified(env: pytest.MonkeyPatch) -> Iterator[FakeGraph]:
     with fake_graph() as fake:
         env.setattr(POST.instagram_client, "API_BASE", fake.url)
         _route_account(fake)
+        _route_unified_account(fake)
         yield fake
 
 
@@ -141,6 +143,21 @@ def _route_account(graph: FakeGraph) -> None:
     graph.route("GET", LIMIT, {"data": [{"quota_usage": 1, "config": {"quota_total": 50}}]})
     graph.route("POST", PUBLISH, {"id": MEDIA})
     graph.route("GET", MEDIA_PATH, {"permalink": PERMALINK})
+
+
+def _route_unified_account(graph: FakeGraph) -> None:
+    """A system-user token: the account is the assigned one, and /me refuses user_id like Meta."""
+    graph.route(
+        "GET",
+        ME,
+        meta_error("(#100) Tried accessing nonexisting field (user_id)", code=100),
+        status=400,
+    )
+    graph.route(
+        "GET",
+        ASSIGNED,
+        {"data": [{"id": ACCOUNT_ID, "username": "facetlab"}]},
+    )
 
 
 def _route_containers(graph: FakeGraph, uploads: int = 1) -> None:
@@ -336,3 +353,37 @@ def _confirmed(sent: int) -> Any:
         return {"status_code": "FINISHED"}
 
     return answer
+
+
+def test_a_unified_account_rehearses_publishes_links_and_verifies_without_me_or_the_old_host(
+    tmp_path: Path, unified: FakeGraph, env: pytest.MonkeyPatch
+) -> None:
+    """The system-user token has no /me account: every step reads the assigned one on one host."""
+
+    def old_host() -> str:
+        raise AssertionError("the old method's host was used on a unified account")
+
+    env.setattr(POST.instagram_client, "legacy_base", old_host)
+    _route_containers(unified)
+    unified.route(
+        "GET",
+        MEDIA_PATH,
+        {"permalink": PERMALINK, "media_type": "VIDEO", "caption": CAPTION},
+    )
+    request = _request(tmp_path, [{"path": _video(tmp_path)}])
+    rehearsal = POST.dry_run_answer(request)["posts"][0]
+    assert rehearsal["account"] == "@facetlab"
+    receipt = POST.publish(request)
+    assert receipt["state"] == "published"
+    assert receipt["account"] == "@facetlab"
+    assert receipt["posts"][0] == {"id": MEDIA, "url": PERMALINK}
+    sys.modules.pop("instagram_verify", None)
+    env.setitem(sys.modules, "instagram_post", POST)
+    env.setitem(sys.modules, "instagram_client", POST.instagram_client)
+    verify = importlib.import_module("instagram_verify")
+    answer = verify.verify_answer(
+        types.SimpleNamespace(inputs=request.inputs, post=receipt, sources=[], depth="quick")
+    )
+    assert answer["state"] == "published"
+    assert unified.seen(ME) == []
+    assert unified.seen(ASSIGNED)

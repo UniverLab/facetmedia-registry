@@ -36,7 +36,7 @@ def test_the_secrets_are_the_access_token_and_its_expiry() -> None:
         "storage-access-key",
         "storage-secret-key",
     }
-    assert secrets["access-token"].get("produced_by") is None
+    assert secrets["access-token"]["produced_by"] == "auth"
     assert secrets["access-token"]["required"] is False
     assert secrets["token-expires-at"]["produced_by"] == "auth"
     assert secrets["signin-method"]["produced_by"] == "auth"

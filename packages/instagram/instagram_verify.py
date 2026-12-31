@@ -27,8 +27,8 @@ MISSING_SUBCODE = 33
 
 
 def _base() -> str:
-    """The API host the read-back goes through: the old method's host, as publishing does."""
-    return instagram_client.legacy_base()
+    """The API host the read-back goes through: the same one publishing used for this token."""
+    return instagram_post._base()
 
 
 #: The media type of a carousel: its media list is its children, not itself.
