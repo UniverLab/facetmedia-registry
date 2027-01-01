@@ -66,7 +66,11 @@ loopback API: about 8 GB for `voxcpm2`, about 13 GB for `cosyvoice`.
 compiler (`sudo apt install build-essential`); the server runs with
 `CC=gcc` and `CXX=g++` because facet's managed Python names clang, and the
 doctor and the run refuse the install up front when `g++` is missing.
-`omnivoice` is in-process and installs nothing. The first step on a new
+`omnivoice` is in-process and installs nothing. The backend keeps a used
+engine loaded for 30 minutes after the last take
+(`OMNIVOICE_SIDECAR_IDLE_TIMEOUT_S=1800`), so the takes of one batch — and
+the verification after them — reuse the loaded engine instead of loading it
+again; its GPU memory stays held that long. The first step on a new
 machine is creating the voice profiles with `voicestudio.profile` from the
 person's own reference recordings (see
 [Making a profile](#making-a-profile-voicestudioprofile)).
@@ -266,8 +270,11 @@ once by `facet pull voicestudio`): `small` (id
 backend-owned, carries no bytes and no source, and the doctor reports it as
 `backend-owned: omnivoice` instead of checking a byte size. After each
 synthesis the runner transcribes the
-clip back with both listeners (small first, then medium, each on CPU with
-int8, each loaded once per run), folds tildes (NFKD: `hipótesis` →
+clip back with both listeners (small first, then medium, each loaded once per
+run: on the GPU in float16 when the free VRAM fits both listeners plus a
+1 GiB margin, else on the CPU with int8 — the fallback prints one
+`VERIFY listeners on CPU: ...` line saying why), folds tildes
+(NFKD: `hipótesis` →
 `hipotesis`) and spells
 numbers below a million in words (Whisper writes `2026` where the text
 says `dos mil veintiséis`), then compares word sequences and checks the
@@ -310,6 +317,13 @@ a correct pronunciation and a person still listens to the words that matter.
 
 The second listener adds the time of the medium model to each run.
 
+`verify` skips an asset whose stored record already holds a passing
+verification made by the same listener for the same file content: it reports
+the asset as already verified with the stored numbers
+(`already_verified: true`) and transcribes only the rest. The records live in
+`<FACET_HOME>/data/voicestudio/verify-cache.json`, keyed by the file's
+sha256; a changed file re-transcribes.
+
 There is no piece-level skip: the piece inputs stay voice, model, language,
 clip, generation parameters and cache. The only opt-out is the core's
 `facet run --no-verify` flag, which skips the verify verb; it never skips
@@ -322,9 +336,12 @@ this run-time loop.
 model version, the voice or reference profile, the exact text and every
 audio parameter (including the attempt seed on `voicestudio.speak`; `voicestudio.clone`
 uses `null`). An identical request reuses the
-cached clip instead of synthesizing it, but verification still runs on every
-clip, cached or not. Only a clip that passed verification when it was made
+cached clip instead of synthesizing it, but each take is still transcribed,
+cached or not. Only a clip that passed verification when it was made
 is stored, and the record marks each clip's origin in `properties.cached`.
+A later `verify` skips an asset whose passing verification for the same
+file content is already recorded (see the verification loop) instead of
+transcribing it again.
 
 The cache is capped at 1 GiB per package (oldest evicted first). Set
 `cache = false` on a `speak` or `clone` piece to bypass it. Delete the cache

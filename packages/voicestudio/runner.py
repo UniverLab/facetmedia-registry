@@ -28,13 +28,13 @@ dying on a top-level import.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import importlib
 import importlib.metadata
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import tomllib
 import urllib.error
 import urllib.request
@@ -68,8 +68,15 @@ VERIFIER = "faster-whisper-small@536b0662"
 #: The transcriber the package itself embeds (its manifest model id; the
 #: registry pins unique ids, and kokoro already declares the bare name).
 WHISPER_MODEL = "faster-whisper-small-verify"
-#: The second listener (CPU int8, once per run): a word both miss is suspect.
+#: The second listener, loaded once per run on the decided device.
 WHISPER_MEDIUM_MODEL = "faster-whisper-medium-verify"
+#: VRAM kept free above the two listeners' manifest bytes when deciding GPU vs CPU.
+LISTENER_MARGIN_B = 1024 * 1024 * 1024
+#: The GPU listener settings: half precision on the card, as the lab measured.
+CUDA_DEVICE = "cuda"
+CUDA_COMPUTE_TYPE = "float16"
+#: Subpackages inside ``nvidia`` whose ``lib/*.so.*`` wheels ctranslate2 dlopens.
+CUDA_LIB_SUBDIRS = ("cuda_nvrtc", "cublas", "cudnn")
 #: The engine a piece gets when it names none. Any other manifest engine
 #: (``omnivoice``) reaches the backend by the piece's own ``model`` value.
 ENGINE = "voxcpm2"
@@ -96,10 +103,6 @@ CLONE_CAPABILITY = "voicestudio.clone"
 CLONE_ENGINE = "cosyvoice"
 #: The capability that turns a local reference into a clone profile.
 PROFILE_CAPABILITY = "voicestudio.profile"
-#: The receipt a profile run writes beside the piece (the sample never is).
-PROFILE_SUFFIX = ".profile.json"
-#: What verify reports as the profile receipt's verifier.
-PROFILE_VERIFIER = "voicestudio-profiles"
 #: Where the missing-profile refusal sends the person: profile creation is its own verb.
 CLONE_PROFILE_SPEC = "facet run voicestudio.profile <piece> with the person's own name"
 #: The recreate recipe for a missing default profile, as the person runs it.
@@ -150,17 +153,87 @@ def _post_speak(base_url: str, name: str, body: dict[str, Any]) -> bytes:
         raise RuntimeError(f"{name}: no VoiceStudio backend at {base_url}: {exc}") from None
 
 
-def _whisper(req: Request, model: str = WHISPER_MODEL) -> Any:
-    """A faster-whisper model on CPU int8, loaded once per run."""
+def _whisper(
+    req: Request, model: str = WHISPER_MODEL, device: str = "cpu", compute_type: str = "int8"
+) -> Any:
+    """A faster-whisper model on the decided device, loaded once per run."""
     faster_whisper = importlib.import_module("faster_whisper")
     return faster_whisper.WhisperModel(
-        str(req.model_path(model)), device="cpu", compute_type="int8"
+        str(req.model_path(model)), device=device, compute_type=compute_type
     )
 
 
 def _whisper_medium(req: Request) -> Any:
     """faster-whisper medium on CPU int8, loaded once per run like small."""
     return _whisper(req, WHISPER_MEDIUM_MODEL)
+
+
+def _free_vram_mb() -> int | None:
+    """The first GPU's free MiB, or None when nvidia-smi is missing, fails or baffles."""
+    done = _nvidia_smi("--query-gpu=memory.free", "--format=csv,noheader,nounits")
+    if done is None or done.returncode != 0:
+        return None
+    rows = [row.strip() for row in done.stdout.splitlines() if row.strip()]
+    if not rows:
+        return None
+    try:
+        return int(float(rows[0]))
+    except ValueError:
+        return None
+
+
+def _preload_cuda_libs() -> None:
+    """Load CUDA runtime wheels from site-packages globally before ctranslate2 dlopen."""
+    try:
+        nvidia = importlib.import_module("nvidia")
+    except ImportError:
+        return
+    pending = [
+        lib
+        for base in getattr(nvidia, "__path__", ())
+        for sub in CUDA_LIB_SUBDIRS
+        for lib in sorted((Path(base) / sub / "lib").glob("*.so.*"))
+    ]
+    while pending:
+        failed: list[Path] = []
+        for lib in pending:
+            try:
+                ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                failed.append(lib)
+        if len(failed) == len(pending):
+            return
+        pending = failed
+
+
+def _vram_shortfall_reason() -> str | None:
+    """Why the listeners do not fit in free VRAM, or None when they fit."""
+    manifest = {str(entry["id"]): entry for entry in _manifest().get("models", [])}
+    need_b = int(manifest[WHISPER_MODEL]["bytes"]) + int(manifest[WHISPER_MEDIUM_MODEL]["bytes"])
+    need_mb = (need_b + LISTENER_MARGIN_B + 1024 * 1024 - 1) // (1024 * 1024)
+    free_mb = _free_vram_mb()
+    if free_mb is None:
+        return "the GPU memory is not readable"
+    if free_mb < need_mb:
+        return f"only {free_mb} MiB free, the listeners need {need_mb} MiB"
+    return None
+
+
+def _load_listeners(req: Request) -> tuple[Any, Any, str]:
+    """Both listeners on the once-per-run device; one line when it falls back to CPU."""
+    reason = _vram_shortfall_reason()
+    if reason is None:
+        _preload_cuda_libs()
+        small: Any = None
+        try:
+            small = _whisper(req, WHISPER_MODEL, CUDA_DEVICE, CUDA_COMPUTE_TYPE)
+            medium = _whisper(req, WHISPER_MEDIUM_MODEL, CUDA_DEVICE, CUDA_COMPUTE_TYPE)
+            return small, medium, CUDA_DEVICE
+        except Exception as exc:
+            small = None
+            reason = f"the CUDA listener failed to load ({exc})"
+    print(f"VERIFY listeners on CPU: {reason}", flush=True)
+    return _whisper(req), _whisper_medium(req), "cpu"
 
 
 def _clip(word: dict[str, Any], piece: dict[str, Any]) -> dict[str, Any]:
@@ -311,7 +384,12 @@ def _measure_attempt(
 
 
 def _narrate(
-    small: Any, medium: Any, base_url: str, clip: dict[str, Any], out_dir: Path
+    small: Any,
+    medium: Any,
+    base_url: str,
+    clip: dict[str, Any],
+    out_dir: Path,
+    device: str = "cpu",
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """One clip, verified: its asset plus, for a clone suspect, its failure."""
     seed: int | None = clip["seed"]
@@ -328,10 +406,12 @@ def _narrate(
         if not cached_hit:
             data = _post_speak(base_url, clip["name"], _speak_body(clip, seed))
             path.write_bytes(data)
-        hearing, _duration, duration_ok, dropout, passed = _measure_attempt(
+        hearing, duration, duration_ok, dropout, passed = _measure_attempt(
             small, medium, path, clip
         )
         if passed:
+            metrics = _verify_metrics(hearing, duration, dropout, clip, device)
+            clipcache.verify_store(path, {"verifier": VERIFIER, "passed": True, "metrics": metrics})
             if cached_hit:
                 return _asset(clip, path, seed, hearing, tries, cached=True), None
             if cache_enabled:
@@ -382,93 +462,13 @@ def _engines() -> Any:
     return importlib.import_module("engines")
 
 
-def _profile_ref_text(req: Request, path: Path, audio: bytes, language: str) -> tuple[str, str]:
-    """The reference transcript: the given ref-text, or the reference transcribed."""
-    given = str(req.inputs.get("ref-text", "") or "").strip()
-    if given:
-        return given, "given"
-    with tempfile.TemporaryDirectory() as folder:
-        wav = Path(folder) / "reference.wav"
-        wav.write_bytes(audio)
-        heard = suspect.transcribe(_whisper(req), wav, language).strip()
-    if not heard:
-        raise RuntimeError(f"{path.name}: the reference has no recognisable speech")
-    return heard, "transcribed"
-
-
-def _run_profile(req: Request) -> dict[str, Any]:
-    """Validate the reference, POST one clone profile, write its receipt."""
-    params = dict(req.inputs)
-    name = str(params.get("name", "")).strip()
-    ref = str(params.get("ref-audio") or "")
-    if not ref:
-        raise ValueError("the piece names no ref-audio (the person's reference recording)")
-    path = Path(ref)
-    if not path.is_absolute():
-        path = req.piece_dir / path
-    if not path.is_file():
-        raise ValueError(f"{path}: the reference audio does not exist")
-    if Path(name).name != name:
-        raise ValueError(f"profile name {name!r} must be a bare file stem")
-    library = _profile_module()
-    audio, repairs = library.validate_ref(path)
-    for repair in repairs:
-        print(f"REPAIRED {path.name}: {repair}", flush=True)
-    language = str(params.get("language", "es"))
-    ref_text, ref_text_source = _profile_ref_text(req, path, audio, language)
-    print(f"REF_TEXT {name}: {ref_text_source} {ref_text!r}", flush=True)
-    record = library.post_profile(
-        _base_url(),
-        name,
-        audio,
-        ref_text=ref_text,
-        instruct=str(params.get("instruct", "")),
-        language=language,
-    )
-    profile_id = str(record.get("id", ""))
-    if not profile_id:
-        raise RuntimeError("the backend returned no profile id")
-    receipt = {
-        "id": profile_id,
-        "name": str(record.get("name") or name),
-        "language": str(record.get("language") or language),
-        "ref_text": ref_text,
-        "ref_text_source": ref_text_source,
-    }
-    file_name = f"{name}{PROFILE_SUFFIX}"
-    (req.out_dir / file_name).write_text(
-        json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
-    )
-    return {
-        "tool": dict(TOOL),
-        "assets": [
-            {
-                "file": file_name,
-                "name": name,
-                "kind": "text",
-                "mime": "application/json",
-                "properties": {
-                    "profile_id": profile_id,
-                    "name": receipt["name"],
-                    "language": receipt["language"],
-                    "target_lufs": library.TARGET_LUFS,
-                    "repairs": repairs,
-                    "ref_text": ref_text,
-                    "ref_text_source": ref_text_source,
-                },
-                "params": {"name": name, "ref-audio": ref, "language": language},
-                "seed": 0,
-                "inputs": [],
-            }
-        ],
-    }
-
-
 @runner.verb("run")
 def run(req: Request) -> dict[str, Any]:
     """Connect, wait for readiness, then voice and verify every clip."""
     if req.capability == PROFILE_CAPABILITY:
-        return _run_profile(req)
+        library = _profile_module()
+        assets = library.run_profile(req, _base_url(), lambda: _whisper(req))
+        return {"tool": dict(TOOL), "assets": assets}
     params = dict(req.inputs)
     if not params.get("clip"):
         raise ValueError("the piece has no clips")
@@ -486,96 +486,102 @@ def run(req: Request) -> dict[str, Any]:
     engine = clips[0]["model"]
     if engine in _engines().SIDECAR_ENGINES:
         _engines()._ensure_engine(base_url, engine)
-    small, medium = _whisper(req), _whisper_medium(req)
+    small, medium, device = _load_listeners(req)
     assets: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
     for clip in clips:
-        asset, failure = _narrate(small, medium, base_url, clip, req.out_dir)
-        assets += [asset] if asset is not None else []
+        asset, failure = _narrate(small, medium, base_url, clip, req.out_dir, device)
+        if asset is not None:
+            asset["properties"]["device"] = device
+            assets.append(asset)
         failures += [failure] if failure is not None else []
     if failures:
         raise ValueError(suspect.batch_message(failures, assets))
     return {"tool": dict(TOOL), "assets": assets}
 
 
-def _read_receipt(path: Path) -> dict[str, Any]:
-    """The receipt's JSON object, named by the file when it does not parse."""
-    try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise ValueError(f"{path.name}: cannot read the receipt ({exc})") from None
-    except ValueError as exc:
-        raise ValueError(f"{path.name}: the receipt is not JSON ({exc})") from None
-    if not isinstance(loaded, dict):
-        raise ValueError(f"{path.name}: the receipt is not a JSON object")
-    return loaded
-
-
-def _verify_profile(path: Path) -> dict[str, Any]:
-    """One receipt passes when its id is still in the backend's profiles."""
-    receipt = _read_receipt(path)
-    profile_id = str(receipt.get("id", ""))
-    if not profile_id:
-        raise ValueError(f"{path.name}: the receipt names no profile id")
-    try:
-        rows = _profile_rows(_base_url())
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise RuntimeError(
-            f"GET {PROFILES_PATH} failed: {exc}; "
-            "facet starts this backend for a run and for facet check"
-        ) from None
-    ids = {str(entry.get("id", "")) for entry in rows}
-    return {
-        "file": path.name,
-        "passed": profile_id in ids,
-        "metrics": {"profile_id": profile_id, "profiles": len(rows)},
-        "thresholds": {},
-        "verifier": PROFILE_VERIFIER,
-    }
-
-
 @runner.verb("verify")
 def verify(req: Request) -> dict[str, Any]:
     """Transcribe each asset and measure it against its clip's text."""
     if req.capability == PROFILE_CAPABILITY:
-        return {"assets": [_verify_profile(path) for path in req.assets]}
-    params = dict(req.inputs)
-    clips = {clip["name"]: clip for clip in _clips(params)}
-    small, medium = _whisper(req), _whisper_medium(req)
+        library = _profile_module()
+        base_url = _base_url()
+        return {
+            "assets": [library.verify_profile(path, base_url, _profile_rows) for path in req.assets]
+        }
+    clips = {clip["name"]: clip for clip in _clips(dict(req.inputs))}
+    listeners: tuple[Any, Any, str] | None = None
     entries = []
     for path in req.assets:
         clip = clips.get(path.stem)
         if clip is None:
             raise ValueError(f"{path.name}: no clip named {path.stem!r} in the piece")
-        entries.append(_verify_clip(small, medium, path, clip))
+        metrics = clipcache.verify_cached(path, VERIFIER)
+        if metrics is not None:
+            entries.append(_verify_entry(path.name, True, metrics, already_verified=True))
+            continue
+        if listeners is None:
+            listeners = _load_listeners(req)
+        small, medium, device = listeners
+        entry = _verify_clip(small, medium, path, clip, device)
+        if entry["passed"]:
+            clipcache.verify_store(
+                path, {"verifier": VERIFIER, "passed": True, "metrics": entry["metrics"]}
+            )
+        entries.append(entry)
     return {"assets": entries}
 
 
-def _verify_clip(small: Any, medium: Any, path: Path, clip: dict[str, Any]) -> dict[str, Any]:
-    """One asset's verdict: word error, duration, dropout and suspect words."""
-    hearing, duration, _duration_ok, dropout, passed = _measure_attempt(small, medium, path, clip)
-    _score_again, reference = suspect.score(clip["text"], clip["language"], hearing.transcript)
+def _thresholds() -> dict[str, float]:
+    """The manifest thresholds every verify entry carries."""
     return {
-        "file": path.name,
+        "wer_max": WER_MAX,
+        "cps_es": CPS_ES,
+        "duration_min_ratio": DUR_MIN,
+        "duration_max_ratio": DUR_MAX,
+    }
+
+
+def _verify_entry(
+    file_name: str, passed: bool, metrics: dict[str, Any], *, already_verified: bool = False
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "file": file_name,
         "passed": passed,
-        "metrics": {
-            "wer": round(hearing.score, 4),
-            "words": len(reference),
-            "transcript": hearing.transcript,
-            "duration_s": round(duration, 3),
-            "expected_duration_s": round(_expected_s(clip), 3),
-            "digital_silence_run_ms": round(dropout, 3),
-            "suspect_words": hearing.suspects,
-            "warnings": hearing.warnings,
-        },
-        "thresholds": {
-            "wer_max": WER_MAX,
-            "cps_es": CPS_ES,
-            "duration_min_ratio": DUR_MIN,
-            "duration_max_ratio": DUR_MAX,
-        },
+        "metrics": metrics,
+        "thresholds": _thresholds(),
         "verifier": VERIFIER,
     }
+    if already_verified:
+        entry["already_verified"] = True
+    return entry
+
+
+def _verify_metrics(
+    hearing: suspect.Hearing, duration: float, dropout: float, clip: dict[str, Any], device: str
+) -> dict[str, Any]:
+    _score_again, reference = suspect.score(clip["text"], clip["language"], hearing.transcript)
+    return {
+        "wer": round(hearing.score, 4),
+        "words": len(reference),
+        "transcript": hearing.transcript,
+        "duration_s": round(duration, 3),
+        "expected_duration_s": round(_expected_s(clip), 3),
+        "digital_silence_run_ms": round(dropout, 3),
+        "suspect_words": hearing.suspects,
+        "warnings": hearing.warnings,
+        "device": device,
+    }
+
+
+def _verify_clip(
+    small: Any, medium: Any, path: Path, clip: dict[str, Any], device: str = "cpu"
+) -> dict[str, Any]:
+    """One asset's verdict: word error, duration, dropout and suspect words."""
+    hearing, duration, _duration_ok, dropout, passed = _measure_attempt(small, medium, path, clip)
+    return _verify_entry(
+        path.name, passed, _verify_metrics(hearing, duration, dropout, clip, device)
+    )
 
 
 def _audio() -> Any:
@@ -583,33 +589,15 @@ def _audio() -> Any:
     return importlib.import_module("facet_lib.audiopreview")
 
 
-def _preview_profile(req: Request, path: Path) -> dict[str, Any]:
-    """The generic viewer's preview file for a profile receipt."""
-    receipt = _read_receipt(path)
-    profile_id = str(receipt.get("id", ""))
-    name = str(receipt.get("name", ""))
-    language = str(receipt.get("language", ""))
-    data = {
-        "preview": 1,
-        "kind": "text",
-        "summary": f"profile {name[:80]} · {language} · {profile_id}",
-        "fields": {"id": profile_id, "name": name, "language": language},
-    }
-    preview_name = f"{path.name}.preview.json"
-    (req.out_dir / preview_name).write_text(
-        json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
-    )
-    return {"file": path.name, "preview": preview_name, "images": []}
-
-
 @runner.verb("preview")
 def preview(req: Request) -> dict[str, Any]:
     """The audio preview file: waveform, loudness, and the speech check."""
     if req.capability == PROFILE_CAPABILITY:
-        return {"assets": [_preview_profile(req, path) for path in req.assets]}
+        library = _profile_module()
+        return {"assets": [library.preview_profile(req, path) for path in req.assets]}
     params = dict(req.inputs)
     clips = {clip["name"]: clip for clip in _clips(params)}
-    whisper = _whisper(req)
+    whisper, _medium, _device = _load_listeners(req)
     audio = _audio()
     entries = []
     for path in req.assets:
@@ -786,11 +774,18 @@ def _doctor_models(req: Request) -> dict[str, Any]:
     A backend-owned entry (``backend = true``, e.g. ``omnivoice``) declares no
     bytes and no source: the backend holds those weights, so the doctor skips
     its byte check and reports it as ``backend-owned: <id>``, mirroring the
-    core doctor.
+    core doctor. A ``url`` entry (the CUDA runtime wheels) is an environment
+    library, not a model the runner loads: facet verifies its hash at pull
+    time and the listener device probe proves it loads, so the doctor skips
+    its byte check too.
     """
     entries = _manifest().get("models", [])
     owned = [str(m["id"]) for m in entries if m.get("backend") is True]
-    expected = {str(m["id"]): int(m["bytes"]) for m in entries if m.get("backend") is not True}
+    expected = {
+        str(m["id"]): int(m["bytes"])
+        for m in entries
+        if m.get("backend") is not True and "url" not in m
+    }
     problems: list[str] = []
     found: list[str] = [f"backend-owned: {model_id}" for model_id in sorted(owned)]
     for model_id, want in sorted(expected.items()):

@@ -25,13 +25,16 @@ import importlib
 import io
 import json
 import math
+import tempfile
 import urllib.error
 import urllib.request
 import uuid
 import wave
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
+
+import suspect
 
 #: The lab recipe's accepted reference window, in seconds.
 MIN_DURATION_S: Final[float] = 7.0
@@ -44,6 +47,10 @@ PEAK_CAP_DBFS: Final[float] = -1.0
 EMPTY_CHANNEL_PEAK: Final[float] = 1e-6
 #: JSON-safe floor for a peak measured on digital silence.
 SILENCE_DBFS: Final[float] = -160.0
+#: The receipt a profile run writes beside the piece (the sample never is).
+PROFILE_SUFFIX: Final[str] = ".profile.json"
+#: What verify reports as the profile receipt's verifier.
+PROFILE_VERIFIER: Final[str] = "voicestudio-profiles"
 #: Endpoint and multipart field the backend expects (ref_audio, not ref-audio).
 PROFILES_PATH: Final[str] = "/profiles"
 REF_FIELD: Final[str] = "ref_audio"
@@ -251,3 +258,140 @@ def _multipart(fields: Mapping[str, str], filename: str, audio: bytes) -> tuple[
     parts.append(audio)
     parts.append(f"\r\n--{boundary}--\r\n".encode())
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def profile_ref_text(
+    req: Any, path: Path, audio: bytes, language: str, load: Callable[[], Any]
+) -> tuple[str, str]:
+    """The reference transcript: the given ref-text, or the reference transcribed."""
+    given = str(req.inputs.get("ref-text", "") or "").strip()
+    if given:
+        return given, "given"
+    with tempfile.TemporaryDirectory() as folder:
+        wav = Path(folder) / "reference.wav"
+        wav.write_bytes(audio)
+        heard = suspect.transcribe(load(), wav, language).strip()
+    if not heard:
+        raise RuntimeError(f"{path.name}: the reference has no recognisable speech")
+    return heard, "transcribed"
+
+
+def run_profile(req: Any, base_url: str, load: Callable[[], Any]) -> list[dict[str, Any]]:
+    """Validate the reference, POST one clone profile, write its receipt."""
+    params = dict(req.inputs)
+    name = str(params.get("name", "")).strip()
+    ref = str(params.get("ref-audio") or "")
+    if not ref:
+        raise ValueError("the piece names no ref-audio (the person's reference recording)")
+    path = Path(ref)
+    if not path.is_absolute():
+        path = req.piece_dir / path
+    if not path.is_file():
+        raise ValueError(f"{path}: the reference audio does not exist")
+    if Path(name).name != name:
+        raise ValueError(f"profile name {name!r} must be a bare file stem")
+    audio, repairs = validate_ref(path)
+    for repair in repairs:
+        print(f"REPAIRED {path.name}: {repair}", flush=True)
+    language = str(params.get("language", "es"))
+    ref_text, ref_text_source = profile_ref_text(req, path, audio, language, load)
+    print(f"REF_TEXT {name}: {ref_text_source} {ref_text!r}", flush=True)
+    record = post_profile(
+        base_url,
+        name,
+        audio,
+        ref_text=ref_text,
+        instruct=str(params.get("instruct", "")),
+        language=language,
+    )
+    profile_id = str(record.get("id", ""))
+    if not profile_id:
+        raise RuntimeError("the backend returned no profile id")
+    receipt = {
+        "id": profile_id,
+        "name": str(record.get("name") or name),
+        "language": str(record.get("language") or language),
+        "ref_text": ref_text,
+        "ref_text_source": ref_text_source,
+    }
+    file_name = f"{name}{PROFILE_SUFFIX}"
+    (req.out_dir / file_name).write_text(
+        json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return [
+        {
+            "file": file_name,
+            "name": name,
+            "kind": "text",
+            "mime": "application/json",
+            "properties": {
+                "profile_id": profile_id,
+                "name": receipt["name"],
+                "language": receipt["language"],
+                "target_lufs": TARGET_LUFS,
+                "repairs": repairs,
+                "ref_text": ref_text,
+                "ref_text_source": ref_text_source,
+            },
+            "params": {"name": name, "ref-audio": ref, "language": language},
+            "seed": 0,
+            "inputs": [],
+        }
+    ]
+
+
+def read_receipt(path: Path) -> dict[str, Any]:
+    """The receipt's JSON object, named by the file when it does not parse."""
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"{path.name}: cannot read the receipt ({exc})") from None
+    except ValueError as exc:
+        raise ValueError(f"{path.name}: the receipt is not JSON ({exc})") from None
+    if not isinstance(loaded, dict):
+        raise ValueError(f"{path.name}: the receipt is not a JSON object")
+    return loaded
+
+
+def verify_profile(
+    path: Path, base_url: str, profile_rows: Callable[[str], list[dict[str, Any]]]
+) -> dict[str, Any]:
+    """One receipt passes when its id is still in the backend's profiles."""
+    receipt = read_receipt(path)
+    profile_id = str(receipt.get("id", ""))
+    if not profile_id:
+        raise ValueError(f"{path.name}: the receipt names no profile id")
+    try:
+        rows = profile_rows(base_url)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"GET {PROFILES_PATH} failed: {exc}; "
+            "facet starts this backend for a run and for facet check"
+        ) from None
+    ids = {str(entry.get("id", "")) for entry in rows}
+    return {
+        "file": path.name,
+        "passed": profile_id in ids,
+        "metrics": {"profile_id": profile_id, "profiles": len(rows)},
+        "thresholds": {},
+        "verifier": PROFILE_VERIFIER,
+    }
+
+
+def preview_profile(req: Any, path: Path) -> dict[str, Any]:
+    """The generic viewer's preview file for a profile receipt."""
+    receipt = read_receipt(path)
+    profile_id = str(receipt.get("id", ""))
+    name = str(receipt.get("name", ""))
+    language = str(receipt.get("language", ""))
+    data = {
+        "preview": 1,
+        "kind": "text",
+        "summary": f"profile {name[:80]} · {language} · {profile_id}",
+        "fields": {"id": profile_id, "name": name, "language": language},
+    }
+    preview_name = f"{path.name}.preview.json"
+    (req.out_dir / preview_name).write_text(
+        json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return {"file": path.name, "preview": preview_name, "images": []}

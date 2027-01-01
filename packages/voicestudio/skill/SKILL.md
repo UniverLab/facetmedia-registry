@@ -91,7 +91,10 @@ each clip's text with the voice's entries before synthesis; a declared word
 with no entry fails as `invalid_input` naming the word and the voice.
 
 The first clip on an engine installs it (about 8 GB for `voxcpm2`, 13 GB for
-`cosyvoice`); `cosyvoice` needs `g++` on the machine to build.
+`cosyvoice`); `cosyvoice` needs `g++` on the machine to build. A used engine
+stays loaded and holds its GPU memory for up to 30 minutes after the last
+take, so a batch and the verification after it reuse it instead of loading
+it again.
 
 Run a piece with `facet run voicestudio.speak <piece.toml> --out build/`;
 every clip becomes `<name>.wav`. Each `voicestudio.speak` clip carries its own
@@ -178,8 +181,11 @@ accepting `higgs-audio-v2-tokenizer` alone never unlocks the engine.
 ## Judging the result
 
 The runner itself verifies: after synthesis it transcribes each clip with
-two faster-whisper listeners, `small` then `medium` (each on CPU with int8,
-each loaded once per run: `faster-whisper-small-verify`, ~0.5 GB, and
+two faster-whisper listeners, `small` then `medium` (each loaded once per
+run — on the GPU in float16 when the free VRAM fits both plus a 1 GiB
+margin, else on the CPU with int8, printing one
+`VERIFY listeners on CPU: ...` line saying why:
+`faster-whisper-small-verify`, ~0.5 GB, and
 `faster-whisper-medium-verify`, ~1.5 GB), and measures the word error
 rate against the text, the clip length, and dropouts. A word of the clip's
 text missed by both listeners is suspect: each comparison folds the word
@@ -231,8 +237,11 @@ Identical requests reuse a verified clip from
 `<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model
 version, voice, text, generation parameters and seed — `null` for `cosyvoice`) instead of
 synthesizing again. Only clips that passed verification when made are
-cached; verification still runs on every clip, cached or not, and
-`properties.cached` records the origin. The cache is capped at 1 GiB per
+cached; each take is still transcribed, cached or not, and
+`properties.cached` records the origin. A later `verify` skips an asset
+whose passing verification for the same file content is already recorded
+(`verify-cache.json` beside the cache) and reports it as already verified.
+The cache is capped at 1 GiB per
 package (oldest evicted first). Set `cache = false` on a `speak` or `clone`
 piece to bypass it, or delete the cache directory by hand to clear it.
 

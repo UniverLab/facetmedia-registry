@@ -13,6 +13,8 @@
 #   github-commit    File pinned to a repo commit. check = commits API (no auth).
 #   backend-gated    Facet-managed backend: no public artifact to download.
 #                    check = the terms page a human re-verifies by eye.
+#   pypi-wheel       PyPI wheel pinned to a version + file sha256.
+#                    check = https://pypi.org/pypi/<project>/json (no auth).
 # Prefer stable releases; pre-releases are ignored unless a manifest tracks one.
 
 [[pin]]
@@ -640,6 +642,26 @@ id = "higgs-audio-v2-tokenizer"
 kind = "backend-gated"
 check = "https://huggingface.co/eustlb/higgs-audio-v2-tokenizer"
 note = "facet-managed backend, requires acceptance; re-verify terms by eye"
+
+[[pin]]
+package = "voicestudio"
+id = "nvidia-cublas-cu12"
+kind = "pypi-wheel"
+project = "nvidia-cublas-cu12"
+version = "12.9.3.13"
+url = "https://files.pythonhosted.org/packages/7b/ea/9b6c36aef90766eebb4763aded157039e797ae9789c9c216e960d1d3cd47/nvidia_cublas_cu12-12.9.3.13-py3-none-manylinux_2_27_x86_64.whl"
+sha256 = "d7d51055f161b317c7105ddaae90e71eda059026074ffef93cf7cde2886bfe72"
+check = "https://pypi.org/pypi/nvidia-cublas-cu12/json"
+
+[[pin]]
+package = "voicestudio"
+id = "nvidia-cudnn-cu12"
+kind = "pypi-wheel"
+project = "nvidia-cudnn-cu12"
+version = "9.28.1.4"
+url = "https://files.pythonhosted.org/packages/2a/16/be895437624ae0400bda2b4bb69336cdb43346545e54edb15389d193a3b3/nvidia_cudnn_cu12-9.28.1.4-py3-none-manylinux_2_27_x86_64.whl"
+sha256 = "cbcf6f33c77fef3aa61d3fec36f2e89b07eb27d65b9f369c1adf3cfee08c2c21"
+check = "https://pypi.org/pypi/nvidia-cudnn-cu12/json"
 
 [[pin]]
 package = "whisper"

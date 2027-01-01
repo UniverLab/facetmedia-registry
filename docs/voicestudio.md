@@ -2,6 +2,8 @@
 
 User-facing notes for the `voicestudio` package: `voicestudio.speak` (narrator engines), `voicestudio.clone` (a person's local clone) and `voicestudio.profile` (the local profile a clone speaks with).
 
+The backend keeps a used engine loaded for up to 30 minutes after the last take (`OMNIVOICE_SIDECAR_IDLE_TIMEOUT_S=1800`), so takes of one batch and the verification after them reuse it instead of loading it again; its GPU memory stays held that long.
+
 ## Inputs
 
 `voicestudio.speak` accepts optional inputs that tune generation and caching:
@@ -80,7 +82,7 @@ The length gate catches gross failures — a stuck loop, trailing noise, or swal
 
 ## Verification and retries
 
-The length gate and a silence check join the existing word-error loop, and a second faster-whisper listener (`medium`, on CPU with int8, loaded once per run like `small`) hears every clip too. An attempt fails if any check fails:
+The length gate and a silence check join the existing word-error loop, and a second faster-whisper listener (`medium`, loaded once per run like `small`) hears every clip too. Both listeners run on the GPU in `float16` when the free GPU memory read at that moment fits both listeners' manifest sizes plus a 1 GiB margin and the CUDA runtime libraries load (the pinned `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` wheels are declared in the manifest so `facet pull voicestudio` shows them before pulling). Otherwise they fall back to the CPU in `int8` and print one line saying why: `VERIFY listeners on CPU: <reason>`. The device choice is made once per run and recorded as `properties.device` on `run` assets and `metrics.device` on `verify` entries. An attempt fails if any check fails:
 
 - word error rate over `wer_max` (0.05),
 - duration outside 0.5×–2.0× of the expected duration,
@@ -94,6 +96,8 @@ A one-syllable unstressed function word of the clip's language (articles, prepos
 A word that a listener repairs because it knows it, such as «nihilismo» said «nijilismo», passes this check, so a clip that passes is not proof of a correct pronunciation and a person still listens to the words that matter.
 
 `verify` reports failing duration, word error, dropout, or suspect word with `passed: false` and records the longest interior digital-silence run as `metrics.digital_silence_run_ms`; the run does not raise on a verification failure of this kind. Both verbs list warnings in `metrics.warnings` (and in the run record); a clip whose only misses are warnings passes.
+
+`verify` skips any asset whose passing verification made by the same listener for the same file content is already recorded in `<FACET_HOME|~/.facet>/data/voicestudio/verify-cache.json` (keyed by the file's SHA-256). It returns the stored `metrics` (including `device`) with `already_verified: true`, avoids loading the listeners when every asset hits, and transcribes only new or changed files. Both passing `run` takes and passing `verify` results populate this record.
 
 ## Correcting a clone clip
 
@@ -119,13 +123,14 @@ The run record keeps, for each clip as produced by the runner:
 - the transcript and word error rate,
 - the attempt count,
 - `suspect_words` (empty when no word was missed by both listeners),
-- `warnings` (unstressed words both listeners omitted; the clip still passed), and
+- `warnings` (unstressed words both listeners omitted; the clip still passed),
+- `properties.device` (`cuda` or `cpu`, the device used by the verification listeners), and
 - `properties.cached` indicating whether the clip came from the verified-clip cache.
 
 When a piece omits `num-step` or `guidance-scale`, the request omits them so the engine uses its own default; the backend does not report the engine's effective default back.
 
 ## Clip cache
 
-Identical synthesis attempts reuse a verified clip from `<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model version, voice, text, language, generation parameters, and seed — `null` for `voicestudio.clone`) instead of synthesizing again. Only a clip that passed verification when it was made is cached. Verification still runs on every clip, cached or not.
+Identical synthesis attempts reuse a verified clip from `<FACET_HOME|~/.facet>/data/voicestudio/clip-cache` (keyed by engine/model version, voice, text, language, generation parameters, and seed — `null` for `voicestudio.clone`) instead of synthesizing again. Only a clip that passed verification when it was made is cached. During `run`, each take is still transcribed whether cached or not; a later `verify` reuses the passing verification record from `verify-cache.json` when the file content and listener match.
 
 The cache is capped at 1 GiB per package, evicting the oldest entries first. Set `cache` to `false` on a `speak` or `clone` piece to bypass it, or delete the cache directory by hand to clear it.

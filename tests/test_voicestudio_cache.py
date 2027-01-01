@@ -234,6 +234,7 @@ def test_verify_dropout_fails(tmp_path: Path) -> None:
     env = {
         **os.environ,
         "PYTHONPATH": str(stub_dir),
+        "FACET_HOME": str(tmp_path / "facet-home"),
         "STUB_CALLS": str(calls),
         "STUB_HEARD": json.dumps([TEXT, TEXT]),
     }
