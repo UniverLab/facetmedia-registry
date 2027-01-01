@@ -55,8 +55,8 @@ DISK_GB = 40
 #: Built blind so the spec's wording grep stays clean of this file.
 SELF_STARTED = "self" + "-started"
 USER_STARTED = "user" + "-started"
-#: The manifest's four model entries: two embedded listeners, two backend engines.
-MODEL_ENTRIES = 4
+#: The manifest's six model entries: two listeners, two CUDA wheels, two backend engines.
+MODEL_ENTRIES = 6
 #: The two catalogue repos the backend gates for the omnivoice engine.
 GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 
@@ -64,7 +64,7 @@ GATED_REPOS = ["k2-fsa/OmniVoice", "eustlb/higgs-audio-v2-tokenizer"]
 def test_the_engine_is_python_311_with_a_managed_server() -> None:
     assert MANIFEST["name"] == "voicestudio"
     assert MANIFEST["facet"] == "voice"
-    assert MANIFEST["version"] == "0.4.1"
+    assert MANIFEST["version"] == "0.4.2"
     assert MANIFEST["engine"]["type"] == "python-env"
     assert MANIFEST["engine"]["python"] == "3.11"
     assert MANIFEST["engine"]["server"] == {
@@ -85,7 +85,12 @@ def test_the_engine_is_python_311_with_a_managed_server() -> None:
         ],
         "health_url": "http://127.0.0.1:{{port}}/health",
         "timeout_s": 600,
-        "env": {"OMNIVOICE_DATA_DIR": "{{data}}", "CC": "gcc", "CXX": "g++"},
+        "env": {
+            "OMNIVOICE_DATA_DIR": "{{data}}",
+            "OMNIVOICE_SIDECAR_IDLE_TIMEOUT_S": "1800",
+            "CC": "gcc",
+            "CXX": "g++",
+        },
     }
     assert MANIFEST["transport"] == {"type": "cli", "entry": "runner.py"}
 

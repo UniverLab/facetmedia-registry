@@ -477,11 +477,19 @@ def digital_dropout_ms(samples: numpy.ndarray, rate: int) -> float:
 
 
 def _stub_dir(tmp_path: Path) -> Path:
-    """The PYTHONPATH stub: SDK, whisper, and the facet_lib name with textnorm."""
+    """The PYTHONPATH stub: SDK, whisper, and the facet_lib name with textnorm.
+
+    Plus a failing ``nvidia-smi`` first on PATH: the suite's premise is no GPU
+    (the module docstring), so the run cycle hides the host's card and the CPU
+    fallback the tests assert stays deterministic on any machine.
+    """
     folder = tmp_path / "stub"
     folder.mkdir()
     (folder / "facet_runner_sdk.py").write_text(STUB_SDK, encoding="utf-8")
     (folder / "faster_whisper.py").write_text(STUB_WHISPER, encoding="utf-8")
+    smi = folder / "nvidia-smi"
+    smi.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    os.chmod(smi, 0o755)
     facet_lib = folder / "facet_lib"
     facet_lib.mkdir()
     (facet_lib / "__init__.py").write_text("", encoding="utf-8")
@@ -672,6 +680,7 @@ def _run_piece(
         env = {
             **os.environ,
             "PYTHONPATH": str(stub_dir),
+            "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"],
             "FACET_SERVER_URL": url,
             "STUB_CALLS": str(calls),
             "STUB_HEARD": json.dumps(heard),
@@ -787,6 +796,8 @@ def test_a_clip_that_never_passes_keeps_the_last_attempt(tmp_path: Path) -> None
         env={
             **os.environ,
             "PYTHONPATH": str(tmp_path / "stub"),
+            "PATH": str(tmp_path / "stub") + os.pathsep + os.environ["PATH"],
+            "FACET_HOME": str(tmp_path / "facet-home"),
             "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
             "STUB_HEARD": json.dumps([BAD_HEARD, BAD_HEARD]),
         },
@@ -897,6 +908,8 @@ def test_verify_fails_a_bad_duration_with_good_hearing(tmp_path: Path) -> None:
         env={
             **os.environ,
             "PYTHONPATH": str(tmp_path / "stub"),
+            "PATH": str(tmp_path / "stub") + os.pathsep + os.environ["PATH"],
+            "FACET_HOME": str(tmp_path / "facet-home"),
             "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
             "STUB_HEARD": json.dumps([TEXT, TEXT]),
         },
@@ -1137,6 +1150,7 @@ def test_a_missing_backend_names_the_start_recipe(tmp_path: Path) -> None:
     env = {
         **os.environ,
         "PYTHONPATH": str(stub_dir),
+        "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"],
         "FACET_SERVER_URL": dead_url,
         "STUB_CALLS": str(tmp_path / "whisper-calls.jsonl"),
         "STUB_HEARD": "[]",

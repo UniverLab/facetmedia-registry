@@ -7,6 +7,8 @@ license = "Apache-2.0"
 requires-python = ">=3.11,<3.12"
 dependencies = [
   "faster-whisper==1.2.1",
+  "nvidia-cublas-cu12==12.9.3.13",
+  "nvidia-cudnn-cu12==9.28.1.4",
   "soundfile==0.13.1",
   "numpy==2.2.6",
   "pyloudnorm==0.2.0",
